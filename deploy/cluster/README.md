@@ -3,30 +3,35 @@
 本目录承载「MegaCube 算力面 + 本机 k8s 应用面」的可执行装配。目标、切片与验收口径见
 [最小同构集群实施规划](../plans/2026-11-20-minimal-isomorphic-cluster.md)；本文件只写实际操作。
 
-本文件同时记录应用面迁入 MegaCube k3s 的当前状态：**协调库与就绪两个 CronJob 已经在集群里**，其余应用面
-单元仍在本机 k8s（#1250 的派发器唯一持有者）。整体迁入的步骤、回退与判据在
-[#1280](https://github.com/hrygo/SpeechNexus/issues/1280)（父项 #338）里；本次已执行到「只切读侧」，
-写侧（本机 api/dispatch 等）停在切写之前，见下文「数据面进集群」。
+当前形态（2026-11-28 实测）：**应用面、数据面、引擎全部在 MegaCube k3s 的 `speechnexus` 命名空间内，
+算力面是本机 Docker Compose，两者之间没有任何隧道进程**——算力面直连集群 Service 的 ClusterIP。
+迁移过程、回退步骤与判据留在 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)（父项 #338）；本文件
+只写当前事实与操作。
 
 ## 拓扑与端口
 
-| 单元 | 位置 | 访问地址 |
+| 单元 | 位置 | 本机/算力面如何访问 |
 | --- | --- | --- |
-| 协调库 PostgreSQL | MegaCube k3s `speechnexus` | `postgres.speechnexus.svc:5432`（自带 PVC，见下） |
-| 对象存储 | 本机 k8s `speechnexus` | `minio.speechnexus.svc:9000`；集群侧经隧道 `127.0.0.1:19100` |
-| Speech API | 本机 k8s `speechnexus` | `api.speechnexus.svc:8000` |
-| 桥接 | 本机 k8s `speechnexus` | `bridge.speechnexus.svc:18010` / `:18020` |
-| 执行网关 | MegaCube | `127.0.0.1:8010`（经隧道 `:18010`） |
-| 节点控制器 | MegaCube k3s | `127.0.0.1:8022`（`hostNetwork`，与网关、桥同一环回） |
-| 推理引擎 | MegaCube k3s | Pod 的 `:18190`，宿主经 `engine-shim` 暴露 `127.0.0.1:18190` |
-| 就绪报告与续租 | MegaCube k3s `speechnexus` | CronJob，`hostNetwork`，读集群内协调库 |
+| 协调库 PostgreSQL | MegaCube k3s `speechnexus`（PVC） | 集群内 `postgres:5432`；算力面 `10.43.106.203:5432`（Service ClusterIP） |
+| 对象存储 MinIO | MegaCube k3s `speechnexus`（PVC） | 集群内 `minio:9000`；算力面 `10.43.247.156:9000`（Service ClusterIP） |
+| Speech API | MegaCube k3s `speechnexus` | `api.speechnexus.svc:8000`（`hostNetwork` 之外的常规 Service） |
+| 执行网关 | 宿主机 docker compose | `127.0.0.1:8010`（`network_mode: host`，集群侧 `hostNetwork` 单元经宿主环回可达） |
+| 节点控制器 | MegaCube k3s | `127.0.0.1:8022`（`hostNetwork`） |
+| 推理引擎 | MegaCube k3s | 集群内 `engine-asr-1:18190`；算力面 `10.43.25.107:18190`（Service ClusterIP，经 `engine-shim` 暴露到宿主 `127.0.0.1:18190`） |
+| 派发 / 就绪 / 清收 | MegaCube k3s `speechnexus` | CronJob / Deployment，`hostNetwork` |
 
-MegaCube 侧 `9000`、`15432`、`18100` 已被既有服务占用，隧道端口固定为 S3 `19100`（PG 的 `15440`
-只剩本机应用面与回退路径使用，集群侧的读侧单元不再经过它），不得改回常用值。
+三个 ClusterIP 是**算力面配置里的量**，取值只有一个定义点：`deploy/cluster/versions.env` 的
+`COORDINATION_DB_ADDRESS`（PG）与 `deploy/cluster/init-env.py` 渲染出的 `compute.env`；MinIO 的地址在
+算力面网关私有配置 `deploy/cluster/compute/gateway-file-asr.json` 的 `objects.endpoint`。读当前值：
 
-集群侧仍在隧道上的只有一个服务：**对象存储**。它的端点在算力面网关的私有配置里
-（`deploy/cluster/compute/gateway-file-asr.json` 的 `objects.endpoint`），换端点必须与算力面同批改，
-不是应用面清单能单独决定的。
+```bash
+kubectl -n speechnexus get svc postgres minio engine-asr-1 \
+  -o jsonpath='{range .items[*]}{.metadata.name} {.spec.clusterIP}{"\n"}{end}'
+```
+
+`bridge` 那份清单（`deploy/cluster/bridge/`）在本安装里**没有部署**：ClusterIP 直连取代了它承载的
+`19100`/`15440` 两个方向，而 `18010`/`18020`/`18190` 三个方向由 `hostNetwork` 单元的宿主环回直接满足。
+保留清单只是为了让「有独立网络命名空间的两宿主形态」仍可装配，不代表当前拓扑里存在这个 Pod。
 
 ## 身份
 
@@ -62,15 +67,15 @@ MegaCube 侧 `9000`、`15432`、`18100` 已被既有服务占用，隧道端口�
 
 ## 数据面放在哪里
 
-结论：**协调库（PostgreSQL）在 MegaCube k3s 内自己的 PVC 上，与它仲裁的执行同一网络域；对象存储留在
-本机这套正在服务的实例上，集群侧经隧道读。** 两个共享点决定了「哪些能单独搬」：
+结论：**协调库（PostgreSQL）与对象存储（MinIO）都在 MegaCube k3s 内自己的 PVC 上，与它们仲裁的执行
+同一网络域；算力面按 ClusterIP 直连，不经过隧道。** 两个共享点决定了「哪些能单独搬」：
 
 1. **协调状态只有一份。** 租约、账本、就绪收据都在同一个 PostgreSQL 里，执行网关与派发器读写的是同一批表。
    另起一个集群内 PG，就是第二个协调域：准入在一边通过、派发在另一边领不到，任何一侧单独搬都只会
    得到「Pod 起来了、业务不通」。所以搬库必须是一次性冻结迁移，不是新起一个空库让组件各自改 DSN。
 2. **对象存储地址写在算力面网关的私有配置里。** `deploy/cluster/compute/gateway-file-asr.json` 的
-   `objects.endpoint` 是 `http://127.0.0.1:19100`，没有环境变量可以覆盖。换对象存储就得改这份文件——
-   它属于算力面装配，不属于应用面清单，因此与协调库分两次做。
+   `objects.endpoint` 是 MinIO Service 的 ClusterIP（当前 `http://10.43.247.156:9000`），没有环境变量
+   可以覆盖。换对象存储就得改这份文件——它属于算力面装配，不属于应用面清单，因此与协调库分两次做。
 
 | 方案 | 成本 | 风险 | 判据 |
 | --- | --- | --- | --- |
@@ -118,7 +123,7 @@ kubectl apply -f .runtime/cluster/app-plane/migrate-job.yaml
 用 `kubectl create job --from=cronjob/engine-readiness-renew` 与 `... engine-readiness` 各跑一次，
 判据是 `readiness.state=valid`、`instance_generation` 等于账本当前代次、`renewed=true`。
 
-**写侧没有切。** 第 5 步（api/dispatch 等改 DSN、跑端到端 Job）与第 6 步（撤隧道、清理本机库）
+**写侧已切，隧道已撤。** 第 5 步（api/dispatch 等改 DSN、跑端到端 Job）与第 6 步（撤隧道、清理本机库）
 在 #1280 里按评审推进；在此之前本机库是权威、只读保留，写侧单元保持停止状态，恢复命令见
 [回退](#回退)。
 
@@ -151,7 +156,7 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
 镜像里没有 `speechnexus-lease-reconciler`，`lease-reconciler` CronJob 每次
 `StartError: executable file not found in $PATH`，过期租约的清收路径等于不存在。
 
-判据（三条都要过）：
+判据（五条都要过）：
 
 1. 两面镜像里 `speechnexus-lease-reconciler --help` 都能跑——回执契约与清收入口在同一提交里定义，
    所以它同时证明两面同源；
@@ -164,17 +169,58 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
    `versions.env` 是唯一取值点：改 tag 只能「改 `versions.env` → `render-manifests.py` → apply」，
    `kubectl set image` 只是把运行态临时对齐，下次 apply 渲染结果时会被清单里的旧 tag 打回去。
 
+5. **没有端口转发 / 隧道进程参与装配**：`ss -ltn` 里没有 `15440` / `19100` 监听，
+   `ps aux | grep 'kubectl port-forward'` 为空，且算力面三个容器的 DSN 与对象存储端点都是
+   ClusterIP。判据的实测做法：停掉任何手工转发后，一次真实语音转写与一次静音转写都应
+   `200`（前者 `text` 非空，后者 `text: ""`），四个投影 `unreleased_leases=[]` /
+   `held_slots=0` / `quarantined_slots=0` / `held_attempts=0`。
+
 2026-11-28 实例：`versions.env` 写 `fed8a5f3-r1`，而 `job-dispatch`/`workbench-api`/`admission-watch`/
 `artifact-retention` 与三个 CronJob 还停在 `089fb9f9-r1`——两面同 tag 判据 2 满足，判据 4 不满足。
-统一到 `3be6e650-r1` 后 `kubectl diff -f` 对 `api.yaml`、`workers.yaml`、`workbench.yaml` 均为空。
+统一到 `675a5821-r1` 后 `kubectl diff -f` 对 `api.yaml`、`workers.yaml`、`workbench.yaml` 均为空。
+
+## 宿主重启无需人工动作
+
+依据（2026-11-28 实测，`docker restart` 三个算力面容器后逐项复验）：
+
+1. **算力面没有跨主机进程**。三个容器都是 `restart: unless-stopped`，Docker 守护进程启动后自行拉起；
+   它们连的 PG / MinIO / 引擎都是集群 Service 的 ClusterIP，不依赖任何 `kubectl port-forward`、
+   `ssh -L` 或 `socat` 进程。判据：`ss -ltn` 里没有 `15440`/`19100` 监听，
+   `ps aux | grep kubectl` 里没有 port-forward，两个端点在容器内用真实读写验证——
+   PG `SELECT 1` 与 MinIO `put/get/delete` 都只经 `10.43.106.203:5432` / `10.43.247.156:9000`。
+2. **应用面全部是集群对象**。Deployment / StatefulSet / CronJob 由 k3s 的控制器按 `restartPolicy` 与
+   调度恢复，`hostNetwork` 单元占用的宿主环回在与算力面同一台机器上，所以 `127.0.0.1:8010`（网关）与
+   `127.0.0.1:8022`（控制器）在宿主重启后仍是同一地址。
+3. **配置全部落盘**：`compute.env`、`gateway-file-asr.json`、`gateway-file-asr-endpoint.json`、
+   `silero_vad.onnx` 都是宿主文件，重启不改内容；`versions.env` 与 `.runtime/cluster/app-plane/`
+   渲染结果在仓库侧，apply 幂等。
+
+已知限制（重启不会引入，但**会**让它们继续存在的两个手工前置）：
+
+- **端点代次必须等于账本**：`gateway-file-asr-endpoint.json` 的 `target.instance_generation` 要与
+  `runtime_instance_heads.current_generation` 相同（当前 11）。控制器每准备一个代次都变一次，而这份文件
+  不会自动跟着变——今天两次实测都栽在这里（写 1、账本 11 时每次 submit 都被判 `invalid_execution_request`）。
+  漂移检测器是现成的，应当在代次变化后立刻跑：
+
+  ```bash
+  SPEECHNEXUS_DATABASE_URL=... python3 deploy/cluster/render-endpoint.py \
+      --file speechnexus-cluster-compute/gateway-file-asr-endpoint.json --check
+  ```
+
+  当前没有定时告警：把它接成 CronJob 是下一步，而不是现状。
+- **`SILERO_VAD_PATH`** 指向的 `silero_vad.onnx` 必须在宿主上存在（`compute.env` 里给出绝对路径），
+  由 `config-init` 装进网关卷。宿主重启不影响它，但换机器时要先放好文件。
+
+前置之外唯一需要人工判断的是「改 tag / 改端点 / 改配方」这类配置变更本身：它们改文件 + 重建容器，
+不是自愈行为。
 
 ## 部序
 
 ### 一级：就绪报告与续租（已在集群内）
 
 前置：`.runtime/cluster/compose.env` 已由 `init-env.py` 生成（含 `sn_*` 角色口令）；
-MegaCube 宿主的反向隧道在监听（`ss -ltn` 可见 `127.0.0.1:19100`；`15440` 只在回退到隧道拓扑时要）；
-`speechnexus-python:<sha>` 已进入 k3s containerd。
+`speechnexus-python:<sha>` 已进入 k3s containerd。**不需要任何隧道或端口转发**：算力面直连
+`compute.env` 里的 ClusterIP（见上表），应用面单元用 `hostNetwork` 走宿主环回。
 
 ```bash
 export KUBECONFIG=<指向 MegaCube k3s 的 kubeconfig>
@@ -189,7 +235,8 @@ kubectl apply -f .runtime/cluster/app-plane/selected.yaml
 `dnsPolicy: ClusterFirstWithHostNet` 运行——后两个地址在宿主环回上，集群网络里的 Pod 够不着，而
 `ClusterFirstWithHostNet` 让 Service DNS 仍然可用，所以数据库这一项可以只改 DSN。
 
-只有对象存储还在隧道上：它的端点由算力面网关的端点文件决定，与协调库不在同一次切换里（见上）。
+对象存储的端点由算力面网关的端点文件决定（`deploy/cluster/compute/gateway-file-asr.json` 的
+`objects.endpoint`，当前是 MinIO 的 ClusterIP），与协调库的 DSN 不在同一份文件里，改一处要同批重建网关。
 
 ### 二级：应用面其余单元（未执行）
 
@@ -479,9 +526,8 @@ docker compose -p speechnexus-cluster-compute --env-file .runtime/cluster-comput
 
 ## 已知单点
 
-桥接 Pod 是两台主机之间唯一通道；Mac 休眠或 Docker Desktop 重启会同时停掉 k8s 与隧道。协调库已经
-不在两台主机之间，但就绪 CronJob 的**对象存储**端点仍经这条隧道，所以桥一停，续租仍会失败——
-只是失败原因从「数据库不可达」变成「对象存储不可达」。应用面整体进集群（含对象存储换端点）之后
-这条依赖才消失。本拓扑用于功能验证，不是高可用形态。
+桥接 Pod 已不在本装配里，两台主机之间的链路只剩「算力面容器 → 集群 Service ClusterIP」这一条，没有
+中间进程。剩下的单点都在集群内：协调库与对象存储都是单副本 StatefulSet + `local-path` PVC，节点磁盘
+故障即丢库/丢对象；引擎是单 Pod、单实例。本拓扑用于功能验证，不是高可用形态。
 
 协调库本身是单副本 StatefulSet + `local-path` PVC：节点磁盘故障即丢库，备份策略不在本装配内。

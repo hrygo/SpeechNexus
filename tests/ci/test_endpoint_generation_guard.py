@@ -162,5 +162,76 @@ class CheckModeTests(unittest.TestCase):
         self.assertIn("the ledger has no head row", message)
 
 
+class JsonReportTests(unittest.TestCase):
+    """``--check --json`` is what the scheduled alarm reads.
+
+    One line, machine-parseable, naming both generations and a pasteable repair
+    command: an alarm whose payload needs a human to interpret is not an alarm
+    (#1280). Each field is asserted by name so a rename cannot pass silently.
+    """
+
+    REQUIRED = {
+        "event",
+        "file",
+        "instance_id",
+        "file_generation",
+        "ledger_generation",
+        "problems",
+        "repair",
+    }
+
+    def run_json_check(self, ledger_generation: int) -> tuple[int, dict[str, Any]]:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "endpoint.json"
+            path.write_text(json.dumps(DOCUMENT), encoding="utf-8")
+            stdout = io.StringIO()
+            original = RENDER.read_ledger_generation  # type: ignore[attr-defined]
+
+            def fake(**_: object) -> int:
+                return ledger_generation
+
+            RENDER.read_ledger_generation = fake  # type: ignore[attr-defined]
+            try:
+                with redirect_stdout(stdout), redirect_stderr(io.StringIO()):
+                    code = RENDER.main(
+                        [
+                            "--file",
+                            str(path),
+                            "--check",
+                            "--json",
+                            "--database-url",
+                            "postgresql://unused/test",
+                        ]
+                    )
+            finally:
+                RENDER.read_ledger_generation = original  # type: ignore[attr-defined]
+        lines = [line for line in stdout.getvalue().splitlines() if line.strip()]
+        self.assertEqual(len(lines), 1, f"expected exactly one JSON line, got {lines}")
+        return code, json.loads(lines[0])
+
+    def test_drift_is_one_json_line_with_both_generations(self) -> None:
+        code, report = self.run_json_check(11)
+        self.assertEqual(code, 1)
+        self.assertEqual(set(report), self.REQUIRED)
+        self.assertEqual(report["event"], "endpoint_generation_drift")
+        self.assertEqual(report["file_generation"], 1)
+        self.assertEqual(report["ledger_generation"], 11)
+        self.assertEqual(report["instance_id"], "instance-test")
+        self.assertTrue(report["problems"], "drift must list the disagreement")
+
+    def test_the_repair_command_names_the_file_under_check(self) -> None:
+        _, report = self.run_json_check(11)
+        self.assertIn(report["file"], report["repair"])
+        self.assertIn("render-endpoint.py", report["repair"])
+        self.assertIn("--check", report["repair"])
+
+    def test_agreement_is_one_json_line_and_exits_zero(self) -> None:
+        code, report = self.run_json_check(1)
+        self.assertEqual(code, 0)
+        self.assertEqual(set(report), self.REQUIRED)
+        self.assertEqual(report["event"], "endpoint_generation_ok")
+        self.assertEqual(report["problems"], [])
+
+
 if __name__ == "__main__":
     unittest.main()

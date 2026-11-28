@@ -199,17 +199,29 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
 
 - **端点代次必须等于账本**：`gateway-file-asr-endpoint.json` 的 `target.instance_generation` 要与
   `runtime_instance_heads.current_generation` 相同（当前 11）。控制器每准备一个代次都变一次，而这份文件
-  不会自动跟着变——今天两次实测都栽在这里（写 1、账本 11 时每次 submit 都被判 `invalid_execution_request`）。
-  漂移检测器是现成的，应当在代次变化后立刻跑：
+  不会自动跟着变——两次实测都栽在这里（写 1、账本 11 时每次 submit 都被判 `invalid_execution_request`）。
+  这条不是约定而是告警：CronJob **`endpoint-generation-check`**（`*/5 * * * *`，`workers.yaml`）
+  每 5 分钟读宿主上那份文件并对照账本，漂移就非零退出、打一行 JSON：
 
-  ```bash
-  SPEECHNEXUS_DATABASE_URL=... python3 deploy/cluster/render-endpoint.py \
-      --file speechnexus-cluster-compute/gateway-file-asr-endpoint.json --check
+  ```json
+  {"event": "endpoint_generation_drift",
+   "file": "/home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json",
+   "instance_id": "instance-asr-1", "file_generation": 1, "ledger_generation": 11,
+   "problems": ["target.instance_generation is 1, the ledger's current_generation for target.instance_id='instance-asr-1' is 11"],
+   "repair": "python3 deploy/cluster/render-endpoint.py --file … --check"}
   ```
 
-  当前没有定时告警：把它接成 CronJob 是下一步，而不是现状。
+  `endpoint_generation_ok` 表示两者一致。看告警：`kubectl -n speechnexus get jobs | grep endpoint-gen`、
+  `kubectl -n speechnexus logs job/<名字>`。修法就是 `repair` 那一行（`render-endpoint.py` 从账本写回文件，
+  方向永远是账本 → 文件）。判据链在 `tests/ci/test_endpoint_generation_alarm.py`（调度、`--check --json`、
+  宿主路径、ConfigMap 来源）与 `tests/ci/test_endpoint_generation_guard.py`（两种代次、退出码、JSON 字段）。
+
+  该文件在宿主上是 `uid 10001` / `0600`：`config-init` 以 root 读它，告警 Pod 以 10001 读它，
+  其余身份读不到（里面带引擎 bearer token）。
 - **`SILERO_VAD_PATH`** 指向的 `silero_vad.onnx` 必须在宿主上存在（`compute.env` 里给出绝对路径），
   由 `config-init` 装进网关卷。宿主重启不影响它，但换机器时要先放好文件。
+
+端点的代次告警以上面的 CronJob 为准，本节不再留「应该有人去看」的约定。
 
 前置之外唯一需要人工判断的是「改 tag / 改端点 / 改配方」这类配置变更本身：它们改文件 + 重建容器，
 不是自愈行为。

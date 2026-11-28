@@ -526,3 +526,86 @@ spec:
               emptyDir:
                 medium: Memory
                 sizeLimit: 16Mi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: endpoint-generation-check
+  namespace: speechnexus
+spec:
+  # Every five minutes: the file's generation is what the gateway submits to, and
+  # the two ways it can drift are both silent until work stops being admitted.
+  # A lagging file refuses every submit with `invalid_execution_request` while
+  # readiness still reports the instance valid; a leading one submits to a
+  # generation the coordinator never prepared. The controller moves the ledger
+  # every time it prepares a generation, so this interval is the detection window
+  # an operator gets (#1280 line of #1291).
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          # The file under check is the compute host's, because that is the input
+          # `config-init` stages into the gateway's volume. Reading the staged copy
+          # instead would only prove the volume is self-consistent.
+          nodeSelector:
+            node-role.kubernetes.io/control-plane: "true"
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: endpoint-generation-check
+              image: ${PYTHON_IMAGE}
+              imagePullPolicy: IfNotPresent
+              command:
+                - /app/.venv/bin/python
+                - /scripts/render-endpoint.py
+                # The same absolute path the host has, so the JSON line names a
+                # path an operator can paste: a container-only path would make the
+                # alarm read correctly and repair incorrectly.
+                - --file
+                - /home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json
+                - --check
+                - --json
+              envFrom:
+                - secretRef:
+                    name: readiness-env
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              volumeMounts:
+                - name: checker
+                  mountPath: /scripts
+                  readOnly: true
+                # A file mount, not a directory: hostPath `type: File` cannot be
+                # mounted at a directory path (the container would fail with
+                # ENOTDIR before the checker runs).
+                - name: endpoint
+                  mountPath: /home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json
+                  readOnly: true
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 192Mi
+          volumes:
+            - name: checker
+              configMap:
+                name: endpoint-generation-check-script
+            - name: endpoint
+              hostPath:
+                path: /home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json
+                type: File

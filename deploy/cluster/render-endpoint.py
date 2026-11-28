@@ -91,6 +91,37 @@ def disagreements(document: Mapping[str, Any], generation: int) -> list[str]:
     ]
 
 
+def check_report(
+    *,
+    path: Path,
+    document: Mapping[str, Any],
+    ledger_generation: int,
+    disagreements: Sequence[str],
+) -> dict[str, Any]:
+    """The one-line JSON the scheduled check prints, in agreement and in drift.
+
+    ``repair`` is a command an operator can paste, not a description: the alarm is
+    only useful if reading it is enough to fix the state (#1280). The file is
+    rewritten from the ledger, never the other way round -- the ledger is the
+    definition point.
+    """
+    target = document.get("target")
+    recorded = target.get("instance_generation") if isinstance(target, Mapping) else None
+    instance_id = target.get("instance_id") if isinstance(target, Mapping) else None
+    return {
+        "event": "endpoint_generation_drift" if disagreements else "endpoint_generation_ok",
+        "file": str(path),
+        "instance_id": instance_id,
+        "file_generation": recorded,
+        "ledger_generation": ledger_generation,
+        "problems": list(disagreements),
+        "repair": (
+            f"python3 deploy/cluster/render-endpoint.py --file {path} "
+            f"&& python3 deploy/cluster/render-endpoint.py --file {path} --check"
+        ),
+    }
+
+
 def read_ledger_generation(*, database_url: str, schema: str, instance_id: str) -> int:
     """Read the head row. Kept thin: the rules live in the pure functions above."""
     import psycopg  # imported here so the pure functions stay importable without a driver
@@ -120,6 +151,13 @@ def _arguments(argv: Sequence[str]) -> argparse.Namespace:
         "--schema",
         default=None,
         help=f"coordination schema; defaults to SPEECHNEXUS_DATABASE_SCHEMA or {DEFAULT_SCHEMA!r}",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="print exactly one JSON line naming both generations, the instance and "
+        "the repair command; meant for the scheduled check, which must fail loudly "
+        "without a human reading prose",
     )
     return parser.parse_args(argv)
 
@@ -153,6 +191,20 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     problems = disagreements(document, generation)
     if options.check:
+        if options.json:
+            print(
+                json.dumps(
+                    check_report(
+                        path=options.file,
+                        document=document,
+                        ledger_generation=generation,
+                        disagreements=problems,
+                    ),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                )
+            )
+            return 1 if problems else 0
         for problem in problems:
             print(f"{options.file}: {problem}", file=sys.stderr)
         if problems:

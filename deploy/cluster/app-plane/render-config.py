@@ -575,6 +575,22 @@ def main(argv: list[str]) -> int:
             output,
         )
 
+        # The scheduled endpoint-generation check runs the same script the operator
+        # does, from the same file: the ConfigMap is the only place it is copied to,
+        # so a fix to the checker cannot leave the alarm reading a stale copy (#1280).
+        emit(
+            "endpoint-generation-check-script",
+            [
+                "-n",
+                NAMESPACE,
+                "create",
+                "configmap",
+                "endpoint-generation-check-script",
+                f"--from-file=render-endpoint.py={ROOT / 'deploy/cluster/render-endpoint.py'}",
+            ],
+            output,
+        )
+
         emit(
             "workbench-startup-gate",
             [
@@ -606,7 +622,8 @@ def main(argv: list[str]) -> int:
         where = str(output) if output is not None else NAMESPACE
         print(
             f"[{topology}] rendered secrets {sorted(sources)} + private-config, "
-            "configmaps minio-init-script, workbench-startup-gate, workbench-nginx-template "
+            "configmaps minio-init-script, workbench-startup-gate, workbench-nginx-template, "
+            "endpoint-generation-check-script "
             f"-> {where}"
         )
         return 0

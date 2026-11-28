@@ -8,10 +8,12 @@ Outputs, both mode 0600 and never committed:
   random token per distinct literal (so the DSNs inline and the
   ``*_ROLE_PASSWORD`` keys stay consistent).
 * ``.runtime/cluster/compute.env`` - the compute-plane values, derived from the
-  above. Database URLs are re-pointed at the bridge Pod's tunnel
-  (``127.0.0.1:15440``), because the compute host has no route to the in-cluster
-  Service name. ``deploy/cluster/compute/compose.yaml`` reads these names with
-  Compose's own interpolation, so the committed file holds no credentials.
+  above. Database URLs are re-pointed at the coordination database's address as
+  recorded in ``versions.env`` (``COORDINATION_DB_ADDRESS``), because the compute
+  host has no route to the in-cluster Service *name*: the connection is direct to
+  the Service's cluster IP, with no tunnel process in between.
+  ``deploy/cluster/compute/compose.yaml`` reads these names with Compose's own
+  interpolation, so the committed file holds no credentials.
 
 The two ``sn_disable_*`` roles exist in the reference runbook but not in the example
 file. This script provisions their passwords and DSNs on first run and appends them
@@ -34,7 +36,6 @@ VERSIONS = ROOT / "deploy/cluster/versions.env"
 TARGET = ROOT / ".runtime/cluster/compose.env"
 COMPUTE = ROOT / ".runtime/cluster/compute.env"
 LITERAL = re.compile(r"change-me[-a-z0-9]*")
-TUNNEL_PG = ("127.0.0.1", 15440)
 
 DISABLE_ROLES = {
     "SPEECHNEXUS_DISABLE_SCAN_ROLE_PASSWORD": (
@@ -81,12 +82,16 @@ def ensure_disable_roles(text: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def to_tunnel(dsn: str) -> str:
+def to_coordination_address(dsn: str, address: str) -> str:
+    """Point a DSN at the coordination database's host-reachable address."""
+
     parts = urlsplit(dsn)
-    host, port = TUNNEL_PG
+    host, _, port = address.partition(":")
     netloc = parts.netloc.replace(f"@{parts.hostname}", f"@{host}", 1)
-    if parts.port:
+    if parts.port and port:
         netloc = netloc.replace(f":{parts.port}", f":{port}", 1)
+    elif port:
+        netloc = netloc.replace(f"@{host}", f"@{host}:{port}", 1)
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
@@ -109,20 +114,35 @@ def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
     silero = values.get("SPEECHNEXUS_SILERO_VAD_PATH") or str(
         Path(model_dir).parent / "silero-vad/silero_vad.onnx"
     )
+    # The compute host has no cluster DNS, so it dials the coordination Service's
+    # cluster IP. That address is a per-installation fact recorded in the gitignored
+    # `versions.env` (`COORDINATION_DB_ADDRESS`); it replaced the manual reverse
+    # tunnel the compute plane used to depend on. Without the key the rendered DSN
+    # keeps the registration DSN unchanged, which resolves only *inside* the
+    # cluster -- so a compute-plane install must set the key.
+    coordination_address = versions.get("COORDINATION_DB_ADDRESS")
     entries = {
         "PYTHON_IMAGE": versions["PYTHON_IMAGE"],
         "CONTROLLER_IMAGE": versions.get("CONTROLLER_IMAGE")
         or f"speechnexus-node-controller:{versions['REPO_SHA']}",
-        "COMPUTE_GATEWAY_CONTROL_DATABASE_URL": to_tunnel(
-            values["SPEECHNEXUS_GATEWAY_CONTROL_DATABASE_URL"]
-        ),
-        "COMPUTE_GATEWAY_QUERY_DATABASE_URL": to_tunnel(
-            values["SPEECHNEXUS_GATEWAY_CONTROL_QUERY_DATABASE_URL"]
-        ),
-        "COMPUTE_DISABLE_DATABASE_URL": to_tunnel(values["SPEECHNEXUS_DISABLE_DATABASE_URL"]),
-        "COMPUTE_DISABLE_SETTLEMENT_DATABASE_URL": to_tunnel(
-            values["SPEECHNEXUS_DISABLE_SETTLEMENT_DATABASE_URL"]
-        ),
+        **{
+            key: to_coordination_address(dsn, coordination_address) if coordination_address else dsn
+            for key, dsn in (
+                (
+                    "COMPUTE_GATEWAY_CONTROL_DATABASE_URL",
+                    values["SPEECHNEXUS_GATEWAY_CONTROL_DATABASE_URL"],
+                ),
+                (
+                    "COMPUTE_GATEWAY_QUERY_DATABASE_URL",
+                    values["SPEECHNEXUS_GATEWAY_CONTROL_QUERY_DATABASE_URL"],
+                ),
+                ("COMPUTE_DISABLE_DATABASE_URL", values["SPEECHNEXUS_DISABLE_DATABASE_URL"]),
+                (
+                    "COMPUTE_DISABLE_SETTLEMENT_DATABASE_URL",
+                    values["SPEECHNEXUS_DISABLE_SETTLEMENT_DATABASE_URL"],
+                ),
+            )
+        },
         "COMPONENT_TOKEN": values["SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"],
         "MINIO_ROOT_USER": values["MINIO_ROOT_USER"],
         "MINIO_ROOT_PASSWORD": values["MINIO_ROOT_PASSWORD"],

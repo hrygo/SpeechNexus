@@ -1,8 +1,12 @@
 # 最小同构集群运行手册
 
-本手册描述如何在两台物理主机上装配并运行与生产同构的最小集群：应用面在本机 Docker Desktop
-k8s，算力面在 MegaCube 上的 Docker Compose，两者经一个桥接 Pod 双向连通。它用于功能验证，
-不是生产部署，也不构成 HA、实时链或生产 TLS 资格。
+本手册描述如何装配并运行与生产同构的最小集群：应用面与数据面在 MegaCube k3s 的 `speechnexus`
+命名空间，算力面是同一台宿主上的 Docker Compose，两者**直连 ClusterIP、不经任何隧道**。它用于功能
+验证，不是生产部署，也不构成 HA、实时链或生产 TLS 资格。
+
+> 2026-11-28 起本安装不再使用桥接 Pod：算力面的三个容器直接连 `postgres` / `minio` / `engine-asr-1`
+> 三个 Service 的 ClusterIP，应用面单元用 `hostNetwork` 走宿主环回。下文凡是提到「桥接」「隧道
+> `15440` / `19100`」的段落都是**历史形态**，只在装配跨网络命名空间的两宿主变体时适用。
 
 - 设计与验收：`docs/plans/2026-11-20-minimal-isomorphic-cluster.md`
 - 实测证据：`docs/archive/audits/evidence/2026-11-21-minimal-cluster/`
@@ -12,12 +16,19 @@ k8s，算力面在 MegaCube 上的 Docker Compose，两者经一个桥接 Pod �
 
 | 位置 | 组件 | 形态 |
 | --- | --- | --- |
-| 本机 k8s（命名空间 `speechnexus`） | PostgreSQL、MinIO、迁移 Job、`api`、`asset-inspector`、`job-dispatch`、`bridge` | Deployment / StatefulSet / Job |
-| MegaCube | `gateway`（8010）、`controller`（8022）、`dispatch`、`speechnexus-asr-1` 引擎（18190） | Docker Compose + 一个手工容器 |
+| MegaCube k3s（命名空间 `speechnexus`） | PostgreSQL、MinIO、迁移 Job、`api`、`asset-inspector`、`job-dispatch`、`engine-asr-1` 引擎 | Deployment / StatefulSet / Job |
+| 同一台宿主（Docker Compose） | `gateway`（宿主 `127.0.0.1:8010`）、`controller`（`127.0.0.1:8022`）、`engine-shim`、`binding-disable-worker` | Compose 服务，`restart: unless-stopped` |
 
-桥接 Pod 用 SSH 隧道承载四个方向：`-L 18010→gateway:8010`、`-L 18020→controller:8022`、
-`-L 18190→engine:18190`、`-R 15440→postgres:5432`、`-R 19100→minio:9000`。桥接 Pod 的
-Service 必须列出每一个端口（含 `engine 18190`），否则 Pod 到 Service 的连接会超时。
+连接方向只有两类，都不需要隧道进程：
+
+- **算力面 → 集群**：`compute.env` 里写 ClusterIP（PG `10.43.106.203:5432`、MinIO
+  `10.43.247.156:9000`、引擎 `10.43.25.107:18190`），取值点见 `deploy/cluster/README.md`「拓扑与端口」。
+- **集群 → 算力面**：`job-dispatch` / `engine-readiness` / `job-cancellation` 等单元都是 `hostNetwork`，
+  经宿主环回访问 `127.0.0.1:8010`（网关）与 `127.0.0.1:8022`（控制器）。
+
+历史形态（不再使用）：桥接 Pod 用 SSH 隧道承载四个方向 `-L 18010→gateway:8010`、
+`-L 18020→controller:8022`、`-L 18190→engine:18190`、`-R 15440→postgres:5432`、
+`-R 19100→minio:9000`。只有在应用面与算力面处于**不同网络命名空间的两台主机**时才需要它。
 
 ## 2. 装配顺序
 

@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import unittest
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import yaml
 
@@ -39,13 +39,13 @@ def _cronjob() -> dict[str, Any]:
         if not isinstance(document, dict) or document.get("kind") != "CronJob":
             continue
         if document.get("metadata", {}).get("name") == "endpoint-generation-check":
-            return document
+            return cast(dict[str, Any], document)
     raise AssertionError("workers.yaml declares no endpoint-generation-check CronJob")
 
 
 def _container() -> dict[str, Any]:
     job = _cronjob()["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    containers = job["containers"]
+    containers = cast(list[dict[str, Any]], job["containers"])
     assert len(containers) == 1, "the checker runs as one container"
     return containers[0]
 
@@ -87,7 +87,7 @@ class AlarmWiringTests(unittest.TestCase):
 
 def _container_volumes() -> list[dict[str, Any]]:
     job = _cronjob()["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-    return list(job["volumes"])
+    return cast(list[dict[str, Any]], job["volumes"])
 
 
 if __name__ == "__main__":

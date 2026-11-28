@@ -170,15 +170,17 @@ class JsonReportTests(unittest.TestCase):
     (#1280). Each field is asserted by name so a rename cannot pass silently.
     """
 
-    REQUIRED = {
-        "event",
-        "file",
-        "instance_id",
-        "file_generation",
-        "ledger_generation",
-        "problems",
-        "repair",
-    }
+    REQUIRED = frozenset(
+        {
+            "event",
+            "file",
+            "instance_id",
+            "file_generation",
+            "ledger_generation",
+            "problems",
+            "repair",
+        }
+    )
 
     def run_json_check(self, ledger_generation: int) -> tuple[int, dict[str, Any]]:
         with tempfile.TemporaryDirectory() as directory:

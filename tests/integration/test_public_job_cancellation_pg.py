@@ -206,6 +206,103 @@ def _held_rows(db: JobSandbox) -> tuple[list[dict[str, Any]], list[dict[str, Any
     )
 
 
+def _lease_ids(db: JobSandbox, job_id: str) -> list[str]:
+    rows = db.query("SELECT lease_id FROM admission_leases WHERE operation_id = %s", (job_id,))
+    return [cast(str, row["lease_id"]) for row in rows]
+
+
+async def test_cancel_accepted_before_submit_returns_the_lease_at_acceptance(
+    jobs_db: JobSandbox,
+) -> None:
+    """#1235 (a): acceptance proves "never submitted" under the Job row lock and releases.
+
+    The proof and the commit are one transaction: the canonical Job row is locked, the
+    dispatch disposition is closed to ``cancelled``, the fence is written, and only then
+    the lease of the operation is returned. Nothing in this Job's lifetime could have
+    reached the gateway, so there is no stop to observe and no reason to hold the slot
+    until the lease deadline.
+
+    Injection that must turn this red: the same assertions on a Job that carries a
+    ``submit_intents`` row -- see
+    ``test_cancel_keeps_the_lease_when_a_submit_intent_exists``, which fails the moment
+    the store stops proving the absence of that row.
+    """
+    job_id = await _create_pending(jobs_db, key="synthetic-unsubmitted-create-1")
+    _seed_reserved_lease(jobs_db, job_id)
+    assert _lease_row(jobs_db, job_id) == {"lease_state": "reserved", "cleanup_state": "pending"}
+    assert _held_rows(jobs_db) == ([{"held_slots": 1}], [{"held_attempts": 1}])
+    stopper = Stopper("unknown")
+    app = _app(
+        jobs_db,
+        JobCancellationService(jobs_db.jobs, stopper, _capacity(jobs_db)),
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        cancelled = await client.post(
+            CANCEL.format(job_id=job_id), headers={"Idempotency-Key": "synthetic-unsubmitted-key"}
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
+        assert cancelled.json()["accepted"] is True
+    # No stop was attempted: the capacity came back from acceptance, not confirmation.
+    assert stopper.calls == 0
+    assert _lease_row(jobs_db, job_id) == {"lease_state": "released", "cleanup_state": "complete"}
+    assert jobs_db.query(
+        "SELECT budget_released_at_us IS NOT NULL AS released "
+        "FROM admission_leases WHERE operation_id = %s",
+        (job_id,),
+    ) == [{"released": True}]
+    assert _held_rows(jobs_db) == ([{"held_slots": 0}], [{"held_attempts": 0}])
+
+
+async def test_cancel_keeps_the_lease_once_a_claim_exists(jobs_db: JobSandbox) -> None:
+    """#1235 (a) 的反例: 一旦认领发生过, 就必须保留租约.
+
+    A committed claim means the dispatcher may have marked the Job running, written the
+    submit intent and submitted: an execution can exist that only a verified stop can
+    close. Releasing here would hand back the slots and attempt quota of a live
+    execution, which is exactly the failure the criterion guards.
+
+    Two independent authorities keep it: the acceptance transaction's proof (reported as
+    ``never_submitted_operation_id``) and the release predicate, which re-reads the
+    intent under the lease lock. The proof is asserted first; then the same Job goes
+    through the HTTP route, where the replay skips release entirely and the lease stays.
+
+    Injection that must turn this red: ``and _never_submitted(...)`` replaced by a
+    constant in the store -- the direct call below then reports an operation id and the
+    first assertion fails (the lease still stays reserved, because the release predicate
+    refuses it too).
+    """
+    job_id = await _create_pending(jobs_db, key="synthetic-claimed-create-1")
+    _seed_reserved_lease(jobs_db, job_id)
+    # The claim's own commit: the dispatcher CAS-es the disposition to `claimed` before it
+    # can mark the Job running or write the intent whose execution would need a stop.
+    jobs_db.admin.execute(
+        "UPDATE coordination_jobs SET job_state = %s WHERE job_id = %s", ("claimed", job_id)
+    )
+    view = jobs_db.jobs.cancel(job_id, request_id="request-claimed-1", idempotency_key=None)
+    assert view.never_submitted_operation_id is None
+    assert view.job is not None and view.job.state == "cancelled"
+    app = _app(
+        jobs_db,
+        JobCancellationService(jobs_db.jobs, Stopper("unknown"), _capacity(jobs_db)),
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        cancelled = await client.post(
+            CANCEL.format(job_id=job_id), headers={"Idempotency-Key": "synthetic-claimed-key"}
+        )
+        assert cancelled.status_code == 200, cancelled.text
+        assert cancelled.json()["status"] == "cancelled"
+    # The accepted cancellation is durable, but capacity stays reserved: only a verified
+    # stop may return it, and nothing here observed one.
+    assert _lease_row(jobs_db, job_id) == {"lease_state": "reserved", "cleanup_state": "pending"}
+    assert jobs_db.query(
+        "SELECT budget_released_at_us IS NULL AS held FROM admission_leases "
+        "WHERE operation_id = %s",
+        (job_id,),
+    ) == [{"held": True}]
+    assert _held_rows(jobs_db) == ([{"held_slots": 1}], [{"held_attempts": 1}])
+
+
 async def test_cancel_accepts_once_replays_and_rejects_key_reuse(jobs_db: JobSandbox) -> None:
     job_id = await _create_running(jobs_db, key="synthetic-cancel-create-1")
     app = _app(jobs_db)

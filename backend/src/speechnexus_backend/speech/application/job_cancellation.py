@@ -105,6 +105,18 @@ class JobCancellationService:
     ) -> None:
         self._jobs, self._stopper, self._capacity = jobs, stopper, capacity
 
+    async def release_unsubmitted(self, operation_id: str) -> bool:
+        """Return capacity for an accepted cancellation that provably precedes a submit.
+
+        The store proved this under the canonical Job row lock, in the transaction that
+        committed ``cancelled`` and the cancellation fence. No execution exists and none
+        can be created afterwards, so there is no stop to observe and waiting for one
+        would hold the slot until the lease deadline. Release stays idempotent and a
+        refusal keeps the reserved lease as the durable retry marker, exactly as the
+        verified-stop path does.
+        """
+        return await self._capacity.release_async(operation_id)
+
     async def confirm(self, job: PublicJob, receipt: JobCancellationReceipt) -> PublicJob:
         if job.state != "cancelling" or receipt.job_id != job.job_id:
             return job

@@ -505,6 +505,13 @@ class JobCancellationResult:
     ]
     job: PublicJob | None = None
     receipt: JobCancellationReceipt | None = None
+    # Proved inside the acceptance transaction, under the canonical Job row lock that
+    # orders submit against this write: the dispatch disposition was still `pending`, so
+    # no claim, intent or execution can exist to stop. The value is the operation id the
+    # admission lease is keyed by, so the caller can return that lease at acceptance
+    # instead of waiting for a stop that can never come. Absence of the proof is the
+    # default, so a store that cannot answer keeps the lease.
+    never_submitted_operation_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

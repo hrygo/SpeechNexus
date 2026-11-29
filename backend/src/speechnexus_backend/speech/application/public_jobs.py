@@ -238,6 +238,10 @@ class CancellationView:
     job: PublicJob
     receipt: JobCancellationReceipt
     accepted_now: bool
+    # Accepting a cancellation that provably precedes any submit authorizes returning
+    # the admission lease right away, keyed by this operation id; a caller that ignores
+    # it only delays the same idempotent release to reconciliation.
+    never_submitted_operation_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1460,7 +1464,12 @@ class PublicJobs:
             or (workspace_id is not None and result.job.workspace_id != workspace_id)
         ):
             raise JobOutcomeUnknownError
-        return CancellationView(result.job, result.receipt, result.outcome == "accepted")
+        return CancellationView(
+            result.job,
+            result.receipt,
+            result.outcome == "accepted",
+            never_submitted_operation_id=result.never_submitted_operation_id,
+        )
 
     def settle_cancelled(self, job_id: str, *, expected_version: int) -> PublicJob:
         """Close the accepted cancellation only after a verified external stop."""

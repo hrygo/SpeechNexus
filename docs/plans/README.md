@@ -9,6 +9,8 @@
 
 引擎运行时的切片与验收记录见[引擎运行时切到 Kubernetes](2026-11-25-engine-runtime-k8s.md)；其后续迭代顺序、判据与待决事项见[下一迭代规划](2026-11-26-engine-runtime-next-iteration.md)。
 
+当前执行顺序与判据见[下一交付切片](2026-11-29-next-delivery-slice.md)：#1250 现场验收 → #1235 取消返还 → #1253 续租地址与失败面 → #1273+#1244 部署期镜像证明 → #1213 锁序 → #1217 表集合派生，并列 #1245/#1241 与 #1248 现场收口。
+
 以下带日期材料保留各自时点，仅在查证相关决定或证据时读取，不承担当前排期或派工。
 
 - [2026-11-04 Delegra 交付工作流设计](../archive/plans/2026-11-04-delegra-delivery-workflow-design.md)：历史平台化交付方案、试跑与阻塞记录；平台队列依赖已退役，现行规则见[交付 SOP](../operations/agent-delivery-sop.md)与[多 Agent 协作](../operations/agent-collaboration.md)。

@@ -150,7 +150,7 @@ class PostgresMeetings:
             raise ResourceNotFoundError
         return current, source
 
-    async def _claim(
+    async def _claim_lock(
         self,
         base: _Session,
         workspace: str,
@@ -158,20 +158,37 @@ class PostgresMeetings:
         scope: str,
         key: str | None,
         intent: object,
-    ) -> tuple[str, str, _Receipt | None]:
+    ) -> tuple[str, str]:
+        """取受理键的键行,必须在父行读之前(#1213 的锁序契约)。
+
+        同键串行由一行真实的行锁给出(``speechnexus_portable_sql.keyed_lock``),不再用
+        PostgreSQL 专有的 ``pg_advisory_xact_lock``。桶号只决定「等哪一行」;完整受理身份
+        仍是 ``meeting_receipts`` 的主键(workspace, operation, scope, key_digest),所以
+        碰撞只增加竞争,不能别名一次重放。
+
+        先键行、后父行:与本文件其余两族以及 versions/deletions 同序。反序碰上同桶就是
+        40P01,而两族共用同一张桶表。
+        """
         if key is not None and not valid_text(key, 128):
             raise ValueError("invalid meeting request key")
         digest = _digest(["provided", key] if key is not None else ["unkeyed", uuid4().hex])
         intent_digest = _digest(intent)
-        # 同键串行由一行真实的行锁给出(``speechnexus_portable_sql.keyed_lock``),不再用
-        # PostgreSQL 专有的 ``pg_advisory_xact_lock``。桶号只决定「等哪一行」;完整受理身份
-        # 仍是 ``meeting_receipts`` 的主键(workspace, operation, scope, key_digest),所以
-        # 碰撞只增加竞争,不能别名一次重放。
         await acquire_keyed_lock_async(
             base._connection,
             key=meeting_claim_lock_key(base._schema_name, workspace, operation, scope, digest),
             schema=base._schema_name,
         )
+        return digest, intent_digest
+
+    async def _claim(
+        self,
+        base: _Session,
+        workspace: str,
+        operation: str,
+        scope: str,
+        digest: str,
+        intent_digest: str,
+    ) -> _Receipt | None:
         row = await base._one(
             _Receipt,
             """SELECT intent_digest,meeting_id,version,updated_at,ended_at,
@@ -183,7 +200,7 @@ class PostgresMeetings:
             raise IdempotencyConflictError
         if row is not None and row.meeting_id is None:
             raise ResourceNotFoundError
-        return digest, intent_digest, row
+        return row
 
     async def _receipt(
         self, base: _Session, operation: str, scope: str, digest: str, intent: str, meeting: Meeting
@@ -248,16 +265,19 @@ class PostgresMeetings:
     ) -> Meeting:
         async with self._versions.transaction() as session:
             assert isinstance(session, _Session)
-            source = await self._source(
-                session, workspace=workspace_id, project=project_id, transcript=transcript_id
-            )
-            digest, intent, prior = await self._claim(
+            digest, intent_digest = await self._claim_lock(
                 session,
                 workspace_id,
                 "create",
                 project_id,
                 key,
                 {"transcript_id": transcript_id, "display_name": display_name, "save_audio": False},
+            )
+            source = await self._source(
+                session, workspace=workspace_id, project=project_id, transcript=transcript_id
+            )
+            prior = await self._claim(
+                session, workspace_id, "create", project_id, digest, intent_digest
             )
             if prior is not None:
                 assert prior.meeting_id is not None
@@ -287,7 +307,7 @@ class PostgresMeetings:
                     meeting.version,
                 ),
             )
-            await self._receipt(session, "create", project_id, digest, intent, meeting)
+            await self._receipt(session, "create", project_id, digest, intent_digest, meeting)
         return meeting
 
     async def get(self, *, meeting_id: str, workspace_id: str) -> MeetingView:
@@ -310,10 +330,11 @@ class PostgresMeetings:
             intent_body["text"] = text
         async with self._versions.transaction() as base:
             assert isinstance(base, _Session)
-            meeting, source = await self._locked(base, meeting_id, workspace_id)
-            digest, intent, prior = await self._claim(
+            digest, intent_digest = await self._claim_lock(
                 base, workspace_id, "seal", meeting_id, key, intent_body
             )
+            meeting, source = await self._locked(base, meeting_id, workspace_id)
+            prior = await self._claim(base, workspace_id, "seal", meeting_id, digest, intent_digest)
             if prior is not None:
                 return MeetingView(prior.snapshot(meeting))
             now = await base.now()
@@ -323,7 +344,7 @@ class PostgresMeetings:
             sealed = meeting.seal(changed.head, now=now)
             await base.save_transcript(changed)
             await self._save(base, meeting, sealed)
-            await self._receipt(base, "seal", meeting_id, digest, intent, sealed)
+            await self._receipt(base, "seal", meeting_id, digest, intent_digest, sealed)
         return MeetingView(sealed)
 
     async def _original_minutes(
@@ -369,14 +390,12 @@ class PostgresMeetings:
             command["expected_source_revision"] = expected_source_revision
         async with self._versions.transaction() as base:
             assert isinstance(base, _Session)
+            digest, intent_digest = await self._claim_lock(
+                base, workspace_id, "minutes", meeting_id, key, command
+            )
             meeting, _ = await self._locked(base, meeting_id, workspace_id)
-            digest, intent, prior = await self._claim(
-                base,
-                workspace_id,
-                "minutes",
-                meeting_id,
-                key,
-                command,
+            prior = await self._claim(
+                base, workspace_id, "minutes", meeting_id, digest, intent_digest
             )
             if prior is not None:
                 return await self._original_minutes(base, prior, meeting)
@@ -407,7 +426,7 @@ class PostgresMeetings:
             )
             linked = meeting.attach_minutes(view.task, now=await base.now())
             await self._save(base, meeting, linked)
-            await self._receipt(base, "minutes", meeting_id, digest, intent, linked)
+            await self._receipt(base, "minutes", meeting_id, digest, intent_digest, linked)
         return view
 
     async def get_minutes(

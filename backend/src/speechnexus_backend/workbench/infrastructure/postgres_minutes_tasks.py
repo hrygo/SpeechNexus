@@ -304,16 +304,21 @@ class PostgresMinutesTasks:
         validate_revision_number(source_revision)
         digest = _key(key)
         intent = _hash([workspace_id, transcript_id, source_revision, asdict(profile), binding_id])
-        source = await self._source(base, transcript_id, workspace_id)
         # 同键串行由一行真实的行锁给出(``speechnexus_portable_sql.keyed_lock``),不再用
         # PostgreSQL 专有的 ``pg_advisory_xact_lock``。桶号只决定「等哪一行」;完整受理身份
         # 仍是 ``minutes_request_keys`` 的主键(workspace_id, key_digest),所以碰撞只增加
         # 竞争,不能别名一次重放。
+        #
+        # 取锁必须是本事务里第一条可能阻塞的语句(#1213):`_source` 会先 `FOR UPDATE` 父行
+        # (projects) 与稿件行,而 versions/deletions 两族是先键行后父行。两族共用同一张桶表,
+        # 键碰撞到同一桶时「父行→键行」与「键行→父行」相遇就是 40P01。这里先取键行,
+        # 与另一族同序。
         await acquire_keyed_lock_async(
             base._connection,
             key=minutes_lock_key(base._schema_name, workspace_id, digest),
             schema=base._schema_name,
         )
+        source = await self._source(base, transcript_id, workspace_id)
         prior = await base._one(
             _Key,
             "SELECT task_id,intent_digest FROM {s}.minutes_request_keys "

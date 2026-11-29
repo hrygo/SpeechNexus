@@ -237,6 +237,10 @@ _JOB_DECLARED_TABLES = tuple(
             "speech_job_cancellation_fences",
             "speech_job_cancellation_reconciliations",
             "speech_job_cancellation_not_submitted",
+            # 取消判官读「这次提交到底有没有发出去」: ``cancellation_reconciliation_grants``
+            # 给本登录的 ``submit_intents`` 列级 SELECT, 关系必须在这里声明,
+            # 否则逐列比对会把它当成外来关系上的权限拒绝启动 (#1248 形状 3)。
+            "submit_intents",
         )
     )
 )

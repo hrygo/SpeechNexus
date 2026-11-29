@@ -40,8 +40,23 @@ class _Cursor(Protocol):
     def execute(self, query: str, parameters: object = ()) -> _Rows: ...
 
 
+# 第二个「没有东西在跑」的证据来自协调库自己的提交意图, 而不是网关的回答:
+# ``submit_intents`` 先存后外发, 所以 ``execution_state='failed'`` 且
+# ``cleanup_state='not_required'`` 且 ``dispatched_at_us IS NULL`` 就是
+# 「这次提交从未发出」的持久事实, 与派发器的
+# ``speech_job_cancellation_not_submitted`` observation 同义 (#1248 的形状 3)。
+# 只要该 operation 有任何一条 intent 真的外发过, 这个事实就不成立, 所以用 NOT EXISTS
+# 把「已 dispatch」的 Job 挡在这条路之外: 它可能真的在跑, 必须继续要停止证据。
 _CANDIDATES = """
-SELECT f.job_id, f.accepted_at_us, n.observed_at_us AS not_submitted_at_us
+SELECT f.job_id, f.accepted_at_us, n.observed_at_us AS not_submitted_at_us,
+       (SELECT MAX(s.updated_at_us) FROM submit_intents AS s
+         WHERE s.operation_id = f.job_id
+           AND s.execution_state = 'failed'
+           AND s.cleanup_state = 'not_required'
+           AND s.dispatched_at_us IS NULL
+           AND NOT EXISTS (SELECT 1 FROM submit_intents AS d
+                            WHERE d.operation_id = f.job_id
+                              AND d.dispatched_at_us IS NOT NULL)) AS not_dispatched_at_us
 FROM speech_job_cancellation_fences AS f
 LEFT JOIN speech_job_cancellation_reconciliations AS r ON r.job_id = f.job_id
 LEFT JOIN speech_job_cancellation_not_submitted AS n ON n.job_id = f.job_id
@@ -192,6 +207,11 @@ class PostgresCancellationReconciliationStore:
                             None
                             if row["not_submitted_at_us"] is None
                             else int(row["not_submitted_at_us"])
+                        ),
+                        not_dispatched_at_us=(
+                            None
+                            if row["not_dispatched_at_us"] is None
+                            else int(row["not_dispatched_at_us"])
                         ),
                     )
                 )

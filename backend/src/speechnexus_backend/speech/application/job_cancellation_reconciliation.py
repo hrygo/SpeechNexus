@@ -46,11 +46,22 @@ ReconciliationOutcome = Literal[
 
 @dataclass(frozen=True, slots=True)
 class CancellationCandidate:
+    """One due acceptance plus the durable evidence that nothing can be running.
+
+    ``not_submitted_at_us`` is the dispatcher's own observation that it saw the
+    acceptance before submitting; ``not_dispatched_at_us`` is the coordinator's
+    ``submit_intents`` row saying the submission never left (``failed`` /
+    ``not_required`` with no ``dispatched_at_us``, #1248 shape 3). Both prove the
+    same thing -- no execution exists whose stop could be unproven -- so both feed
+    the confirmer's single ``not_submitted`` input instead of a second release path.
+    """
+
     job_id: str
     accepted_at_us: int
     attempts: int
     next_check_at_us: int
     not_submitted_at_us: int | None = None
+    not_dispatched_at_us: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -289,7 +300,10 @@ class JobCancellationReconciler:
         try:
             confirmation = await self._confirmer.confirm(
                 candidate.job_id,
-                not_submitted=candidate.not_submitted_at_us is not None,
+                not_submitted=(
+                    candidate.not_submitted_at_us is not None
+                    or candidate.not_dispatched_at_us is not None
+                ),
             )
         except Exception:
             confirmation = Confirmation("unavailable")

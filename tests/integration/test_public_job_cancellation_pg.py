@@ -1068,3 +1068,210 @@ def test_cleanup_pending_error_is_typed(jobs_db: JobSandbox) -> None:
     # The application-level guard is the same one the route maps to 409.
     assert issubclass(JobCleanupPendingError, RuntimeError)
     assert issubclass(IdempotencyConflictError, RuntimeError)
+
+
+def _seed_second_lease(db: JobSandbox, job_id: str) -> str:
+    """A retry attempt of the same operation: its own lease and submit intent."""
+    first = db.query("SELECT * FROM admission_leases WHERE operation_id = %s", (job_id,))[0]
+    lease_id = "lease-retry-" + job_id[-8:]
+    db.admin.execute(
+        "INSERT INTO admission_leases (lease_id, operation_id, attempt_id, stage_id, "
+        "host_node_id, instance_id, instance_generation, pool_id, gateway_id, fencing_token, "
+        "reserved_slots, deadline_at_us, reserved_unified_physical_memory_bytes) VALUES "
+        "(%s, %s, %s, %s, %s, %s, %s, %s, %s, 2, 1, %s, 0)",
+        (
+            lease_id,
+            job_id,
+            first["attempt_id"],
+            "stage-retry-" + job_id[-8:],
+            first["host_node_id"],
+            first["instance_id"],
+            first["instance_generation"],
+            first["pool_id"],
+            first["gateway_id"],
+            first["deadline_at_us"],
+        ),
+    )
+    return lease_id
+
+
+def _seed_submit_intent(
+    db: JobSandbox,
+    job_id: str,
+    *,
+    dispatched: bool,
+    execution_state: str = "failed",
+    cleanup_state: str = "not_required",
+    submit_id: str | None = None,
+    lease_id: str | None = None,
+) -> str:
+    """The coordinator's own "did this submission ever leave" row.
+
+    ``submit_intents`` is written before dispatch, so ``failed`` /
+    ``not_required`` with no ``dispatched_at_us`` is the durable fact that nothing
+    reached the gateway. ``dispatched=True`` records the opposite: it may really be
+    running and only a verified stop may return its lease.
+    """
+    lease_id = lease_id or _lease_ids(db, job_id)[0]
+    attempt = db.query(
+        "SELECT attempt_id FROM admission_leases WHERE operation_id = %s", (job_id,)
+    )[0]["attempt_id"]
+    identity = submit_id or submit_intent_identity(job_id)
+    now_us = time.time_ns() // 1_000
+    db.admin.execute(
+        "INSERT INTO submit_intents (submit_intent_id, lease_id, operation_id, attempt_id, "
+        "command_digest, request_digest, request_document, deadline_at_us, recorded_at_us, "
+        "updated_at_us, execution_state, cleanup_state, dispatched_at_us) "
+        "VALUES (%s, %s, %s, %s, %s, %s, '{}', %s, %s, %s, %s, %s, %s)",
+        (
+            identity,
+            lease_id,
+            job_id,
+            attempt,
+            _CAPACITY_DIGEST,
+            _CAPACITY_DIGEST,
+            now_us,
+            now_us,
+            now_us,
+            execution_state,
+            cleanup_state,
+            now_us if dispatched else None,
+        ),
+    )
+    return identity
+
+
+async def _accept_cancellation_with_claim(db: JobSandbox, job_id: str) -> None:
+    """Accept a real cancellation on a Job whose dispatch claim is committed.
+
+    The fence row comes from the product route (that is what the reconciler claims),
+    and the committed claim is what keeps the lease at acceptance -- otherwise the
+    acceptance-time never-submitted proof would return it before this test starts.
+    """
+    db.admin.execute(
+        "UPDATE coordination_jobs SET job_state = 'claimed' WHERE job_id = %s", (job_id,)
+    )
+    app = _app(db, JobCancellationService(db.jobs, Stopper("unknown"), _capacity(db)))
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        accepted = await client.post(
+            CANCEL.format(job_id=job_id),
+            headers={"Idempotency-Key": "synthetic-key-" + job_id[-10:]},
+        )
+        assert accepted.status_code == 202, accepted.text
+        assert accepted.json()["status"] == "cancelling", accepted.text
+    assert _lease_row(db, job_id) == {"lease_state": "reserved", "cleanup_state": "pending"}
+
+
+class _RecordingConfirmer:
+    """Records what the reconciler decided to ask, then answers like the gateway."""
+
+    def __init__(self, db: JobSandbox, settlement: Any, *, outcome: str = "pending") -> None:
+        self._db = db
+        self._settlement = settlement
+        self._outcome = outcome
+        self.calls: list[bool] = []
+
+    async def confirm(self, job_id: str, *, not_submitted: bool = False) -> Any:
+        from speechnexus_backend.speech.application.job_cancellation_reconciliation import (
+            Confirmation,
+        )
+
+        self.calls.append(not_submitted)
+        if not_submitted:
+            return (
+                Confirmation("settled")
+                if self._settlement.settle_cancelled(job_id)
+                else Confirmation("pending")
+            )
+        return Confirmation(cast(Any, self._outcome))
+
+
+async def test_reconciliation_settles_a_claim_whose_submit_never_left(
+    jobs_db: JobSandbox,
+) -> None:
+    """#1248 shape 3: a claim whose submission never left may return its lease.
+
+    The Job is ``cancelling`` (accepted, not settled) and the claim happened, so the
+    acceptance-time proof does not apply. The coordinator's ``submit_intents`` row is
+    the newer fact: ``failed`` / ``not_required`` and no ``dispatched_at_us`` means no
+    execution exists, so the reconciler feeds the confirmer's single
+    ``not_submitted`` input and the shared release port returns the slot.
+
+    Injection that must turn this red: dropping ``not_dispatched_at_us`` from the
+    candidate (or from the ``not_submitted`` expression) -- the confirmer then sees
+    ``not_submitted=False``, answers ``pending`` and the Job stays ``cancelling`` with
+    ``held_slots=1`` forever (the field case of 2026-11-29).
+    """
+    job_id = await _create_running(jobs_db, key="synthetic-nodispatch-create-1")
+    _seed_reserved_lease(jobs_db, job_id)
+    await _accept_cancellation_with_claim(jobs_db, job_id)
+    _seed_submit_intent(jobs_db, job_id, dispatched=False)
+    capacity = _capacity(jobs_db)
+    settlement = _PublicJobsSettlement(jobs_db.jobs, capacity)
+    confirmer = _RecordingConfirmer(jobs_db, settlement)
+    reconciler = JobCancellationReconciler(
+        store=PostgresCancellationReconciliationStore(jobs_db.pool),
+        confirmer=cast(Any, confirmer),
+        unconfirmed=_NoJudgment(),
+        min_age_seconds=0,
+        max_attempts=3,
+    )
+    batch = await reconciler.run_once(now_us=time.time_ns() // 1_000 + 1_000_000)
+    assert batch.claimed == 1 and batch.settled == 1, batch
+    assert confirmer.calls == [True]
+    assert jobs_db.query("SELECT state FROM speech_jobs WHERE job_id = %s", (job_id,)) == [
+        {"state": "cancelled"}
+    ]
+    assert _lease_row(jobs_db, job_id) == {"lease_state": "released", "cleanup_state": "complete"}
+    assert _held_rows(jobs_db) == ([{"held_slots": 0}], [{"held_attempts": 0}])
+
+
+async def test_reconciliation_keeps_the_lease_when_the_submit_was_dispatched(
+    jobs_db: JobSandbox,
+) -> None:
+    """The same shape with ``dispatched_at_us`` set must keep asking for a stop.
+
+    ``failed`` / ``not_required`` alone proves nothing once the submission left: the
+    engine may be running it. The candidate query therefore requires that **no**
+    intent of the operation was ever dispatched.
+
+    Injection that must turn this red: removing the ``NOT EXISTS`` guard -- the
+    confirmer then receives ``not_submitted=True``, the Job closes as ``cancelled``
+    and both capacity assertions below fail, i.e. a live execution's slot is returned.
+    """
+    job_id = await _create_running(jobs_db, key="synthetic-dispatched-create-1")
+    _seed_reserved_lease(jobs_db, job_id)
+    await _accept_cancellation_with_claim(jobs_db, job_id)
+    # Two attempts of the same operation, each with its own lease: the first never
+    # left, the second was dispatched. The operation-level fact is "no intent was
+    # ever dispatched", so the undispatched row alone must not open the early exit.
+    retry_lease = _seed_second_lease(jobs_db, job_id)
+    _seed_submit_intent(jobs_db, job_id, dispatched=False, submit_id="submit-never-left")
+    _seed_submit_intent(
+        jobs_db,
+        job_id,
+        dispatched=True,
+        submit_id=submit_intent_identity(job_id),
+        lease_id=retry_lease,
+    )
+    capacity = _capacity(jobs_db)
+    settlement = _PublicJobsSettlement(jobs_db.jobs, capacity)
+    confirmer = _RecordingConfirmer(jobs_db, settlement)
+    reconciler = JobCancellationReconciler(
+        store=PostgresCancellationReconciliationStore(jobs_db.pool),
+        confirmer=cast(Any, confirmer),
+        unconfirmed=_NoJudgment(),
+        min_age_seconds=0,
+        max_attempts=3,
+    )
+    batch = await reconciler.run_once(now_us=time.time_ns() // 1_000 + 1_000_000)
+    assert batch.claimed == 1 and batch.settled == 0, batch
+    assert confirmer.calls == [False]
+    assert jobs_db.query("SELECT state FROM speech_jobs WHERE job_id = %s", (job_id,)) == [
+        {"state": "cancelling"}
+    ]
+    assert jobs_db.query(
+        "SELECT DISTINCT lease_state, cleanup_state FROM admission_leases WHERE operation_id = %s",
+        (job_id,),
+    ) == [{"lease_state": "reserved", "cleanup_state": "pending"}]
+    assert _held_rows(jobs_db) == ([{"held_slots": 1}], [{"held_attempts": 1}])

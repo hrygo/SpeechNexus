@@ -139,7 +139,11 @@ adapter（`DockerNodeRuntime`）通过本地 daemon socket 操作容器，并把
   运行中容器报告的镜像摘要必须等于模板的 `image_digest`，否则观察是 quarantined，意图不转 ready。
   这个摘要的口径随运行时而异——docker 驱动比的是镜像 id（config digest），k8s 驱动比的是
   containerd 的 imageID（target digest），同一份字节在两边并不是同一个值；因此模板的该字段属于
-  「面向某个运行时的批准」，取值从节点上读，不从构建机抄。
+  「面向某个运行时的批准」，取值从节点上读，不从构建机抄。这类批准记在
+  `deploy/cluster/image-inventory.json`（每行一个「镜像 × 运行时」，含 `digest_kind` 与取值对象），
+  由 `deploy/images/verify-image-inventory.py` 在部署期按运行时自己报告的摘要核对：模板抄了构建机的
+  docker 口径、或运行时的摘要不是批准的那份，都在部署时点名失败，而不是等到 prepare 变成隔离码
+  （[#1273](https://github.com/hrygo/SpeechNexus/issues/1273)）。
 - **重新发现**：容器查找包含 node、instance 与 generation 标签；只在当前运行容器的实际
   Memory/MemorySwap 和显式网络配置均匹配模板时报告就绪。旧无限额或漂移容器进入
   quarantine，仍允许按原身份停止、删除并取证，不把重启当作资源保证已生效。

@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""Check every approved image digest against what its runtime actually reports.
+
+#1244: one image has two digests. docker reports the **config** digest
+(``docker image inspect .Id``), containerd reports the **manifest** digest
+(``status.containerStatuses[].imageID``); both are correct descriptions of the same
+bytes. An approved ``image_digest`` therefore belongs to a runtime, and the runtime
+decides which abstraction it is read from.
+
+#1273: today only ``prepare`` discovers a mismatch, and it reports it as a
+quarantine code long after deployment. This check runs at deployment time instead: it
+reads the human-maintained ``deploy/cluster/image-inventory.json`` plus the approved
+templates, and names every disagreement -- template digest vs the runtime's own
+report, an image the runtime never reported, a ``digest_kind`` that contradicts its
+runtime, or two approvals for the same image and runtime.
+
+Two observation sources, same rule:
+
+- ``--observations <file>``: a captured snapshot
+  ``{"<reference>": {"docker"|"containerd": "<digest>"}}``, so CI and an offline
+  audit can run without a runtime;
+- ``--live``: ask this host's runtimes (``docker image inspect`` and the cluster's
+  reported ``imageID`` via ``kubectl``).
+
+References are compared in their shortened form: kubernetes reports Hub-style names fully
+qualified (``docker.io/library/speechnexus-python:45b808ae-r1``) while the inventory and
+``docker`` keep the short form, and both name the same image.
+
+Exit codes: 0 every approved digest matches, 1 at least one disagreement (each one
+printed as ``mismatch: ...``), 2 the inputs could not be read.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from collections.abc import Iterable
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+DEFAULT_INVENTORY = ROOT / "deploy/cluster/image-inventory.json"
+DEFAULT_TEMPLATES = ROOT / "deploy/cluster/compute/approved-templates.json"
+
+# The abstraction each runtime reports, and the only digest_kind its approval may use.
+DIGEST_KINDS = {"docker": "docker_config", "containerd": "containerd_manifest"}
+DIGEST_LENGTH = len("sha256:") + 64
+
+# Kubernetes qualifies Hub-style references; docker and the inventory need not.
+_QUALIFIERS = ("docker.io/library/", "docker.io/", "library/")
+
+
+def normalize_reference(reference: str) -> str:
+    for qualifier in _QUALIFIERS:
+        if reference.startswith(qualifier):
+            return reference[len(qualifier) :]
+    return reference
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    document = json.loads(path.read_text())
+    if not isinstance(document, dict):
+        raise ValueError(f"{path}: expected a JSON object")
+    return document
+
+
+def verify(
+    inventory: dict[str, Any],
+    templates: dict[str, Any],
+    observations: dict[str, dict[str, str]],
+) -> list[str]:
+    """Every disagreement the deployment-time check can name, in reading order."""
+    problems: list[str] = []
+    # Compare in the shortened form: whoever captured the report may have kept the
+    # cluster's fully qualified spelling.
+    evidence = {
+        normalize_reference(reference): dict(value or {})
+        for reference, value in observations.items()
+    }
+    approved: dict[str, dict[str, str]] = {}
+    seen: set[tuple[str, str]] = set()
+    for entry in inventory.get("images", []):
+        reference = entry.get("reference")
+        runtime = entry.get("runtime")
+        kind = entry.get("digest_kind")
+        digest = entry.get("digest")
+        if not isinstance(reference, str) or runtime not in DIGEST_KINDS:
+            problems.append(f"inventory entry has no usable reference/runtime: {entry!r}")
+            continue
+        if (normalize_reference(reference), runtime) in seen:
+            problems.append(f"{reference} ({runtime}): approved twice; keep one row")
+            continue
+        seen.add((normalize_reference(reference), runtime))
+        expected_kind = DIGEST_KINDS[runtime]
+        if kind != expected_kind:
+            problems.append(
+                f"{reference} ({runtime}): digest_kind is {kind!r}, but {runtime} reports "
+                f"{expected_kind!r}"
+            )
+            continue
+        if (
+            not isinstance(digest, str)
+            or not digest.startswith("sha256:")
+            or len(digest) != DIGEST_LENGTH
+        ):
+            problems.append(f"{reference} ({runtime}): digest {digest!r} is not a sha256 digest")
+            continue
+        approved.setdefault(normalize_reference(reference), {})[runtime] = digest
+        observed = evidence.get(normalize_reference(reference), {}).get(runtime)
+        if observed is None:
+            problems.append(
+                f"{reference} ({runtime}): the {runtime} runtime never reported this image, "
+                "so its approved digest is unverified"
+            )
+            continue
+        if observed != digest:
+            problems.append(
+                f"{reference} ({runtime}): the runtime reports {observed}, "
+                f"the inventory approves {digest}"
+            )
+
+    for template in templates.get("templates", []):
+        name = template.get("template_id") or "<unnamed template>"
+        reference = template.get("image_reference")
+        digest = template.get("image_digest")
+        runtimes = approved.get(normalize_reference(str(reference))) or {}
+        # An engine template becomes a Pod, so its identity is what containerd reports.
+        containerd = runtimes.get("containerd")
+        if containerd is None:
+            problems.append(
+                f"template {name}: {reference} has no containerd approval in the inventory"
+            )
+            continue
+        if digest != containerd:
+            hint = (
+                " (that is the docker config digest, not the containerd manifest digest)"
+                if digest == runtimes.get("docker")
+                else ""
+            )
+            problems.append(
+                f"template {name}: image_digest {digest} is not what containerd reports for "
+                f"{reference}{hint}; containerd reports {containerd}"
+            )
+    return problems
+
+
+def _run(command: list[str]) -> str:
+    result = subprocess.run(command, text=True, capture_output=True, timeout=120)
+    if result.returncode:
+        raise RuntimeError(f"{' '.join(command)} failed: {result.stdout + result.stderr}".strip())
+    return result.stdout.strip()
+
+
+def docker_observation(reference: str) -> str:
+    return _run(["docker", "image", "inspect", "--format", "{{.Id}}", reference])
+
+
+def containerd_observations(namespace: str) -> dict[str, str]:
+    """What the cluster reports per image: ``status.containerStatuses[].imageID``."""
+    payload = _run(["kubectl", "-n", namespace, "get", "pods", "-o", "json"])
+    observed: dict[str, str] = {}
+    for pod in json.loads(payload).get("items", []):
+        for status in pod.get("status", {}).get("containerStatuses") or []:
+            image = status.get("image")
+            image_id = status.get("imageID")
+            if isinstance(image, str) and isinstance(image_id, str) and image_id:
+                observed.setdefault(normalize_reference(image), image_id)
+    return observed
+
+
+def live_observations(
+    inventory: dict[str, Any], namespace: str
+) -> dict[str, dict[str, str]]:
+    """Ask each runtime this host can reach; an unreachable one is simply absent."""
+    cluster: dict[str, str] | None = None
+    observations: dict[str, dict[str, str]] = {}
+    for entry in inventory.get("images", []):
+        reference = entry.get("reference")
+        runtime = entry.get("runtime")
+        if not isinstance(reference, str):
+            continue
+        if runtime == "docker":
+            observations.setdefault(reference, {})["docker"] = docker_observation(reference)
+        elif runtime == "containerd":
+            if cluster is None:
+                cluster = containerd_observations(namespace)
+            image_id = cluster.get(normalize_reference(reference))
+            if image_id:
+                observations.setdefault(reference, {})["containerd"] = image_id
+    return observations
+
+
+def main(argv: Iterable[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(
+        description="Check approved image digests against the digests their runtime reports"
+    )
+    parser.add_argument("--inventory", default=str(DEFAULT_INVENTORY))
+    parser.add_argument("--templates", default=str(DEFAULT_TEMPLATES))
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--observations", help="captured snapshot of runtime reports")
+    source.add_argument("--live", action="store_true", help="ask this host's runtimes")
+    parser.add_argument("--namespace", default="speechnexus", help="with --live: Pod namespace")
+    options = parser.parse_args(list(argv) if argv is not None else None)
+
+    try:
+        inventory = load_json(Path(options.inventory))
+        templates = load_json(Path(options.templates))
+        observations = (
+            load_json(Path(options.observations))
+            if options.observations
+            else live_observations(inventory, options.namespace)
+        )
+    except (OSError, ValueError, RuntimeError) as error:
+        print(f"cannot read the inputs: {error}", file=sys.stderr)
+        return 2
+    if not isinstance(observations, dict):
+        print("cannot read the inputs: observations must be a JSON object", file=sys.stderr)
+        return 2
+
+    problems = verify(inventory, templates, observations)
+    for problem in problems:
+        print(f"mismatch: {problem}")
+    if problems:
+        return 1
+    count = len(inventory.get("images", []))
+    print(f"ok: {count} approved digest(s) match what their runtime reports")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

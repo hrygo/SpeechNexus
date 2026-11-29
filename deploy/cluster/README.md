@@ -144,6 +144,22 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
 
 `--select engine-readiness,engine-readiness-renew` 只输出指定对象，用于按级上线；完整部序见下。
 
+镜像的**批准摘要**是另一份人工维护的事实：`deploy/cluster/image-inventory.json` 按「镜像 × 运行时」
+各记一行（`digest_kind` 说明取自哪一层——docker 报 config digest，containerd 报 manifest digest，
+同一份字节两个值，#1244）。部署期核对，不等到 `prepare`：
+
+```bash
+# --live：本机 docker inspect + 集群 Pod 的 imageID；离线用 --observations <快照>
+python3 deploy/images/verify-image-inventory.py --live
+# → ok: 6 approved digest(s) match what their runtime reports（退出 0）
+# → mismatch: template template-asr-1.7b: image_digest sha256:61cc94fe… 是 docker 口径，
+#   containerd 报的是 sha256:c8c5b698…（退出 1，点名模板、批准值与运行时实际报告值）
+```
+
+换镜像或升级 tag 时先更新 inventory 的那一行（`observed_from` 写清摘要取自哪个对象），再跑这条
+命令；它同时核对模板 `image_digest`，所以「模板按构建机 docker id 填」这种错误在部署期就红，
+而不是在 prepare 时以一个隔离码出现（#1273）。
+
 ## 两面同 tag 是装配判据
 
 应用面清单的 `image:` 全是占位符，值来自 `deploy/cluster/versions.env`；算力面
@@ -174,6 +190,10 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
    ClusterIP。判据的实测做法：停掉任何手工转发后，一次真实语音转写与一次静音转写都应
    `200`（前者 `text` 非空，后者 `text: ""`），四个投影 `unreleased_leases=[]` /
    `held_slots=0` / `quarantined_slots=0` / `held_attempts=0`。
+
+6. **批准摘要按运行时核对**：`python3 deploy/images/verify-image-inventory.py --live` 退出 0。
+   它比的是各运行时**自己报告的**摘要（docker `.Id` / Pod `imageID`），所以「镜像在、但摘要不是
+   批准的那份」与「模板抄了构建机的 docker 口径」都会点名失败（#1273/#1244）。
 
 2026-11-28 实例：`versions.env` 写 `fed8a5f3-r1`，而 `job-dispatch`/`workbench-api`/`admission-watch`/
 `artifact-retention` 与三个 CronJob 还停在 `089fb9f9-r1`——两面同 tag 判据 2 满足，判据 4 不满足。

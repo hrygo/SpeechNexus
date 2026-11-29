@@ -1,0 +1,60 @@
+{
+  "schema": 1,
+  "note": "人工维护：每个镜像在它实际运行的运行时上被批准的摘要。digest_kind 说明摘要取自哪个抽象层——docker 报 config digest，containerd 报 manifest digest，同一份字节两个值（#1244）。部署期用 deploy/images/verify-image-inventory.py 核对，不靠 prepare 才暴露（#1273）。",
+  "images": [
+    {
+      "unit": "engine-instance-asr-1（k3s Pod，模板 template-asr-1.7b）",
+      "reference": "local/qwen3-asr-vllm:0.28.0-arm64",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:c8c5b6985d146a7a383e708675910794ab0e90b49580b9c403302895b02d78cd",
+      "observed_from": "pod/engine-instance-asr-1-11 status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "unit": "engine-instance-asr-1 的 docker 侧口径（仅存档，k8s 路径不使用）",
+      "reference": "local/qwen3-asr-vllm:0.28.0-arm64",
+      "runtime": "docker",
+      "digest_kind": "docker_config",
+      "digest": "sha256:61cc94fec25198aeefcd93b96088a8e8db106d61d834a36d3b89ba7bf5b10765",
+      "observed_from": "docker image inspect --format {{.Id}}",
+      "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "unit": "api / job-dispatch / cancellation / workers（k3s Pod）",
+      "reference": "speechnexus-python:45b808ae-r1",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:8a77055c3ab306ffe5699f2e5ea3383ed27e222675addca1c8c4593b1d4e6dcd",
+      "observed_from": "pod/api-588b85df69-nfjwz status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "unit": "算力面 gateway / engine-shim / binding-disable-worker（docker compose）",
+      "reference": "speechnexus-python:45b808ae-r1",
+      "runtime": "docker",
+      "digest_kind": "docker_config",
+      "digest": "sha256:a60812f37a09a55b377baeabffe16c4acde9001bfd4b5dd381c179b34c1429ce",
+      "observed_from": "docker image inspect --format {{.Id}}",
+      "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "unit": "node-controller（k3s Pod）",
+      "reference": "speechnexus-node-controller:465c9f94",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:4d9a014588be5fb634f688bbd498ba5d2d69f1b320c64609a81b293c7b23a513",
+      "observed_from": "pod/node-controller-749d66b77-n29np status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "unit": "minio（k3s Pod）",
+      "reference": "speechnexus-minio:RELEASE.2025-09-07T16-13-09Z",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:8e7a2232e88501de8ac7007c8b526eb84724dda1daefcd662ed28bb7821a9fcb",
+      "observed_from": "pod/minio-0 status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-29T03:52:00Z"
+    }
+  ]
+}

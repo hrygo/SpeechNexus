@@ -117,6 +117,11 @@ def cancellation_reconciliation_grants(schema: str, role: str) -> tuple[str, ...
         f"GRANT UPDATE (attempts, next_check_at_us, last_outcome, settled_at_us, updated_at_us) "
         f'ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
         f'GRANT SELECT ON "{schema}".{NOT_SUBMITTED_TABLE} TO "{role}"',
+        # 判官要读「这次提交到底有没有发出去」: ``submit_intents`` 先存后外发, 因此
+        # ``failed`` / ``not_required`` 且 ``dispatched_at_us IS NULL`` 是协调库自己的
+        # 「从未外发」事实 (#1248 形状 3)。这台 worker 的授权面只放开这四列。
+        f"GRANT SELECT (operation_id, execution_state, cleanup_state, dispatched_at_us, "
+        f'updated_at_us) ON "{schema}".submit_intents TO "{role}"',
     )
 
 

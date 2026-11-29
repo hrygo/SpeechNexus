@@ -170,9 +170,7 @@ def containerd_observations(namespace: str) -> dict[str, str]:
     return observed
 
 
-def live_observations(
-    inventory: dict[str, Any], namespace: str
-) -> dict[str, dict[str, str]]:
+def live_observations(inventory: dict[str, Any], namespace: str) -> dict[str, dict[str, str]]:
     """Ask each runtime this host can reach; an unreachable one is simply absent."""
     cluster: dict[str, str] | None = None
     observations: dict[str, dict[str, str]] = {}

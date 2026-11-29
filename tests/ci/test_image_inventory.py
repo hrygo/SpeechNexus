@@ -21,6 +21,7 @@ import importlib.util
 import unittest
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "deploy/images/verify-image-inventory.py"
@@ -29,7 +30,7 @@ DOCKER_DIGEST = "sha256:" + "61cc94fe" + "0" * 56
 CONTAINERD_DIGEST = "sha256:" + "c8c5b698" + "0" * 56
 REFERENCE = "local/qwen3-asr-vllm:0.28.0-arm64"
 
-INVENTORY = {
+INVENTORY: dict[str, Any] = {
     "schema": 1,
     "images": [
         {
@@ -50,7 +51,7 @@ INVENTORY = {
         },
     ],
 }
-TEMPLATES = {
+TEMPLATES: dict[str, Any] = {
     "templates": [
         {
             "template_id": "template-asr-1.7b",
@@ -59,7 +60,9 @@ TEMPLATES = {
         }
     ]
 }
-OBSERVATIONS = {REFERENCE: {"containerd": CONTAINERD_DIGEST, "docker": DOCKER_DIGEST}}
+OBSERVATIONS: dict[str, dict[str, str]] = {
+    REFERENCE: {"containerd": CONTAINERD_DIGEST, "docker": DOCKER_DIGEST}
+}
 
 
 def _checker() -> ModuleType:

@@ -25,7 +25,7 @@ import importlib.util
 import tempfile
 import unittest
 from pathlib import Path
-from types import ModuleType
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 INIT_ENV = ROOT / "deploy/cluster/init-env.py"
@@ -52,11 +52,11 @@ VERSIONS = {
 }
 
 
-def _module(compute: Path) -> ModuleType:
+def _module(compute: Path) -> Any:
     """A fresh module instance whose ``COMPUTE`` points at ``compute``."""
     spec = importlib.util.spec_from_file_location("sn_init_env", INIT_ENV)
     assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
+    module: Any = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     module.COMPUTE = compute
     return module

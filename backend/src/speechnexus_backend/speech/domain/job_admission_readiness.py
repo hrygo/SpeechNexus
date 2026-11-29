@@ -34,6 +34,10 @@ from speechnexus_backend.speech.domain.admission import (
     AdmissionQuota,
 )
 from speechnexus_backend.speech.domain.public_jobs import identifier
+from speechnexus_backend.speech.domain.quarantine_visibility import (
+    QuarantinedLease,
+    quarantine_clause,
+)
 from speechnexus_backend.speech.domain.runtime_observations import (
     READINESS_EXPIRED as READINESS_EXPIRED,
 )
@@ -189,6 +193,9 @@ class AdmissionReadiness:
     detail: str | None
     instances: tuple[ReadinessInstanceReport, ...]
     quota: AdmissionQuota | None
+    #: 结果未知、仍占住槽位的租约(#1322)。它们会计入准入算术,所以必须在同一份投影里
+    #: 出现并可被释放;为空表示没有隔离占用。
+    quarantine: tuple[QuarantinedLease, ...] = ()
 
     def __post_init__(self) -> None:
         if (self.status is AdmissionReadinessStatus.ADMITTING) != (self.cause is None):
@@ -201,6 +208,25 @@ class AdmissionReadiness:
         return self.status is AdmissionReadinessStatus.ADMITTING
 
 
+def _quarantine_clauses(
+    instances: tuple[ReadinessInstanceReport, ...],
+    quarantine: tuple[QuarantinedLease, ...],
+) -> str:
+    """The quarantined-slot sentences for the instances that actually hold any."""
+    return " ".join(
+        quarantine_clause(
+            instance_id=instance.instance_id,
+            instance_generation=instance.instance_generation,
+            max_slots=instance.max_slots,
+            held_slots=instance.held_slots,
+            quarantined_slots=instance.quarantined_slots,
+            leases=quarantine,
+        )
+        for instance in instances
+        if instance.quarantined_slots > 0
+    )
+
+
 def _detail(
     cause: AdmissionReadinessCause,
     *,
@@ -209,6 +235,7 @@ def _detail(
     quota: AdmissionQuota | None,
     instances: tuple[ReadinessInstanceReport, ...] = (),
     refusal_code: str | None = None,
+    quarantine: tuple[QuarantinedLease, ...] = (),
 ) -> str:
     code = CAUSE_CODES[cause]
     if cause is AdmissionReadinessCause.WORKSPACE_NOT_FOUND:
@@ -236,6 +263,11 @@ def _detail(
                 f"(held {quota.held_attempts} + quarantined {quota.quarantined_attempts} of "
                 f"{quota.max_attempts}); a create answers {code} until one is released."
             )
+        quarantined = _quarantine_clauses(instances, quarantine)
+        if quarantined:
+            # 单槽部署里,「没有空闲槽」往往就是「一个未知结果占住了唯一槽位」。只说 capacity
+            # 会让运维去找实例健康问题,而真正要做的是一条释放命令(#1322)。
+            return f"A create answers {code}: no slot is free. {quarantined}"
         return (
             "No ready engine instance can take another slot, so a create answers "
             f"{code} until an instance becomes ready or a slot is released."
@@ -281,6 +313,7 @@ def admitted_readiness(
     now_us: int,
     instances: tuple[ReadinessInstanceReport, ...],
     quota: AdmissionQuota | None,
+    quarantine: tuple[QuarantinedLease, ...] = (),
 ) -> AdmissionReadiness:
     return AdmissionReadiness(
         AdmissionReadinessStatus.ADMITTING,
@@ -290,6 +323,7 @@ def admitted_readiness(
         None,
         instances,
         quota,
+        quarantine,
     )
 
 
@@ -302,6 +336,7 @@ def refused_readiness(
     quota: AdmissionQuota | None = None,
     workspace_state: str | None = None,
     refusal_code: str | None = None,
+    quarantine: tuple[QuarantinedLease, ...] = (),
 ) -> AdmissionReadiness:
     return AdmissionReadiness(
         AdmissionReadinessStatus.DEGRADED,
@@ -315,9 +350,11 @@ def refused_readiness(
             quota=quota,
             instances=instances,
             refusal_code=refusal_code,
+            quarantine=quarantine,
         ),
         instances,
         quota,
+        quarantine,
     )
 
 

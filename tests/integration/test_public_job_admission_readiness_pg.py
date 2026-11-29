@@ -77,10 +77,14 @@ from tests.integration.test_public_job_atomic_admission_pg import _job, _seed, _
 from tests.integration.test_runtime_observations import _command, _receipt, _wire
 
 from speechnexus_backend.speech.domain.publications import Publication
+from speechnexus_backend.speech.domain.quarantine_visibility import (
+    QUARANTINE_RELEASE_COMMAND,
+)
 from speechnexus_backend.speech.domain.readiness_verdict import (
     READINESS_INVALID,
 )
 from speechnexus_backend.speech.infrastructure.publications_sql import append_publication
+from speechnexus_backend.speech.interfaces.http.jobs import public_admission_readiness
 
 REPORT_CAUSE_BY_CREATE_CODE: dict[str, str] = {
     "engine_not_ready": "engine_receipt_expired",
@@ -499,6 +503,118 @@ def test_the_report_and_a_create_answer_the_same_refusal(
             and report.cause.value == REPORT_CAUSE_BY_CREATE_CODE[create_code]
         ), (row_id, report.cause)
         assert report.detail
+
+
+def _quarantine_the_only_reservation(admission: AdmissionDatabase) -> tuple[str, int]:
+    """Turn the fixture's only reservation into the shape #1322 produced.
+
+    The rows are written the way the product writes them when a submit outcome is
+    unknown: the lease and its attempt become ``quarantined``, the instance moves the
+    slot from ``held_slots`` to ``quarantined_slots``, and the quota moves the attempt
+    the same way. Quarantining every slot the instance has is what makes a create look
+    like plain capacity exhaustion while ``held_slots`` is zero.
+    """
+    store = _store(admission)
+    created = store.create(_job())
+    assert created.outcome == "created", created
+    assert created.job is not None
+    db = admission.runtime.foundation.database
+    # The fixture seeds its own quarantined lease on another instance, so the row this
+    # reservation writes is selected by operation id rather than by position.
+    lease = db.query(
+        "SELECT lease_id, operation_id, attempt_id, instance_id, instance_generation "
+        "FROM admission_leases WHERE operation_id = %s",
+        (created.job.job_id,),
+    )[0]
+    instance = db.query(
+        "SELECT max_slots FROM engine_instances "
+        "WHERE instance_id = %s AND instance_generation = %s",
+        (lease["instance_id"], lease["instance_generation"]),
+    )[0]
+    slots = int(instance["max_slots"])
+    db.query(
+        "UPDATE admission_leases SET lease_state = 'quarantined', cleanup_state = 'quarantined', "
+        "quarantine_observed_at_us = %s, quarantine_reason_code = 'engine_transport_unknown' "
+        "WHERE lease_id = %s",
+        (admission.runtime.now() - 1_000_000, lease["lease_id"]),
+    )
+    db.query(
+        "UPDATE admission_attempts SET quota_state = 'quarantined' WHERE operation_id = %s",
+        (lease["operation_id"],),
+    )
+    db.query(
+        "UPDATE engine_instances SET held_slots = 0, quarantined_slots = %s, version = version + 1 "
+        "WHERE instance_id = %s AND instance_generation = %s",
+        (slots, lease["instance_id"], lease["instance_generation"]),
+    )
+    db.query(
+        "UPDATE workspace_quotas SET held_attempts = 0, quarantined_attempts = 1, "
+        "version = version + 1"
+    )
+    return str(lease["lease_id"]), slots
+
+
+def test_a_quarantined_slot_is_named_by_the_create_and_the_report(
+    admission_database: AdmissionDatabase,
+) -> None:
+    """#1322: ``held_slots=0`` but every create refused must say *why* and *what to run*.
+
+    A quarantined slot is charged exactly like a held one, so the 429 used to read as
+    plain capacity exhaustion on a machine that looked idle. Both answers must name the
+    slot count, the instance and the release command; the report additionally lists the
+    lease, because ``speechnexus-quarantine-release --operation`` takes it as a required
+    argument.
+    """
+    _seed(admission_database)
+    lease_id, slots = _quarantine_the_only_reservation(admission_database)
+    store = _store(admission_database)
+    report = store.admission_readiness(WORKSPACE)
+    # A second create with its own idempotency key, so the answer is admission's and
+    # not the replay of the reservation the quarantine was built from.
+    created = store.create(_job(key="synthetic-idem-quarantined"))
+
+    assert created.error_code == "job_capacity_exhausted", created
+    assert created.detail is not None
+    assert "quarantined" in created.detail.lower()
+    assert QUARANTINE_RELEASE_COMMAND in created.detail
+    assert f"{slots} of {slots} slot(s)" in created.detail
+
+    assert report.cause is not None and report.cause.value == "capacity_exhausted"
+    assert report.detail is not None
+    assert QUARANTINE_RELEASE_COMMAND in report.detail
+    assert [quarantined.lease_id for quarantined in report.quarantine] == [lease_id]
+    assert report.quarantine[0].operation_id in created.detail
+
+    wire = public_admission_readiness(report)
+    # 机器可读的那一半是契约里已声明的每实例计数;操作员读的是同一份 detail。
+    assert wire["instances"][0]["quarantined_slots"] == slots
+    assert wire["instances"][0]["held_slots"] == 0
+    assert wire["cause"] == "capacity_exhausted"
+    assert wire["detail"] is not None and QUARANTINE_RELEASE_COMMAND in wire["detail"]
+    assert report.quarantine[0].check_command.startswith(QUARANTINE_RELEASE_COMMAND)
+
+
+def test_a_healthy_report_carries_no_quarantine_sentence(
+    admission_database: AdmissionDatabase,
+) -> None:
+    """The other half of #1322's judgement: no quarantine means no release command.
+
+    ``_seed`` leaves a quarantined lease on the instance behind an unpublished binding,
+    so this also proves the projection is scoped to the instances the report lists:
+    a lease the report cannot charge must not appear as if it were the reason.
+    """
+    _seed(admission_database)
+    store = _store(admission_database)
+    report = store.admission_readiness(WORKSPACE)
+    assert report.admitting
+    assert report.detail is None
+    assert report.quarantine == ()
+    wire = public_admission_readiness(report)
+    assert wire["instances"][0]["quarantined_slots"] == 0
+    assert wire["instances"][0]["held_slots"] == 0
+    created = store.create(_job())
+    assert created.outcome == "created", created
+    assert created.detail is None
 
 
 def test_the_report_probes_the_instance_a_create_pins_not_a_healthy_sibling(

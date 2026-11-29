@@ -113,6 +113,7 @@ _SNAPSHOT = (
     "e.resources_released, n.held_slots AS instance_held_slots, "
     "n.quarantined_slots AS instance_quarantined_slots, "
     "f.accepted_at_us AS fence_accepted_at_us, r.settled_at_us AS reconciliation_settled_at_us, "
+    "r.judged_at_us AS reconciliation_judged_at_us, "
     "j.state AS job_state "
     "FROM admission_leases AS l "
     "LEFT JOIN submit_intents AS i ON i.lease_id = l.lease_id "
@@ -168,6 +169,7 @@ def _read_completed_snapshot(cursor: LeaseCursor, lease_id: str) -> CompletedLea
         stop=stop,
         fence_accepted_at_us=row["fence_accepted_at_us"],
         reconciliation_settled_at_us=row["reconciliation_settled_at_us"],
+        reconciliation_judged_at_us=row["reconciliation_judged_at_us"],
         job_state=row["job_state"],
         instance_held_slots=int(row["instance_held_slots"]),
         instance_quarantined_slots=int(row["instance_quarantined_slots"]),

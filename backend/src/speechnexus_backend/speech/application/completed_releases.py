@@ -54,6 +54,8 @@ class CompletedLeaseSnapshot:
     job_state: str | None
     instance_held_slots: int
     instance_quarantined_slots: int
+    #: 放弃判定的审计时刻;``None`` 表示账本还没放弃重试。默认值让既有的构造点不变。
+    reconciliation_judged_at_us: int | None = None
 
 
 class CompletedReleaseTransactions(Protocol):

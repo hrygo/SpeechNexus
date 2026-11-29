@@ -430,8 +430,8 @@ def _completed_facts(
     )
     reconciliation = _rows(
         cursor,
-        "SELECT job_id, settled_at_us FROM speech_job_cancellation_reconciliations "
-        "WHERE job_id = ?",
+        "SELECT job_id, settled_at_us, judged_at_us "
+        "FROM speech_job_cancellation_reconciliations WHERE job_id = ?",
         (job_id,),
     )
     job = _rows(cursor, "SELECT job_id, state FROM speech_jobs WHERE job_id = ?", (job_id,))
@@ -471,6 +471,9 @@ def _completed_facts(
         fence_accepted_at_us=None if not fence else fence[0]["accepted_at_us"],
         reconciliation_settled_at_us=(
             None if not reconciliation else reconciliation[0]["settled_at_us"]
+        ),
+        reconciliation_judged_at_us=(
+            None if not reconciliation else reconciliation[0]["judged_at_us"]
         ),
         job_state=None if not job else job[0]["state"],
         drain=drain,

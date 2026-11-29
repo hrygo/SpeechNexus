@@ -412,6 +412,8 @@ WRITER_UPDATE_COLUMNS: dict[str, tuple[str, ...]] = {
         "next_check_at_us",
         "last_outcome",
         "settled_at_us",
+        # 0073: the schedule-instant audit column of `exhausted` (#1323).
+        "judged_at_us",
         "updated_at_us",
     ),
 }

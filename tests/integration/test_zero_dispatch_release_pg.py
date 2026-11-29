@@ -59,13 +59,16 @@ def lease(sandbox: Sandbox) -> Iterator[LeaseDatabase]:
             sandbox.pool,
         )
         try:
-            for grant in coordination_runtime_grants(
-                sandbox.schema, speech_role=sandbox.role, gateway_role=gateway_role
-            ):
+            grants = tuple(
+                coordination_runtime_grants(
+                    sandbox.schema, speech_role=sandbox.role, gateway_role=gateway_role
+                )
+            )
+            for grant in grants:
                 admin.execute(grant)
             seed(db)
             yield LeaseDatabase(
-                Foundation(db, sandbox.role, gateway_role),
+                Foundation(db, sandbox.role, gateway_role, grants=grants),
                 PostgresLeaseTransactions(sandbox.pool),
                 sandbox.pool,
             )

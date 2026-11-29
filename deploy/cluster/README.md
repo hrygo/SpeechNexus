@@ -150,7 +150,9 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
 
 ```bash
 # --live：本机 docker inspect + 集群 Pod 的 imageID；离线用 --observations <快照>
-python3 deploy/images/verify-image-inventory.py --live
+# --live 必须先声明 kubeconfig 应指向的上下文：它先读 `kubectl config current-context`，
+# 不一致就拒绝且不做任何观测（零写入、零 inspect），因此不会拿另一个集群的对象作答。
+python3 deploy/images/verify-image-inventory.py --live --expect-context <你的部署上下文>
 # → ok: 6 approved digest(s) match what their runtime reports（退出 0）
 # → mismatch: template template-asr-1.7b: image_digest sha256:61cc94fe… 是 docker 口径，
 #   containerd 报的是 sha256:c8c5b698…（退出 1，点名模板、批准值与运行时实际报告值）
@@ -191,7 +193,7 @@ python3 deploy/images/verify-image-inventory.py --live
    `200`（前者 `text` 非空，后者 `text: ""`），四个投影 `unreleased_leases=[]` /
    `held_slots=0` / `quarantined_slots=0` / `held_attempts=0`。
 
-6. **批准摘要按运行时核对**：`python3 deploy/images/verify-image-inventory.py --live` 退出 0。
+6. **批准摘要按运行时核对**：`python3 deploy/images/verify-image-inventory.py --live --expect-context <你的部署上下文>` 退出 0。
    它比的是各运行时**自己报告的**摘要（docker `.Id` / Pod `imageID`），所以「镜像在、但摘要不是
    批准的那份」与「模板抄了构建机的 docker 口径」都会点名失败（#1273/#1244）。
 

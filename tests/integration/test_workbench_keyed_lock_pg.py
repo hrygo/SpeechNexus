@@ -31,7 +31,7 @@ from pydantic import SecretStr
 
 from speechnexus_backend.workbench.application.deletions import WorkbenchDeletions
 from speechnexus_backend.workbench.application.llm import LlmProfile
-from speechnexus_backend.workbench.application.version_ports import MutationScope
+from speechnexus_backend.workbench.application.version_ports import MutationScope, VersionStoreError
 from speechnexus_backend.workbench.application.versions import WorkbenchVersions
 from speechnexus_backend.workbench.domain.deletion import DeletionPlan, DeletionTarget
 from speechnexus_backend.workbench.domain.versions import Project, Transcript
@@ -58,6 +58,7 @@ from speechnexus_backend.workbench.infrastructure.postgres_minutes_tasks import 
 )
 from speechnexus_backend.workbench.infrastructure.postgres_versions import (
     PostgresVersionUnitOfWork,
+    _Session,
     receipt_lock_key,
 )
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
@@ -674,3 +675,251 @@ async def test_the_startup_gate_refuses_a_missing_keyed_lock_insert_grant(store:
     message = str(caught.value)
     assert "startup check table keyed_locks refused: INSERT is not granted" in message, message
     assert store.schema not in message
+
+
+#: 在等锁的后端里,有没有人已经握住了 `projects` 行。键行先行时这个数必须是 0:
+#: 站点还没走到父行读,就不该持有父行锁。
+_PROJECT_ROW_LOCKS = (
+    "SELECT COUNT(*) FROM pg_locks AS l "
+    "JOIN pg_class AS c ON c.oid = l.relation "
+    "JOIN pg_namespace AS n ON n.oid = c.relnamespace "
+    "JOIN pg_stat_activity AS a ON a.pid = l.pid "
+    "WHERE n.nspname = ? AND c.relname = 'projects' "
+    "AND l.mode = 'RowShareLock' AND l.granted AND a.application_name = ?"
+)
+
+
+async def _project_row_locks(observer: Any, schema: str) -> int:
+    cursor = await observer.execute(_PROJECT_ROW_LOCKS, (schema, _APPLICATION_NAME))
+    row = await cursor.fetchone()
+    assert row is not None
+    value = row[0]
+    assert isinstance(value, int)
+    return value
+
+
+async def _database_deadlocks(observer: Any) -> int:
+    """服务器累计检测到的死锁数(按库)。40P01 被适配层压成契约错误后,这是唯一上游证据."""
+
+    cursor = await observer.execute(
+        "SELECT deadlocks FROM pg_stat_database WHERE datname = current_database()"
+    )
+    row = await cursor.fetchone()
+    assert row is not None
+    value = row[0]
+    assert isinstance(value, int)
+    return value
+
+
+async def _wait_for_the_lock_waiter(observer: Any, *, limit: float = 15.0) -> int:
+    """等到本模块有一个后端在等锁;返回 0 表示等不到(站点没走到锁上)."""
+
+    return await _await_lock_wait(observer, limit=limit)
+
+
+async def test_the_minutes_key_lock_is_taken_before_any_parent_row(store: Store) -> None:
+    """#1213 锁序:提审受理在等键行时,手里不能已经握着父行.
+
+    外部会话先持住这个键折出的桶行,再启动真实的 `enqueue`。站点停在键行上时采样
+    `pg_locks`:修复后它还没读父行,`projects` 行锁计数必须是 0;把取锁挪回 `_source`
+    之后(旧顺序)这个计数立刻变成 1,断言失败 —— 这条用例盯的是语句顺序,不是某个函数名。
+    """
+
+    _, text = await _source(store, name="合成锁序项目", key="ordering")
+    await store.unit.seal_transcript(
+        transcript_id=text.id, expected_revision=1, idempotency_key="ordering-seal"
+    )
+    tasks = PostgresMinutesTasks(store.uow())
+    request_key = "minutes-ordering"
+    lock_key = minutes_lock_key(store.schema, WORKSPACE, minutes_request_digest(request_key))
+    async with _observer(store.owner_dsn) as observer, _hold_the_keyed_row(store, lock_key):
+        pending = asyncio.create_task(
+            tasks.enqueue(
+                workspace_id=WORKSPACE,
+                transcript_id=text.id,
+                source_revision=2,
+                profile=_PROFILE,
+                binding_id=_BINDING,
+                key=request_key,
+            )
+        )
+        waits = await _wait_for_the_lock_waiter(observer)
+        assert waits >= 1, "the site did not queue on the keyed lock row"
+        assert not pending.done(), "the site completed while its keyed row was held"
+        assert await _project_row_locks(observer, store.schema) == 0, (
+            "the site holds a parent row (projects) while still waiting for its key row: "
+            "the keyed lock is not the first blocking statement of this transaction"
+        )
+    view = await asyncio.wait_for(pending, 30)
+    assert view.task.status == "queued"
+
+
+async def test_the_meeting_key_lock_is_taken_before_any_parent_row(store: Store) -> None:
+    """#1213 锁序:会议受理同样先键行、后父行(`_source`/`_locked` 都在取锁之后)."""
+
+    project, text = await _source(store, name="合成会议锁序项目", key="ordering-meeting")
+    meetings = PostgresMeetings(store.uow())
+    request_key = "meeting-ordering"
+    lock_key = meeting_claim_lock_key(
+        store.schema,
+        WORKSPACE,
+        "create",
+        project.id,
+        meeting_request_digest(["provided", request_key]),
+    )
+    async with _observer(store.owner_dsn) as observer, _hold_the_keyed_row(store, lock_key):
+        pending = asyncio.create_task(
+            meetings.create(
+                project_id=project.id,
+                workspace_id=WORKSPACE,
+                transcript_id=text.id,
+                display_name="合成会议锁序",
+                key=request_key,
+            )
+        )
+        waits = await _wait_for_the_lock_waiter(observer)
+        assert waits >= 1, "the site did not queue on the keyed lock row"
+        assert not pending.done(), "the site completed while its keyed row was held"
+        assert await _project_row_locks(observer, store.schema) == 0, (
+            "the site holds a parent row (projects) while still waiting for its key row"
+        )
+    meeting = await asyncio.wait_for(pending, 30)
+    assert (meeting.project_id, meeting.transcript_id) == (project.id, text.id)
+
+
+async def test_a_reversed_order_on_one_bucket_row_is_a_deadlock(store: Store) -> None:
+    """#1213 的反向样板:父行先、键行后与「键行先、父行后」同桶相遇必现 40P01.
+
+    编排(不是概率并发):
+    * 持锁连接先占住请求键折出的桶行;
+    * 站点任务(真实 `enqueue_in_session`,第一步显式先取父行 = 旧顺序)随后停在键行上;
+    * 持锁连接请求同一行父行,环闭合,PostgreSQL 检测到并中止其中一方。
+
+    40P01 被适配层压成 `VersionStoreError`(契约不跨边界交 SQLSTATE),所以上游证据用
+    `pg_stat_database.deadlocks` 的增量 + 耗时:死锁检测发生在 `deadlock_timeout`(1 s)量级,
+    而本测试的连接配置 lock_timeout 是 15 s —— 短耗时排除了超时。
+    """
+
+    project, text = await _source(store, name="合成死锁项目", key="deadlock")
+    await store.unit.seal_transcript(
+        transcript_id=text.id, expected_revision=1, idempotency_key="deadlock-seal"
+    )
+    tasks = PostgresMinutesTasks(store.uow())
+    request_key = "minutes-deadlock"
+    lock_key = minutes_lock_key(store.schema, WORKSPACE, minutes_request_digest(request_key))
+    bucket = int(bucket_for_key(lock_key))
+    seed = await portable_connect_async(store.owner_dsn, autocommit=True)
+    try:
+        await seed.execute(
+            sql.SQL("INSERT INTO {table} ({column}) VALUES (?) ON CONFLICT DO NOTHING").format(
+                table=_keyed_table(store), column=sql.Identifier(KEYED_LOCK_BUCKET_COLUMN)
+            ),
+            (bucket,),
+        )
+    finally:
+        seed.pgconn.finish()
+
+    outcome: dict[str, str] = {}
+
+    async def side_a() -> None:
+        try:
+            async with store.uow().transaction() as session:
+                assert isinstance(session, _Session)
+                await session.get_project(project.id, for_update=True)
+                await tasks.enqueue_in_session(
+                    session,
+                    workspace_id=WORKSPACE,
+                    transcript_id=text.id,
+                    source_revision=2,
+                    profile=_PROFILE,
+                    binding_id=_BINDING,
+                    key=request_key,
+                )
+        except VersionStoreError:
+            outcome["site"] = "aborted"
+            return
+        outcome["site"] = "ok"
+
+    async with _observer(store.owner_dsn) as observer:
+        before = await _database_deadlocks(observer)
+        holder = await portable_connect_async(store.owner_dsn)
+        task: asyncio.Task[None] | None = None
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        try:
+            await (
+                await holder.execute(
+                    sql.SQL("SELECT {column} FROM {table} WHERE {column} = ? FOR UPDATE").format(
+                        column=sql.Identifier(KEYED_LOCK_BUCKET_COLUMN),
+                        table=_keyed_table(store),
+                    ),
+                    (bucket,),
+                )
+            ).fetchall()
+            task = asyncio.create_task(side_a())
+            assert await _await_lock_wait(observer) >= 1, "side A never queued on the keyed row"
+            try:
+                await (
+                    await holder.execute(
+                        sql.SQL("SELECT id FROM {table} WHERE id = ? FOR UPDATE").format(
+                            table=sql.SQL("{}.projects").format(sql.Identifier(store.schema))
+                        ),
+                        (project.id,),
+                    )
+                ).fetchall()
+                outcome["holder"] = "ok"
+            except psycopg.errors.DeadlockDetected:
+                outcome["holder"] = "aborted"
+        finally:
+            elapsed = loop.time() - started
+            await holder.rollback()
+            holder.pgconn.finish()
+            if task is not None:
+                await asyncio.wait_for(task, 30)
+        after = await _database_deadlocks(observer)
+
+    assert "aborted" in outcome.values(), f"no participant was aborted: {outcome}"
+    assert after - before >= 1, (
+        "PostgreSQL reported no deadlock: the cycle was not built "
+        f"(deadlocks {before} -> {after}, outcomes {outcome})"
+    )
+    assert elapsed < 5.0, (
+        f"the abort took {elapsed:.1f}s: that is the lock timeout, not deadlock detection"
+    )
+
+
+async def test_the_keyed_work_never_deadlocks_against_a_parent_holder(store: Store) -> None:
+    """#1213 的绿向:统一到「键行先行」后,同一编排不再死锁,站点正常完成.
+
+    注入(把取锁挪回 `_source` 之后)必须让这条变红:那时 A 会先握父行,和 B 的
+    键行→父行相遇,`psycopg.errors.DeadlockDetected` 取代正常完成。
+    """
+
+    project, text = await _source(store, name="合成无死锁项目", key="no-deadlock")
+    await store.unit.seal_transcript(
+        transcript_id=text.id, expected_revision=1, idempotency_key="no-deadlock-seal"
+    )
+    tasks = PostgresMinutesTasks(store.uow())
+    request_key = "minutes-no-deadlock"
+    lock_key = minutes_lock_key(store.schema, WORKSPACE, minutes_request_digest(request_key))
+
+    async with _hold_the_keyed_row(store, lock_key), _observer(store.owner_dsn) as observer:
+        pending = asyncio.create_task(
+            tasks.enqueue(
+                workspace_id=WORKSPACE,
+                transcript_id=text.id,
+                source_revision=2,
+                profile=_PROFILE,
+                binding_id=_BINDING,
+                key=request_key,
+            )
+        )
+        assert await _wait_for_the_lock_waiter(observer) >= 1
+        assert await _project_row_locks(observer, store.schema) == 0
+        # 键行由外部会话持住;真实站点只等它,不碰父行,所以这里能安全地取父行。
+        async with store.uow().transaction() as session:
+            assert isinstance(session, _Session)
+            parent = await session.get_project(project.id, for_update=True)
+            assert parent is not None
+    view = await asyncio.wait_for(pending, 30)
+    assert view.task.status == "queued"

@@ -424,7 +424,15 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_JOB_DISPATCH_POLL_SECONDS": "1",
             "SPEECHNEXUS_JOB_DISPATCH_JOB_TIMEOUT_SECONDS": "600",
             "SPEECHNEXUS_JOB_DISPATCH_MAX_ATTEMPTS": "5",
-            "SPEECHNEXUS_JOB_DISPATCH_INTERVAL_SECONDS": "5",
+            # 排队上限就是这一次取值:派发器每轮结束等 `interval_seconds`
+            # (`job_dispatch_worker.py:72`),所以空闲 Job 的 `queued → running`
+            # 上界 ≈ 这个值 + 一轮认领/提交(实测 0.1-1.2 s)。取 1 s 而不是 5 s:
+            # 5 s 时实测 p95 5.38 s / max 5.57 s,已经越过「5 s 内开始执行」的验收
+            # 判据(`docs/validation/2026-11-29-admission-claim-budget.md` §2);
+            # 1 s 时上界约 1.2 s,留四倍余量。代价只是一整圈扫描的频次:单轮占用
+            # 0.24-0.29 s,本轮次 12 → 60 次/分,仍在个位数 CPU 百分比。
+            # 调回 5 s 会让排队上限重新变成 5.5 s,不要为了少扫几圈这么做。
+            "SPEECHNEXUS_JOB_DISPATCH_INTERVAL_SECONDS": "1",
             "SPEECHNEXUS_JOB_DISPATCH_STORAGE_TIMEOUT_SECONDS": "3",
             "SPEECHNEXUS_ARTIFACT_RETENTION_SECONDS": "2592000",
             "SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT": "http://minio:9000",

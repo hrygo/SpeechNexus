@@ -28,6 +28,11 @@ from sqlalchemy.pool import NullPool
 from tests.integration.test_production_jobs import REQUEST, JobDatabase
 from tests.integration.test_production_jobs import database as database
 from tests.support.cancellation_fence_schema import ensure_cancellation_fence_schema
+from tests.support.coordination_declarations import (
+    FRAMEWORK_OBJECTS,
+    declared_objects,
+    granted_objects,
+)
 from tests.support.historical_grants import apply_declared_grants
 from tests.support.job_database import MySQLJobTransactions
 from tests.support.legacy_jobs import seed_legacy_job
@@ -38,12 +43,7 @@ from speechnexus_backend.speech.infrastructure.admission_command_schema import (
     ADMISSION_COMMAND_DDL,
 )
 from speechnexus_backend.speech.infrastructure.coordination_grants import (
-    GATEWAY_UPDATES,
-    SPEECH_UPDATES,
     coordination_runtime_grants,
-)
-from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema import (
-    COORDINATION_KEYED_LOCK_TABLE,
 )
 from speechnexus_backend.speech.infrastructure.coordination_schema import COORDINATION_DDL
 from speechnexus_backend.speech.infrastructure.execution_release_schema import (
@@ -60,7 +60,6 @@ from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema impor
 )
 from speechnexus_backend.speech.infrastructure.generation_adoption_schema import (
     GENERATION_ADOPTION_DDL,
-    GENERATION_ADOPTION_TABLE,
 )
 from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema import (
     gateway_cancellation_fence_grants,
@@ -86,6 +85,9 @@ class Foundation:
     database: JobDatabase = field(repr=False)
     speech_role: str
     gateway_role: str
+    #: 夹具真正执行过的授权语句(方言替换前的声明原文)。集合派生自这里,不在用例里重算一遍,
+    #: 否则「授权面」会有第二份装配。
+    grants: tuple[str, ...]
 
     @contextmanager
     def connection(self, owner: str) -> Iterator[Any]:
@@ -305,7 +307,7 @@ def foundation(database: JobDatabase) -> Iterator[Foundation]:
                 grant = re.sub(r'TO "([^"]+)"', r"TO '\1'@'%'", grant).replace('"', "`")
                 db.query(grant)
         seed(db)
-        yield Foundation(db, *roles)
+        yield Foundation(db, *roles, grants=tuple(grants))
     finally:
         for role in reversed(created_roles):
             if db.dialect == "postgresql":
@@ -315,258 +317,88 @@ def foundation(database: JobDatabase) -> Iterator[Foundation]:
                 db.query(f"DROP USER IF EXISTS '{role}'@'%'")
 
 
-def test_complete_foundation_has_exact_owned_tables_and_binary_identifiers(
+def test_declared_coordination_schema_is_exactly_what_the_migrations_build(
     foundation: Foundation,
 ) -> None:
+    """声明集合与迁移建出的真库必须双向相等,授权面从声明面派生。
+
+    声明集合来自它仅有的两个真实来源(`tests/support/coordination_declarations.py`):
+    `*_schema.py` 的 `*_DDL` 求值文本,以及 7 个历史迁移里内联的 `CREATE TABLE`。这条用例不再
+    手写任何表名集合 —— 上一版有 11 个手写集合与 17 项连续减法,每加一张表就漏一次(#1217)。
+
+    方向:
+    * `声明 ⊆ 库`:有人把表写进 `*_DDL` 却没跑迁移 → 红;
+    * `库减声明 = {alembic_version}`(仅 PG):库里手工建表、或迁移建了却没进声明集合 → 红;
+    * 授权面:每条 `GRANT … ON <schema>.<table>` 点名的表必须落在声明面内,其余声明表对两个
+      owner 都必须**实测** `InsufficientPrivilege`。
+
+    PostgreSQL 的库是全量迁移建出来的(`command.upgrade(config, "head")`),所以上面两个方向
+    都可判。MySQL 的夹具**不是**迁移建库,它按 `JOB_DDL`/`CANONICAL_JOB_DDL`/
+    `CLAIM_BUCKET_DDL`/`COORDINATION_KEYED_LOCK_DDL` 四个元组建库:那里只断言 `库 ⊆ 声明`,
+    `声明减库` 方向不可判(缺的表不是「漏建」,是夹具本来就没建),因此那条判据在 MySQL 上
+    比 PG 弱,不要当成等价。
+
+    诚实边界:15 张迁移独有表的声明点仍然是迁移文本本身,所以「声明了但没建」对它们不可判;
+    把声明收进模块(单一定义点)是 #1327 的事,本用例只把漂移关掉。
+    """
+
     db = foundation.database
     rows = db.query(
         "SELECT table_name AS name FROM information_schema.tables WHERE table_schema = %s",
         (db.schema,),
     )
-    asset_tables = (
-        {
-            "speech_workspaces",
-            "speech_assets",
-            "speech_asset_commands",
-            "speech_asset_objects",
-            "speech_asset_references",
-            "speech_content_deletions",
-            "speech_asset_events",
-            "speech_asset_storage_authority",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    profile_tables = (
-        {
-            "speech_profile_families",
-            "speech_profile_revisions",
-            "speech_profile_commands",
-            "speech_profile_lifecycle_intents",
-            # 0033: atomic profile publication/current heads and original results.
-            "speech_profile_publications",
-            "speech_profile_lifecycle_results",
-            "speech_pronunciation_families",
-            "speech_pronunciation_revisions",
-            "speech_pronunciation_commands",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    binding_tables = (
-        {
-            "speech_binding_families",
-            "speech_binding_revisions",
-            "speech_binding_commands",
-            "speech_binding_defaults",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    publication_tables = (
-        {
-            "speech_publications",
-            "speech_jobs",
-            "speech_job_events",
-            "speech_job_submissions",
-            # security-barrier view from 0019: the only published binding
-            # surface a read-only catalogue credential may reach.
-            "speech_published_binding_revisions",
-            # 0038: published-only voice documents, independent of private approvals.
-            "speech_published_voice_revisions",
-            # 0021: publish-time evidence, one row per publication.
-            "speech_binding_publication_evidence",
-            # 0022: one transactional catalogue version and visibility tombstones.
-            "speech_catalog_state",
-            "speech_publication_retirements",
-            # 0023: explicit publication selection and append-only lifecycle.
-            "speech_publication_heads",
-            "speech_publication_lifecycle_events",
-            "speech_binding_disable_intents",
-            # Publication and disable intents are durable private evidence.
-            "speech_publication_installation",
-            "speech_binding_publish_intents",
-            "speech_binding_disable_targets",
-            "speech_binding_disable_abort_intents",
-            # Independent builtin voice trust records are not shared runtime data.
-            "speech_builtin_voice_source_approvals",
-            "speech_builtin_voice_source_revocations",
-            "speech_builtin_voice_approvals",
-            "speech_builtin_voice_revocations",
-            "speech_builtin_voice_qualifications",
-            "speech_builtin_voice_publish_intents",
-            "speech_builtin_voice_probe_authorizations",
-            "speech_builtin_voice_probe_admissions",
-            "speech_tts_cancellation",
-            "speech_tts_settlement",
-            "speech_asr_settlement",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    # Artifact metadata (0020). Reads go through their own connection; the
-    # table stays outside the shared coordination surface.
-    artifact_tables = {"speech_artifacts"} if db.dialect == "postgresql" else set()
-    # The gateway abort receipt (0036) is private gateway evidence with its own grants;
-    # neither engine grants it as part of the shared coordination surface.
-    abort_tables = {"gateway_abort_intents"}
-    # Public-Job cancellation facts and their private projection/ledger (0034/0035).
-    cancellation_tables = (
-        {
-            "speech_job_cancellations",
-            "speech_job_cancellation_fences",
-            "speech_job_cancellation_not_submitted",
-            "speech_job_cancellation_reconciliations",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    # Voice draft persistence, immutable revisions and the metadata CAS ledger
-    # (0041/0043). All are private Job-writer tables, outside the shared
-    # coordination surface.
-    draft_tables = (
-        {
-            "speech_voice_drafts",
-            "speech_voice_draft_revisions",
-            "speech_voice_metadata_commands",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    # The authoritative public Job intent (0046). It is a private Job-writer
-    # table with its own grants, outside the shared coordination surface.
-    intent_tables = {"speech_job_intents"} if db.dialect == "postgresql" else set()
-    # The voice capability ledger, immutable revisions and publication receipts
-    # (0047), plus the owner-privileged projection the draft reader selects
-    # (0053). Private voice publication relations, outside coordination.
-    voice_publication_tables = (
-        {
-            "speech_voice_capability_evidence",
-            "speech_voice_revisions",
-            "speech_voice_publication_intents",
-            "speech_voice_draft_publications",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    # The audited generation-adoption ledger (0071). Append-only operator evidence: it
-    # exists on both engines (the adoption transaction is driven on both), and neither
-    # coordination owner holds any right on it, so it sits outside the shared grant
-    # surface on purpose.
-    adoption_tables = {GENERATION_ADOPTION_TABLE}
-    # The readiness-void audit rows (#1286, 0072). Append-only: the speech role reads
-    # them and appends declared columns, and it holds no UPDATE privilege -- a void is
-    # history, never rewritten.
-    readiness_void_tables = {READINESS_VOID_TABLE}
-    # The coordination keyed-lock rows (0067). Grant is column-level and belongs
-    # to the dispatch writer and the gateway only; neither coordination owner
-    # holds table-level rights, so it sits outside the shared grant surface.
-    # 键锁表在两个引擎上都由同一份装配建出来(它是跨方言互斥的实现),所以这里不按方言分支。
-    keyed_lock_tables = {COORDINATION_KEYED_LOCK_TABLE}
-    # The canonical event table and the outbox delivery stamp (0068). Additive: no writer
-    # or reader yet, and neither coordination owner holds rights on it.
-    canonical_event_tables = {"job_events"} if db.dialect == "postgresql" else set()
-    # The accepted workspace command ledger (0049). It is a private
-    # workspace-writer table, outside the shared coordination surface.
-    workspace_command_tables = (
-        {"speech_workspace_commands"} if db.dialect == "postgresql" else set()
-    )
-    # The append-only operator release ledger (0052). It is private to the
-    # dedicated release role; neither coordination owner may read or write it.
-    quarantine_release_tables = (
-        {"admission_quarantine_releases"} if db.dialect == "postgresql" else set()
-    )
-    # The immutable deletion plan rows (0058) and the execution ledger (0059).
-    # Private to the Job writer's deletion routes, outside the shared
-    # coordination surface.
-    deletion_plan_tables = (
-        {"speech_deletion_plans", "speech_deletion_ledger"} if db.dialect == "postgresql" else set()
-    )
-    # The operator-attested qualification declaration and the published-source
-    # provenance ledger (0055). Both are private to the qualification writer and
-    # publisher identities, outside the shared coordination surface.
-    qualification_provenance_tables = (
-        {
-            "speech_builtin_voice_operator_attestations",
-            "speech_builtin_voice_qualification_provenance",
-        }
-        if db.dialect == "postgresql"
-        else set()
-    )
-    assert binding_tables <= {row["name"] for row in rows}
-    assert profile_tables <= {row["name"] for row in rows}
-    assert publication_tables <= {row["name"] for row in rows}
-    assert artifact_tables <= {row["name"] for row in rows}
-    assert abort_tables <= {row["name"] for row in rows}
-    assert cancellation_tables <= {row["name"] for row in rows}
-    assert draft_tables <= {row["name"] for row in rows}
-    assert intent_tables <= {row["name"] for row in rows}
-    assert voice_publication_tables <= {row["name"] for row in rows}
-    assert workspace_command_tables <= {row["name"] for row in rows}
-    assert quarantine_release_tables <= {row["name"] for row in rows}
-    assert qualification_provenance_tables <= {row["name"] for row in rows}
-    assert deletion_plan_tables <= {row["name"] for row in rows}
-    assert readiness_void_tables <= {row["name"] for row in rows}
-    assert (
-        {row["name"] for row in rows}
-        - {
-            "alembic_version",
-            "execution_release_guards",
-        }
-        - asset_tables
-        - profile_tables
-        - binding_tables
-        - publication_tables
-        - artifact_tables
-        - abort_tables
-        - cancellation_tables
-        - draft_tables
-        - intent_tables
-        - voice_publication_tables
-        - workspace_command_tables
-        - quarantine_release_tables
-        - qualification_provenance_tables
-        - deletion_plan_tables
-        - keyed_lock_tables
-        - adoption_tables
-        - canonical_event_tables
-        == (set(SPEECH_UPDATES) | set(GATEWAY_UPDATES))
-    )
+    actual = frozenset(row["name"] for row in rows)
+    declared = declared_objects()
+    applied = granted_objects(db.schema, foundation.grants)
+
     if db.dialect == "postgresql":
-        # New configuration, publication and voice draft tables are outside
-        # shared coordination grants.
+        assert declared <= actual, (
+            "declared in a *_DDL or in a migration's inline CREATE TABLE but missing from the "
+            f"migrated database (run the migration): {sorted(declared - actual)}"
+        )
+        undeclared = actual - declared - FRAMEWORK_OBJECTS
+        assert not undeclared, (
+            "the migrated database holds objects no declaration source names: "
+            f"{sorted(undeclared)} — either add the declaration or, if a migration built it, "
+            "make the migration's inline CREATE TABLE the declaration"
+        )
+    else:
+        # 单向:MySQL 的库由 DDL 元组按需建出来,不是迁移链的产物。
+        assert actual <= declared, (
+            "the InnoDB fixture built objects no declaration source names: "
+            f"{sorted(actual - declared)}"
+        )
+
+    assert applied <= declared, (
+        "a grant names a table no declaration source knows: "
+        f"{sorted(applied - declared)} — the grant surface must be a subset of the declarations"
+    )
+
+    if db.dialect == "postgresql":
+        # 授权面之外的声明表必须真的拒权。逐表实测,不靠「不在某个集合里」推断。
+        outside = declared - applied
+        assert outside, (
+            "every declared table is granted: the denial half of this test proves nothing"
+        )
         for owner in ("speech", "gateway"):
-            for table in (
-                profile_tables
-                | binding_tables
-                | publication_tables
-                | abort_tables
-                | draft_tables
-                | intent_tables
-                | voice_publication_tables
-                | workspace_command_tables
-                | quarantine_release_tables
-                | qualification_provenance_tables
-                | deletion_plan_tables
-                | keyed_lock_tables
-                | adoption_tables
-            ):
+            for table in sorted(outside):
                 with (
                     pytest.raises(psycopg.errors.InsufficientPrivilege),
                     foundation.connection(owner) as connection,
                     connection.cursor() as cursor,
                 ):
-                    cursor.execute(f"SELECT * FROM {table}")
+                    cursor.execute(f'SELECT * FROM "{table}"')
         # 作废行只追加(#1286):speech 角色能读、能写声明列,但**没有** UPDATE。改写作废时刻
         # 会让「哪一次作废仍然有效」这条唯一判据失去依据,所以这一条按权限实测,不靠声明。
+        assert READINESS_VOID_TABLE in declared and READINESS_VOID_TABLE in applied
         with foundation.connection("speech") as connection, connection.cursor() as cursor:
-            cursor.execute(f"SELECT * FROM {READINESS_VOID_TABLE}")
+            cursor.execute(f'SELECT * FROM "{READINESS_VOID_TABLE}"')
         with (
             pytest.raises(psycopg.errors.InsufficientPrivilege),
             foundation.connection("speech") as connection,
             connection.cursor() as cursor,
         ):
-            cursor.execute(f"UPDATE {READINESS_VOID_TABLE} SET voided_at_us = 0")
+            cursor.execute(f'UPDATE "{READINESS_VOID_TABLE}" SET voided_at_us = 0')
     db.query(
         "INSERT INTO resource_pools (pool_id, service_class, pool_state) "
         "VALUES ('TTS-realtime', 'realtime', 'active')"

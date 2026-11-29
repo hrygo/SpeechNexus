@@ -320,9 +320,10 @@ kubectl -n speechnexus logs job/readiness-report-proof
 `runtime_instance_heads.current_generation`。写死会在控制器换代之后继续给旧代次续命，或者每次取租都被
 `stale_instance_generation` 拒绝，两种都不会有人发现，直到回执耗尽（#1253）。
 
-切读之后（`--topology data-plane`、`data-plane` 的 `readiness-env`），这条命令读写的已经是集群内协调库。
-所以判据不只 `state=valid`：还要看**收据落在哪一边**——两库 `runtime_instance_intents` 里同一条意图的
-`readiness_document`（`verified_at_us`）只能有一边前进。两边都前进就是两个协调域，按事故处理。
+应用面已进集群，`--topology in-cluster` 渲染出的 `readiness-env` 让这两个 CronJob 直接读写集群内协调库。
+判据因此不只 `state=valid`：还要看**收据落在哪一边**——本机旧库与集群库 `runtime_instance_intents` 里同一条
+意图的 `readiness_document`（`verified_at_us`）只能有一边前进。两边都前进就是两个协调域，按事故处理。
+（`--topology data-plane` 是读侧先搬、写侧未搬时的过渡形态，清单与判据相同，只换 DSN 来源。）
 
 ## 回退
 
@@ -333,8 +334,9 @@ kubectl -n speechnexus delete cronjob engine-readiness engine-readiness-renew
 kubectl -n speechnexus delete secret readiness-env private-config      # 可选：只影响这两个单元
 ```
 
-本机应用面与算力面都不受影响；删掉 CronJob 后回执按声明 TTL（24 h）自然过期，风险回到「无人续签」
-这个既有状态。
+算力面不受影响。应用面其余单元仍在收活，但删掉续租后 15 min 内回执转 `unobserved`、准入开始
+`503 engine_not_ready`（不是等到 24 h 声明 TTL）；恢复办法是把两个 CronJob 重新 apply 回去并跑一次
+`kubectl create job --from=cronjob/engine-readiness-renew`。
 
 二级（完整应用面进集群）的回退是逐步反向的，含算力面 `compute.env` 与网关重建的反向命令，见
 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)；本切片不执行。
@@ -411,33 +413,47 @@ speechnexus-engine-readiness
 
 ## 引擎地址链
 
-引擎是 Pod，但有两个消费者只认宿主本地端口：算力面的执行网关（host 网络）与应用面的就绪续租。
-集群网络里的应用面 Pod 两个都到不了，所以这一跳由宿主补：
+引擎是 Pod，两个消费者都按**稳定 Service 地址**找它，没有任何一跳依赖 Pod IP：
 
 ```
-网关(host) 127.0.0.1:18190
-   └─ engine-shim（host 网络，转发到 ENGINE_ADDRESS）
-        └─ 引擎 Pod <podIP>:18190
-就绪续租 Pod（hostNetwork）──> 宿主 127.0.0.1:18190（同上一条链路）
+算力面网关（host 网络）
+   └─ engine-shim（host 网络）──> ENGINE_ADDRESS = <引擎 Service ClusterIP>:18190
+        └─ Service engine-asr-1 ──> 当前代次的引擎 Pod
+应用面就绪续租 / 小时报（集群内 Pod）──> http://engine-asr-1:18190/health
 集群内其他单元 ──> engine-asr-1.speechnexus.svc:18190 ──> 引擎 Pod
 ```
 
-`engine-service.yaml` 是集群内的稳定地址：它按 `speechnexus.io/instance-id` 选当前服务该实例的 Pod，
+`engine-service.yaml` 是稳定地址：它按 `speechnexus.io/instance-id` 选当前服务该实例的 Pod，
 Pod 自己的就绪探针（`GET /health`，2 s）把正在预热或正在退场的代次挡在端点列表之外。**Pod IP 不进
 任何清单**：每换代都变，写进去就是把易变值当常量（#1253）。
 
-`ENGINE_ADDRESS` 是 shim 这条链上**唯一**记录引擎地址的地方，写在
-`.runtime/cluster-compute.env`（`<podIP>:18190`）。Pod 重建换 IP 后按顺序做两步即可：
+两个消费者读的是**同一个定义点**，只是地址形态不同：
+
+| 消费者 | 地址 | 为什么是这个形态 |
+| --- | --- | --- |
+| 算力面 shim | `ENGINE_ADDRESS=<Service ClusterIP>:18190` | 算力宿主没有集群 DNS，只能直拨 ClusterIP |
+| 应用面续租/小时报 | `http://engine-asr-1:18190/health` | 渲染器按拓扑选：`in-cluster` 用 Service 名，`tunnel`/`data-plane` 用宿主回环（`render-config.py` 的 `ENGINE_SERVICE_HEALTH_URL` / `ENGINE_LOOPBACK_HEALTH_URL`） |
+
+`ENGINE_ADDRESS` 是**每次安装的事实**，和 `COORDINATION_DB_ADDRESS` 同性质，写在 gitignore 的
+`deploy/cluster/versions.env`；`init-env.py` 从那里渲染 `.runtime/cluster/compute.env`（渲染产物，
+不是定义点）。取值一次即可：
 
 ```bash
-kubectl -n speechnexus get pod -l speechnexus.io/instance-id=instance-asr-1 -o jsonpath='{.items[0].status.podIP}'
-# 写回 .runtime/cluster-compute.env 的 ENGINE_ADDRESS=<podIP>:18190，然后
+kubectl -n speechnexus get svc engine-asr-1 -o jsonpath='{.spec.clusterIP}'
+# versions.env 写 ENGINE_ADDRESS=<clusterIP>:18190，然后
+python3 deploy/cluster/init-env.py
 docker compose -p speechnexus-cluster-compute --env-file .runtime/cluster-compute.env \
   -f deploy/cluster/compute/compose.yaml up -d --force-recreate --no-deps engine-shim
 ```
 
-只改这一处：网关端点文件读的是 18190 这个宿主端口，不跟随 Pod IP。反过来，把 Pod IP 直接写进
-`gateway-file-asr-endpoint.json` 是错的——那样每次重建都要改两处。
+**Pod 重建、换代、Pod IP 变化都不需要改这个值**：ClusterIP 不随 Pod 变。`versions.env` 没有这个
+key 时（老安装）`init-env.py` 沿用 `compute.env` 里已有的值，所以升级不会让在跑的环境失去地址；
+但从 docker 时代的容器地址（`172.17.0.6:18190`）升上来的环境要显式写一次——那是**另一个运行时**
+的地址，沿用下来 shim 会以 `No route to host` 起不来（2026-11-29 现场复现，`tests/ci/
+test_init_env_engine_address.py` 把「versions 优先」钉住）。
+
+把 Pod IP 直接写进 `gateway-file-asr-endpoint.json` 或 `compute.env` 都是错的：那样每次重建都要手改
+一处易变值。端点文件读的是宿主端口 18190，不跟随 Pod IP。
 
 端点里的 `target.instance_generation` **不由人手填**：它是账本事实
 （`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程

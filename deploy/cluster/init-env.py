@@ -95,12 +95,28 @@ def to_coordination_address(dsn: str, address: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
-def preserved_engine_address() -> str | None:
-    """Keep the operator-set engine address across renders.
+def engine_address(versions: dict[str, str]) -> str:
+    """The address the host-side shim forwards to, preferring the install fact.
 
-    The address is the controller-created container's network address, which only
-    the operator knows after a prepare. Rewriting the file must not drop it.
+    The engine is a Pod behind the stable Service, so the address is that Service's
+    ClusterIP: it survives every Pod replacement, and the compute host has no cluster
+    DNS, so it cannot be the Service name either. Like ``COORDINATION_DB_ADDRESS``
+    (same file, same reason) it is a per-installation fact and belongs in the
+    gitignored ``versions.env`` -- one definition point, no hand-following.
+
+    The old form kept whatever ``compute.env`` already had, because the address used
+    to be a controller-created **container** address that only the operator saw after a
+    prepare. With Pods that carry-over is a hazard rather than a convenience: a stale
+    value from the docker-era engine (or from another installation's file) renders a
+    dead route and the shim starts with it (#1253 reproduced this on 2026-11-29). The
+    carried-over value stays as the fallback for an installation that has not added
+    the key yet, so nothing that works today stops working.
     """
+    return versions.get("ENGINE_ADDRESS") or preserved_engine_address() or ""
+
+
+def preserved_engine_address() -> str | None:
+    """The address already recorded in ``compute.env``, if any (see engine_address)."""
     if not COMPUTE.exists():
         return None
     for line in COMPUTE.read_text().splitlines():
@@ -149,10 +165,10 @@ def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
         "OBJECT_STORAGE_BUCKET": values.get("SPEECHNEXUS_OBJECT_STORAGE_BUCKET")
         or "speechnexus-results",
         "SILERO_VAD_PATH": silero,
-        # Deliberately no default: the address is the controller-created container's,
-        # only known after a prepare. An empty value makes Compose refuse to start the
-        # shim with a message naming the variable, instead of guessing.
-        "ENGINE_ADDRESS": preserved_engine_address() or "",
+        # Deliberately no default: rendering a guessed address would point the shim at
+        # something that is not this installation's engine. An empty value makes
+        # Compose refuse to start the shim with a message naming the variable.
+        "ENGINE_ADDRESS": engine_address(versions),
         # VRAM bound for one engine. The approved template carries no GPU memory
         # number, so a deployment states it here: either the ratio directly, or the
         # budget plus the card's total so the controller derives the ratio. Nothing

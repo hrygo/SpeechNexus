@@ -1002,6 +1002,19 @@ class PostgresPublicJobs:
                         )
                     accepted = job.state in ("pending", "running", "cancelling")
                     target = {"pending": "cancelled", "running": "cancelling"}.get(job.state)
+                    # Prove "never submitted" here, not later: this transaction holds the
+                    # canonical Job row, which is the row a claim CAS-es and the row the
+                    # gateway locks before it reads the fence. A claim after this read
+                    # blocks until commit and then sees `job_state = 'cancelled'`; a submit
+                    # after commit sees the committed fence. So a disposition that is still
+                    # `pending` now cannot gain an execution behind us, and the admission
+                    # lease is releasable at once instead of waiting for a stop that can
+                    # never be observed.
+                    never_submitted = (
+                        accepted
+                        and target == "cancelled"
+                        and _never_submitted(connection, job.job_id)
+                    )
                     # 整条取消路径共用一个时间点:状态迁移、事件与回执的时戳必须一致.
                     now = _database_now_us(connection)
                     if target is not None:
@@ -1065,14 +1078,15 @@ class PostgresPublicJobs:
                             request_id=request_id,
                             accepted_at_us=requested_at_us,
                         )
-                if updated is None or inserted is None:
-                    return JobCancellationResult("unknown")
-                current = _job(updated)
-                return JobCancellationResult(
-                    "accepted" if accepted else "terminal",
-                    current,
-                    _cancellation(inserted),
-                )
+                    if updated is None or inserted is None:
+                        return JobCancellationResult("unknown")
+                    current = _job(updated)
+                    return JobCancellationResult(
+                        "accepted" if accepted else "terminal",
+                        current,
+                        _cancellation(inserted),
+                        never_submitted_operation_id=(operation_id if never_submitted else None),
+                    )
             except PublicJobConflictError, PublicJobUnavailableError:
                 raise
             except psycopg.errors.UniqueViolation:
@@ -1266,6 +1280,36 @@ _CANCELLATION_COLUMNS = (
     "job_id, workspace_id, operation_id, attempt_id, request_id, request_digest, "
     "idempotency_key_digest, accepted, requested_at_us"
 )
+
+
+def _never_submitted(connection: _Executor, job_id: str) -> bool:
+    """Whether this Job never left the queue, read under the canonical Job row lock.
+
+    ``coordination_jobs.job_state = 'pending'`` is the whole proof: the claim is the
+    only writer that leaves it (``claimed``), and every later step -- marking the Job
+    running, writing the submit intent, submitting -- happens after that commit. So a
+    pending disposition means no claim was ever committed, no intent exists, and no
+    execution can exist to stop.
+
+    The caller holds that row, which is also the row a claim CAS-es and the row the
+    gateway locks before it reads the cancellation fence: a claim arriving after this
+    read blocks until commit and then fails its ``job_state = 'pending'`` predicate,
+    and a submit arriving after commit sees the committed fence. Neither can invalidate
+    the answer.
+
+    The caller only asks this for a Job the public projection still calls ``pending``
+    (the acceptance that is about to write ``cancelled``), so a Job that dispatches
+    already moved out of both the public pending state and the pending disposition.
+
+    Deliberately not read: ``submit_intents``. The Job writer's grant set is narrower
+    than the dispatcher's, and a proof that needs a new privilege on the cancel path
+    would fail closed as a 500 in a deployment that did not re-provision. The release
+    predicate re-reads the intents under the lease lock anyway.
+    """
+    dispatch = connection.execute(
+        "SELECT job_state FROM coordination_jobs WHERE job_id = ?", (job_id,)
+    ).fetchone()
+    return dispatch is not None and dispatch["job_state"] == "pending"
 
 
 def _lock_cancel_target(

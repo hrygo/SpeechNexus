@@ -938,6 +938,13 @@ def create_job_router(
         if isinstance(outcome, Response):
             return outcome
         confirmation = get_confirmation() if get_confirmation is not None else None
+        if confirmation is not None and outcome.never_submitted_operation_id is not None:
+            # Acceptance already committed `cancelled` plus the fence, and proved under
+            # the Job row lock that no submit intent exists, so no execution can appear
+            # and no stop can be observed. Waiting for stop evidence would hold the slot
+            # until the lease deadline; the release is idempotent and a refusal leaves
+            # the reserved lease for reconciliation.
+            await confirmation.release_unsubmitted(outcome.never_submitted_operation_id)
         if confirmation is not None and outcome.job.state == "cancelling":
             try:
                 confirmed = await confirmation.confirm(outcome.job, outcome.receipt)

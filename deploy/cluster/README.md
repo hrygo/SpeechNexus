@@ -247,13 +247,24 @@ kubectl apply -f .runtime/cluster/app-plane/selected.yaml
 `dnsPolicy: ClusterFirstWithHostNet` 运行——后两个地址在宿主环回上，集群网络里的 Pod 够不着，而
 `ClusterFirstWithHostNet` 让 Service DNS 仍然可用，所以数据库这一项可以只改 DSN。
 
+这组地址只属于「应用面还没进集群、只跑两个 CronJob」的过渡形态。应用面进集群后生效的是
+`--topology in-cluster` 渲染的 `readiness-env`：2026-11-29 核对为引擎 `http://engine-asr-1:18190/health`、
+对象存储 `http://minio:9000`、数据库 `postgres:5432`，即三个地址全部走集群内 Service，不再依赖宿主环回。
+
 对象存储的端点由算力面网关的端点文件决定（`deploy/cluster/compute/gateway-file-asr.json` 的
 `objects.endpoint`，当前是 MinIO 的 ClusterIP），与协调库的 DSN 不在同一份文件里，改一处要同批重建网关。
 
-### 二级：应用面其余单元（未执行）
+### 二级：应用面其余单元（已执行）
 
-完整应用面进集群要求数据面同批进集群，清单已经就绪但**不要对空的协调库 apply**：那会造出第二个
-域。获批准后按下面的顺序，每级都过判据再进下一级（步骤与回退见 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)）：
+2026-11-29 现场核对：`postgres`、`minio` 两个 StatefulSet，`api`、`workbench-api`、`job-dispatch`、
+`admission-watch`、`artifact-retention`、`asset-inspector`、`node-controller` 七个 Deployment 与五个
+CronJob（`engine-readiness`、`engine-readiness-renew`、`lease-reconciler`、`job-cancellation`、
+`endpoint-generation-check`）全部就绪，应用面镜像统一为 `versions.env` 的 `PYTHON_IMAGE`
+（`speechnexus-python:675a5821-r1`）。「哪一级已上线」不再靠人读本节：按部署态快照的产物判定
+（[#1313](https://github.com/hrygo/SpeechNexus/issues/1313)）；快照落地前，本节记录的时点事实是参照。
+
+完整应用面进集群要求数据面同批进集群。重放时仍然**不要对空的协调库 apply**：那会造出第二个域。
+按下面的顺序，每级都过判据再进下一级（步骤与回退见 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)）：
 
 ```bash
 python3 deploy/cluster/app-plane/render-config.py --topology in-cluster

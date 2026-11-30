@@ -38,6 +38,7 @@ class _Rows(Protocol):
 
 class _Cursor(Protocol):
     def execute(self, query: str, parameters: object = ()) -> _Rows: ...
+    def fetchall(self) -> list[dict[str, Any]]: ...
 
 
 # 第二个「没有东西在跑」的证据来自协调库自己的提交意图, 而不是网关的回答:
@@ -105,10 +106,28 @@ _RECORD_EXHAUSTED = (
     "SET last_outcome = ?, next_check_at_us = ?, judged_at_us = ?, "
     "updated_at_us = ? WHERE job_id = ? AND settled_at_us IS NULL"
 )
+_ABANDONED = (
+    "SELECT job_id, judged_at_us FROM speech_job_cancellation_reconciliations "
+    "WHERE last_outcome = 'exhausted' ORDER BY job_id"
+)
+
+
 _READ = (
     "SELECT job_id, attempts, next_check_at_us, last_outcome, settled_at_us, judged_at_us "
     "FROM speech_job_cancellation_reconciliations WHERE job_id = ?"
 )
+
+
+def abandoned_judgments(cursor: _Cursor) -> tuple[dict[str, Any], ...]:
+    """Every assignment the system stopped retrying, with its audit instant (#1323).
+
+    ``last_outcome='exhausted'`` is the only marker ``claim_due`` skips forever, and
+    ``judged_at_us`` is when that decision was taken. A row with the marker but no
+    instant is the invariant migration 0073 declares, so the health report reads both
+    columns in one statement instead of deciding on its own which rows count.
+    """
+    cursor.execute(_ABANDONED)
+    return tuple(cursor.fetchall())
 
 
 def _take(cursor: _Cursor, job_id: str, *, now_us: int, lease_until_us: int) -> int | None:

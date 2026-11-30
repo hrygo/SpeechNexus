@@ -609,3 +609,74 @@ spec:
               hostPath:
                 path: /home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json
                 type: File
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: runtime-check
+  # The periodic half of the runtime health report (#1274 follow-up): one JSON
+  # line, one verdict per check, non-zero when a check finds a problem. Each check
+  # calls the judgement that already owns it -- the quarantine readers, the lease
+  # reconciler's predicate, the cancellation ledger, ``controller_head``'s
+  # generation disagreement, ``render_compute``'s tags and the approved-digest
+  # comparison -- so this Job reports the platform's own answers instead of
+  # growing a third authority that could disagree with them.
+  namespace: speechnexus
+spec:
+  # Seven minutes: shorter than any admission window this reports on, and an
+  # odd number so it does not collide with the five-minute renewal jobs that
+  # write the facts it reads.
+  schedule: "*/7 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  # Keep the failures: a failed Job is the alarm, and its JSON line is the
+  # evidence an operator reads afterwards.
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 3600
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            runAsGroup: 10001
+            # The staged Secret is root-owned 0440; only the fsGroup can read it.
+            fsGroup: 10001
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: runtime-check
+              image: ${PYTHON_IMAGE}
+              imagePullPolicy: IfNotPresent
+              command:
+                - speechnexus-runtime-check
+                # A backlog is drained over several passes; the bound keeps one
+                # report readable and names truncation in its JSON line.
+                - --lease-limit
+                - "256"
+              envFrom:
+                - secretRef:
+                    name: runtime-check-env
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+                limits:
+                  cpu: 500m
+                  memory: 192Mi
+              volumeMounts:
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: tmp
+              emptyDir:
+                medium: Memory
+                sizeLimit: 16Mi

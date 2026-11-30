@@ -147,6 +147,24 @@ _QUARANTINED_LEASES = (
 )
 
 
+_QUARANTINED_ATTEMPTS = (
+    "SELECT COUNT(*) AS quarantined_attempts FROM admission_attempts "
+    "WHERE quota_state = 'quarantined'"
+)
+
+
+def quarantined_attempt_count(cursor: QuarantineReadCursor) -> int:
+    """How many attempts an unknown outcome left quarantined (#1322/#1303).
+
+    The lease rows above are the slot dimension; this is the attempt dimension the
+    quota charges separately, read next to them so the health report does not have to
+    invent a second predicate for "is anything quarantined".
+    """
+    cursor.execute(_QUARANTINED_ATTEMPTS)
+    rows = cursor.fetchall()
+    return 0 if not rows else int(rows[0]["quarantined_attempts"])
+
+
 def quarantined_leases(cursor: QuarantineReadCursor) -> tuple[QuarantinedLease, ...]:
     """Every lease an unknown outcome left occupying a slot (#1322).
 

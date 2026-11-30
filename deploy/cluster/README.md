@@ -240,6 +240,17 @@ python3 deploy/images/verify-image-inventory.py --live --expect-context <你的�
 
   该文件在宿主上是 `uid 10001` / `0600`：`config-init` 以 root 读它，告警 Pod 以 10001 读它，
   其余身份读不到（里面带引擎 bearer token）。
+- **运行态体检**：CronJob **`runtime-check`**（`*/7 * * * *`，`workers.yaml`）每 7 分钟跑
+  `speechnexus-runtime-check`，逐项给结论并打一行 JSON，`problems` 非空即非零退出（失败的 Job 就是告警）。
+  六项检查各自**调用**已有判据而不是另写一份：隔离槽位（`quarantined_leases` /
+  `quarantined_attempt_count`）、未结超期租约（`lease_reconciliation_sql.candidate_rows`）、放弃判定
+  （`abandoned_judgments` + `judged_at_us` 不变量）、两面同 tag（`init-env.render_compute`）、
+  账本与节点代次（`controller_head.generation_disagreement`）、镜像清单（`verify-image-inventory.verify`）。
+  其中「两面同 tag」与「镜像清单」依赖宿主事实（kubeconfig、docker、`.runtime/cluster/*.env`），
+  集群内运行时如实报 `host_only` 而不是假装通过；在宿主上跑同一条命令（或把 `--capture-host-facts`
+  的结果用 `--host-facts` 传进来）才给这两项结论。判据链：
+  `tests/unit/backend/test_runtime_check.py`（每项一红一绿）、
+  `tests/ci/test_runtime_check_assembly.py`（console script、CronJob 形状、Secret 覆盖、compose 单元）。
 - **`SILERO_VAD_PATH`** 指向的 `silero_vad.onnx` 必须在宿主上存在（`compute.env` 里给出绝对路径），
   由 `config-init` 装进网关卷。宿主重启不影响它，但换机器时要先放好文件。
 
@@ -281,7 +292,7 @@ kubectl apply -f .runtime/cluster/app-plane/selected.yaml
 2026-11-29 现场核对：`postgres`、`minio` 两个 StatefulSet，`api`、`workbench-api`、`job-dispatch`、
 `admission-watch`、`artifact-retention`、`asset-inspector`、`node-controller` 七个 Deployment 与五个
 CronJob（`engine-readiness`、`engine-readiness-renew`、`lease-reconciler`、`job-cancellation`、
-`endpoint-generation-check`）全部就绪，应用面镜像统一为 `versions.env` 的 `PYTHON_IMAGE`
+`endpoint-generation-check`、`runtime-check`）全部就绪，应用面镜像统一为 `versions.env` 的 `PYTHON_IMAGE`
 （`speechnexus-python:675a5821-r1`）。「哪一级已上线」不再靠人读本节：按部署态快照的产物判定
 （[#1313](https://github.com/hrygo/SpeechNexus/issues/1313)）；快照落地前，本节记录的时点事实是参照。
 

@@ -66,6 +66,22 @@ def compose_interpolations() -> dict[str, list[int]]:
     return found
 
 
+def compose_section_of(line_number: int) -> str:
+    """The top-level section a line belongs to, read from the file rather than pinned.
+
+    A line number is not a property of the file: inserting any service above the
+    network block moves every later line, and a guard written against the old number
+    would either fail for the wrong reason or be "fixed" by bumping it. The anchor is
+    the section the interpolation lives in.
+    """
+    lines = COMPOSE.read_text(encoding="utf-8").splitlines()
+    for number in range(min(line_number, len(lines)) - 1, -1, -1):
+        match = re.match(r"^([a-z][a-z0-9_-]*):", lines[number])
+        if match is not None:
+            return match.group(1)
+    raise AssertionError(f"line {line_number} belongs to no section")
+
+
 def compose_default(variable: str) -> str:
     """Return the default Compose uses when ``variable`` is unset."""
     for line in COMPOSE.read_text(encoding="utf-8").splitlines():
@@ -94,8 +110,14 @@ class ComposeDefaultTest(unittest.TestCase):
 
     def test_each_variable_is_interpolated_exactly_once(self) -> None:
         interpolations = compose_interpolations()
-        self.assertEqual(interpolations.get(SUBNET_VARIABLE), [990])
-        self.assertEqual(interpolations.get(MINIO_VARIABLE), [91])
+        for variable, section in ((SUBNET_VARIABLE, "networks"), (MINIO_VARIABLE, "services")):
+            numbers = interpolations.get(variable, [])
+            self.assertEqual(len(numbers), 1, f"{variable} is interpolated {len(numbers)} times")
+            # Exactly once, and where the address is assigned: the subnet is the
+            # network's IPAM declaration, the MinIO address is the service's own
+            # network attachment. A second interpolation would let one consumer keep
+            # an address the variable cannot move.
+            self.assertEqual(compose_section_of(numbers[0]), section)
 
     def test_no_other_network_literal_is_pinned_in_compose(self) -> None:
         for number, line in enumerate(COMPOSE.read_text(encoding="utf-8").splitlines(), start=1):

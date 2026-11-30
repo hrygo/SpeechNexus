@@ -387,6 +387,38 @@ _QUERY = (
 )
 
 
+GENERATION_AGREEMENT_QUERY = (
+    "SELECT e.instance_id, e.instance_generation, e.host_node_id, "
+    "h.current_generation, h.generation_high_water "
+    "FROM engine_instances AS e "
+    "LEFT JOIN runtime_instance_heads AS h ON h.instance_id = e.instance_id "
+    "WHERE e.instance_state = 'ready' "
+    "ORDER BY e.instance_id, e.instance_generation"
+)
+
+
+def generation_agreement_rows(
+    database_url: str, schema: str, *, connect_timeout_seconds: int = 5
+) -> list[Row]:
+    """One row per ready instance: the ledger's generation and the node's head.
+
+    The report below joins the head on equality, so a drifted instance simply drops out
+    of it; this read keeps both numbers side by side and hands them to
+    ``controller_head.generation_disagreement``, which owns the sentence (#1282).
+    """
+    connection = portable_connect(
+        database_url, row_factory=dict_row, connect_timeout=connect_timeout_seconds
+    )
+    try:
+        connection.read_only = True
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('search_path', ?, true)", (schema + ",pg_catalog",))
+            cursor.execute(GENERATION_AGREEMENT_QUERY)
+            return [dict(row) for row in cursor.fetchall()]
+    finally:
+        connection.close()
+
+
 def _queried_rows(database_url: str, schema: str, *, connect_timeout_seconds: int) -> list[Row]:
     connection = portable_connect(
         database_url,

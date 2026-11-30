@@ -673,6 +673,34 @@ services:
   # schedules the same command. It reuses the dispatcher's identity and gateway
   # credential because `cancellation_reconciliation_grants` is declared for that
   # role, so there is no fourth runtime credential to provision.
+  # The reference assembly's periodic runtime health report. It reads the same
+  # identities the reconciler and readiness units already mount; there is no fourth
+  # runtime role. The host-only checks (both faces' tags, the approved-digest
+  # comparison) report ``host_only`` here, because their facts live on the operator
+  # host -- run the same command there, or pass --host-facts.
+  runtime-check:
+    profiles: ["runtime-check"]
+    build: *python-build
+    command: ["speechnexus-runtime-check"]
+    user: "${SPEECHNEXUS_RUNTIME_UID:?set SPEECHNEXUS_RUNTIME_UID from id -u}:${SPEECHNEXUS_RUNTIME_GID:?set SPEECHNEXUS_RUNTIME_GID from id -g}"
+    network_mode: "service:gateway"
+    environment:
+      SPEECHNEXUS_DATABASE_SCHEMA: speech
+      SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL: ${SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL:-}
+      SPEECHNEXUS_DATABASE_URL: ${SPEECHNEXUS_REGISTRATION_DATABASE_URL:-}
+      SPEECHNEXUS_READINESS_CANCELLATION_DSN: ${SPEECHNEXUS_READINESS_CANCELLATION_DSN:-}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    restart: "no"
+
   job-cancellation-reconciler:
     profiles: ["job-cancellation"]
     build: *python-build

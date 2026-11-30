@@ -78,6 +78,7 @@ SERVICE_IMAGES = {
     "artifact-retention": "speechnexus-python",
     "admission-watch": "speechnexus-python",
     "lease-reconciler": "speechnexus-python",
+    "runtime-check": "speechnexus-python",
     "migrate": "speechnexus-python",
     "engine-register": "speechnexus-python",
     "engine-readiness-renew": "speechnexus-python",

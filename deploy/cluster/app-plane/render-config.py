@@ -149,6 +149,31 @@ def readiness_env(env: dict[str, str], topology: str) -> dict[str, str]:
     }
 
 
+def runtime_check_env(
+    api: dict[str, str], readiness: dict[str, str], env: dict[str, str]
+) -> dict[str, str]:
+    """The health checker's read-only identities, reusing the units that own them.
+
+    Three identities, each taken from the unit that already holds it: the release
+    identity reads the admission lease/attempt rows (the same one the reconciler
+    sweeps with), the readiness identity reads ``engine_instances`` and the node's
+    generation head, and the optional cancellation identity reads the ledger. Nothing
+    is rendered as a fourth runtime role, and a missing optional DSN is left out so the
+    check reports ``unavailable`` instead of inventing a credential.
+    """
+    values = {
+        "SPEECHNEXUS_DATABASE_SCHEMA": "speech",
+        "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL": api[
+            "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL"
+        ],
+        "SPEECHNEXUS_DATABASE_URL": readiness["SPEECHNEXUS_DATABASE_URL"],
+    }
+    cancellation = env.get("SPEECHNEXUS_READINESS_CANCELLATION_DSN", "").strip()
+    if cancellation:
+        values["SPEECHNEXUS_READINESS_CANCELLATION_DSN"] = cancellation
+    return values
+
+
 def job_cancellation_env(dispatch: dict[str, str], topology: str) -> dict[str, str]:
     """#1293's cancellation pass reads exactly what the dispatcher already holds.
 
@@ -492,6 +517,7 @@ def main(argv: list[str]) -> int:
         # The readiness units are the only ones rendered for every topology. Which
         # endpoint each of them reads is decided in `readiness_env` above.
         readiness = readiness_env(env, topology)
+        runtime_check = runtime_check_env(api, readiness, env)
 
         # Workbench control plane. The migrate identity comes from the migration
         # credential set; the serving and cleanup identities are the two roles the
@@ -539,6 +565,7 @@ def main(argv: list[str]) -> int:
             "lease-reconciler-env": lease_reconciler,
             "job-cancellation-env": job_cancellation,
             "readiness-env": readiness,
+            "runtime-check-env": runtime_check,
             "workbench-migrate-env": workbench_migrate,
             "workbench-api-env": workbench_api,
         }

@@ -20,6 +20,11 @@
 条目只能减少。新增条目必须由 `--write-baseline` 显式写入,那次改动在 PR diff 里可见,
 不是静默放行。
 
+已声明的 profile 制品(迁移执行的 DDL 与部署期 GRANT)由
+``scripts/dev-env/portable-sql-profiles.json`` 登记,单独计入 ``profile-ddl``。**登记表默认
+就是它**:少传这个参数时若把 425 条已登记的制品算成业务 DML,跑出来的 ``new=425`` 是参数的
+错,不是仓库的错——那种误报会让人去动基线,而基线动一次就把真正的回归埋了。
+
 只读:除 `--write-baseline` 外不改任何文件。
 
 用法:
@@ -395,6 +400,10 @@ def audit_exceptions(
 #:   供给脚本与集成用例消费,任何 DML 路径都不执行它。
 DECLARED_PROFILE_FIELDS = ("paths", "deploy")
 
+#: The registry's repository-relative place; the default `--profiles` points here.
+DEFAULT_PROFILES = Path("scripts/dev-env/portable-sql-profiles.json")
+DEFAULT_PROFILES_LABEL = DEFAULT_PROFILES.as_posix()
+
 
 def load_profile_patterns(path: Path) -> tuple[str, ...]:
     """读取已声明的 profile 制品路径模式.
@@ -626,7 +635,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--profiles",
         type=Path,
-        help="已声明的物理 DDL / 静态 SQL profile 制品清单(JSON),其条目单独计数",
+        default=None,
+        help=(
+            "已声明的物理 DDL / 静态 SQL profile 制品清单(JSON),其条目单独计数。"
+            f"缺省为 {DEFAULT_PROFILES_LABEL},与 CI 调用一致"
+        ),
     )
     args = parser.parse_args(argv)
 
@@ -637,10 +650,17 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("selftest OK: every rule fires on its injection" if not problems else "SELFTEST FAIL")
         return 1 if problems else 0
 
+    # The declared-profile registry is part of the rule, not an option: without it
+    # every migrated DDL and every deployment GRANT counts as business DML, and the
+    # resulting `new=<hundreds>` would send the next reader to the baseline. It is
+    # resolved against the repository the rule belongs to, not against --root: a
+    # test tree rooted elsewhere gets the same rule and just matches none of it.
+    profiles = args.profiles if args.profiles is not None else REPO_ROOT / DEFAULT_PROFILES
+    if not profiles.exists():
+        print(f"missing the declared-profile registry: {profiles}", file=sys.stderr)
+        return 2
     counts = _counts(scan_tree(args.root))
-    profile_counts: Counter[str] = Counter()
-    if args.profiles is not None:
-        counts, profile_counts = split_declared(counts, load_profile_patterns(args.profiles))
+    counts, profile_counts = split_declared(counts, load_profile_patterns(profiles))
 
     baseline: Counter[str] = Counter()
     if args.baseline is not None:
@@ -702,11 +722,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(
             f"baseline={sum(baseline.values())} new={sum(new.values())} fixed={sum(fixed.values())}"
         )
-    if args.profiles is not None:
-        print(
-            f"profile-ddl={sum(profile_counts.values())} "
-            f"files={len({_describe(key)[1] for key in profile_counts})}"
-        )
+    print(
+        f"profile-ddl={sum(profile_counts.values())} "
+        f"files={len({_describe(key)[1] for key in profile_counts})}"
+    )
     if new:
         print("RESULT FAIL: portable SQL subset regressed")
         return 1

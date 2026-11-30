@@ -20,14 +20,22 @@ Two observation sources, same rule:
   ``{"<reference>": {"docker"|"containerd": "<digest>"}}``, so CI and an offline
   audit can run without a runtime;
 - ``--live``: ask this host's runtimes (``docker image inspect`` and the cluster's
-  reported ``imageID`` via ``kubectl``).
+  reported ``imageID`` via ``kubectl``). Because a live observation describes *the
+  cluster this kubeconfig points at*, ``--live`` requires ``--expect-context``: the
+  check reads ``kubectl config current-context`` first and refuses, with nothing
+  observed, unless it is the context named. A local kubeconfig that happens to point at
+  another cluster (``docker-desktop`` beside the deployment context) is otherwise a
+  silent wrong-object answer -- the same class of mistake as applying a manifest to the
+  wrong cluster (#1274).
 
 References are compared in their shortened form: kubernetes reports Hub-style names fully
 qualified (``docker.io/library/speechnexus-python:45b808ae-r1``) while the inventory and
 ``docker`` keep the short form, and both name the same image.
 
 Exit codes: 0 every approved digest matches, 1 at least one disagreement (each one
-printed as ``mismatch: ...``), 2 the inputs could not be read.
+printed as ``mismatch: ...``), 2 the inputs could not be read or the live check was
+refused before observing anything (wrong kubeconfig context, missing
+``--expect-context``).
 """
 
 from __future__ import annotations
@@ -146,6 +154,33 @@ def verify(
     return problems
 
 
+class ContextRefusedError(RuntimeError):
+    """The live check refuses to observe a cluster its caller did not name."""
+
+
+def current_context() -> str:
+    """The kubeconfig context ``kubectl`` would use for the next command."""
+    return _run(["kubectl", "config", "current-context"])
+
+
+def require_context(expected: str) -> None:
+    """Refuse before any observation unless ``kubectl`` currently targets ``expected``.
+
+    This is the only place the rule lives: ``--live`` calls it first, so no
+    ``docker``/``kubectl`` inspection runs against an unnamed cluster. The message
+    names both contexts and the recovery, because "it inspected a cluster I did not
+    mean" must be readable from the output alone.
+    """
+    observed = current_context()
+    if observed != expected:
+        raise ContextRefusedError(
+            f"refusing --live: kubectl's current context is {observed!r}, "
+            f"not the expected {expected!r}; nothing was observed. "
+            f"Run `kubectl config use-context {expected}` first, or pass the context "
+            "this kubeconfig really points at."
+        )
+
+
 def _run(command: list[str]) -> str:
     result = subprocess.run(command, text=True, capture_output=True, timeout=120)
     if result.returncode:
@@ -170,8 +205,15 @@ def containerd_observations(namespace: str) -> dict[str, str]:
     return observed
 
 
-def live_observations(inventory: dict[str, Any], namespace: str) -> dict[str, dict[str, str]]:
-    """Ask each runtime this host can reach; an unreachable one is simply absent."""
+def live_observations(
+    inventory: dict[str, Any], namespace: str, *, expected_context: str
+) -> dict[str, dict[str, str]]:
+    """Ask each runtime this host can reach; an unreachable one is simply absent.
+
+    The kubeconfig context is asserted before the first runtime call, so a wrong
+    context yields no observation at all rather than observations of another cluster.
+    """
+    require_context(expected_context)
     cluster: dict[str, str] | None = None
     observations: dict[str, dict[str, str]] = {}
     for entry in inventory.get("images", []):
@@ -200,16 +242,46 @@ def main(argv: Iterable[str] | None = None) -> int:
     source.add_argument("--observations", help="captured snapshot of runtime reports")
     source.add_argument("--live", action="store_true", help="ask this host's runtimes")
     parser.add_argument("--namespace", default="speechnexus", help="with --live: Pod namespace")
+    parser.add_argument(
+        "--expect-context",
+        required=False,
+        help=(
+            "with --live: the kubeconfig context kubectl must currently target; "
+            "the check refuses, observing nothing, when it does not match"
+        ),
+    )
     options = parser.parse_args(list(argv) if argv is not None else None)
 
+    if options.live and not options.expect_context:
+        print(
+            "cannot read the inputs: --live requires --expect-context, because a live "
+            "observation describes whichever cluster this kubeconfig points at",
+            file=sys.stderr,
+        )
+        return 2
+    if options.expect_context and not options.live:
+        print(
+            "cannot read the inputs: --expect-context is only meaningful with --live",
+            file=sys.stderr,
+        )
+        return 2
     try:
         inventory = load_json(Path(options.inventory))
         templates = load_json(Path(options.templates))
         observations = (
             load_json(Path(options.observations))
             if options.observations
-            else live_observations(inventory, options.namespace)
+            else live_observations(
+                inventory,
+                options.namespace,
+                expected_context=options.expect_context,
+            )
         )
+    except ContextRefusedError as error:
+        # A refusal is not an unreadable input: it must read as a refusal, naming the
+        # context that would have been observed.
+        print(str(error), file=sys.stderr)
+        return 2
     except (OSError, ValueError, RuntimeError) as error:
         print(f"cannot read the inputs: {error}", file=sys.stderr)
         return 2

@@ -18,10 +18,15 @@ the runtime-observed comparison, or accepting any ``digest_kind`` for a runtime.
 from __future__ import annotations
 
 import importlib.util
+import io
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from types import ModuleType
 from typing import Any
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 CHECKER = ROOT / "deploy/images/verify-image-inventory.py"
@@ -127,3 +132,99 @@ class ImageInventoryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+# --- the live check names the cluster it observes (#1274 / S4) -------------------
+
+
+class LiveContextTests(unittest.TestCase):
+    """``--live`` refuses before observing unless kubectl targets the named context.
+
+    A local kubeconfig can point at ``docker-desktop`` while the deployment lives in
+    another cluster; a live observation is then an answer about the wrong objects. The
+    guard is asserted *before* any runtime call, so the red case also proves nothing was
+    inspected: the stub ``kubectl`` records every invocation, and a refusal leaves
+    exactly the one ``config current-context`` read behind.
+    """
+
+    def _stub_cluster(self, directory: Path, *, context: str) -> tuple[Path, Path]:
+        """A fake ``kubectl``: answers the context, then Pod JSON, logging every call."""
+        log = directory / "kubectl.log"
+        script = directory / "kubectl"
+        script.write_text(
+            "#!/bin/sh\n"
+            f'printf "%s\\n" "$*" >> "{log}"\n'
+            'if [ "$1" = "config" ]; then\n'
+            f'  echo "{context}"\n'
+            "  exit 0\n"
+            "fi\n"
+            "echo '{\"items\": []}'\n"
+        )
+        script.chmod(0o755)
+        # The inventory may also approve a docker-runtime image; stub ``docker`` so
+        # the test never asks the host daemon what it has.
+        docker = directory / "docker"
+        docker.write_text(f"#!/bin/sh\necho sha256:{'0' * 64}\n")
+        docker.chmod(0o755)
+        return script, log
+
+    def _run_with_stub(
+        self, directory: Path, *, context: str, args: list[str]
+    ) -> tuple[int, str, str, list[str]]:
+        _script, log = self._stub_cluster(directory, context=context)
+        env = dict(os.environ, PATH=f"{directory}{os.pathsep}{os.environ.get('PATH', '')}")
+        with mock.patch.dict(os.environ, env, clear=True):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = _checker().main(
+                    [
+                        "--live",
+                        "--expect-context",
+                        "cluster-expected",
+                        "--inventory",
+                        str(ROOT / "deploy/cluster/image-inventory.json"),
+                        "--templates",
+                        str(ROOT / "deploy/cluster/compute/approved-templates.json"),
+                        *args,
+                    ]
+                )
+        calls = log.read_text().splitlines() if log.exists() else []
+        return code, out.getvalue(), err.getvalue(), calls
+
+    def test_a_wrong_context_is_refused_before_anything_is_observed(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            code, out, err, calls = self._run_with_stub(
+                Path(raw), context="docker-desktop", args=[]
+            )
+        self.assertEqual(code, 2, (out, err))
+        self.assertIn("docker-desktop", err)
+        self.assertIn("cluster-expected", err)
+        self.assertIn("nothing was observed", err)
+        # Zero writes and zero observations: the only kubectl call is the context read.
+        self.assertEqual(calls, ["config current-context"])
+
+    def test_the_expected_context_lets_the_live_check_proceed(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            code, out, err, calls = self._run_with_stub(
+                Path(raw), context="cluster-expected", args=[]
+            )
+        # An empty Pod list reports every approved image as unverified, so the code is
+        # the mismatch exit -- the point is that the guard let the observation happen.
+        self.assertEqual(code, 1, (out, err))
+        self.assertEqual(calls[0], "config current-context")
+        self.assertIn("-n speechnexus get pods -o json", calls[1])
+
+    def test_live_without_expect_context_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as raw:
+            directory = Path(raw)
+            _script, log = self._stub_cluster(directory, context="cluster-expected")
+            env = dict(os.environ, PATH=f"{directory}{os.pathsep}{os.environ.get('PATH', '')}")
+            with mock.patch.dict(os.environ, env, clear=True):
+                out, err = io.StringIO(), io.StringIO()
+                with redirect_stdout(out), redirect_stderr(err):
+                    code = _checker().main(["--live", "--namespace", "speechnexus"])
+            calls = log.read_text().splitlines() if log.exists() else []
+            message = err.getvalue()
+        self.assertEqual(code, 2, (out.getvalue(), message))
+        self.assertIn("--expect-context", message)
+        self.assertEqual(calls, [])

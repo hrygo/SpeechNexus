@@ -290,7 +290,7 @@ kubectl apply -f .runtime/cluster/app-plane/selected.yaml
 ### 二级：应用面其余单元（已执行）
 
 2026-11-29 现场核对：`postgres`、`minio` 两个 StatefulSet，`api`、`workbench-api`、`job-dispatch`、
-`admission-watch`、`artifact-retention`、`asset-inspector`、`node-controller` 七个 Deployment 与五个
+`admission-watch`、`artifact-retention`、`asset-inspector`、`node-controller` 七个 Deployment 与六个
 CronJob（`engine-readiness`、`engine-readiness-renew`、`lease-reconciler`、`job-cancellation`、
 `endpoint-generation-check`、`runtime-check`）全部就绪，应用面镜像统一为 `versions.env` 的 `PYTHON_IMAGE`
 （`speechnexus-python:675a5821-r1`）。「哪一级已上线」不再靠人读本节：按部署态快照的产物判定

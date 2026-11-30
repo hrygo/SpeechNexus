@@ -46,7 +46,7 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 | `quarantine` | 有没有槽位被「结果未知」的提交占着 | `quarantined_leases` / `quarantined_attempt_count` |
 | `unsettled_leases` | 有没有超期 `reserved` 租约，重试也拿不到 | `lease_reconciliation_sql.candidate_rows` |
 | `abandoned_judgments` | 系统停止重试了多少作业、最后一次是什么时候、有没有缺审计时刻 | `abandoned_judgments` + `judged_at_us` 不变量 |
-| `image_parity` | 应用面 / 算力面 / `versions.env` 是否同 tag | `init-env.render_compute` |
+| `image_parity` | 应用面 / 算力面 / `versions.env` 是否同 tag；`versions.env` 声明的每个 `*_IMAGE` 是否真在跑；有没有 Pod 拉不到镜像 | `init-env.render_compute` + `versions.env` 的 `*_IMAGE` 声明面 |
 | `generation_agreement` | 账本代次与节点已准备代次是否一致 | `engine_readiness.generation_agreement_rows` + `controller_head.generation_disagreement` |
 | `live_inventory` | 运行态镜像摘要是否等于批准摘要 | `verify-image-inventory.verify` |
 
@@ -57,7 +57,12 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 - `unsettled_leases` → 由 `lease-reconciler` 清收；持续出现查派发为什么到期还没被认领。
 - `abandoned_judgments` → `missing_judged_at_us>0` 是账本缺审计时刻：`exhausted` 行必须有时刻
   （`0073` 加列、`0074` 补历史行）。时刻是**排程决定**，不是算力停止的证据，不释放槽位。
-- `image_parity` → 重渲染算力面并 apply，或回退 `versions.env`；两面必须同 tag。
+- `image_parity` → 三种形态分别处置：① 两面 tag 不一致 → 重渲染算力面并 apply，或回退
+  `versions.env`；② Pod 跑的 tag 与 `versions.env` 声明的不一致 → 重新 render + apply（清单里的
+  `image:` 全是占位符，值只来自 `versions.env`）；③ Pod `ImagePullBackOff`/`ErrImagePull` 且 tag
+  与声明一致 → **镜像没构建或没导入**：按 `versions.env` 的 tag 构建并
+  `sudo k3s ctr images import -`，再滚动一次。第③类不会因为 tag 正确而消失，2026-11-30 的
+  `admin`/`workbench` 就是这样坏了 26 小时。
 - `generation_agreement` → `speechnexus-adopt-generation`（方向永远是账本 → 节点）。
 - `live_inventory` → 按 `repair` 换回批准镜像。
 
@@ -351,6 +356,29 @@ $ kubectl -n speechnexus logs runtime-check-29933467-zx7zg
 $ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}'
 0
 ```
+
+### 2026-11-30 补记：前端两个镜像的 26 小时 `ImagePullBackOff`
+
+`admin` / `workbench` 两个前端从 k3s 迁移起就是 `ImagePullBackOff`，持续 26 小时没人发现，
+因为 `image_parity` 当时只看 Python 镜像：**tag 与 `versions.env` 一致，镜像却根本不存在**。
+
+- 根因：`versions.env` 的 `ADMIN_WEB_IMAGE` / `WORKBENCH_WEB_IMAGE` 指向 `:203d412b`，而本机
+  （以及任何运行时）从未构建/导入这两个镜像；kubelet 于是去 registry 拉
+  `docker.io/library/speechnexus-admin-web:203d412b`，被镜像加速器回 `403 Forbidden`。
+  不是清单里占位符没替换，也不是凭证问题——`web.yaml` 渲染正确，值也对，只是**镜像没产出**。
+- 处置：按 `versions.env` 的 tag 构建 `deploy/images/web.Dockerfile`（`APP_NAME=workbench` /
+  `admin`）→ `sudo k3s ctr images import -` → 把两个 tag 一起推到 `4e8bb0d0`（与 Python 镜像同一
+  提交）→ render + apply → `render-web-upstreams.py` 重建 `web-upstreams`（ClusterIP 只在集群里）。
+- 判据：两个 Deployment `Available`；集群内真实请求 `http://workbench:8080/workbench`、
+  `http://admin:8080/admin`、`http://workbench:8080/v1/workbench/status` 全部 200。
+- 防复发：`image_parity` 现在按 `versions.env` 里**每个 `*_IMAGE` 声明**核对在跑的容器，并报
+  `ImagePullBackOff`/`ErrImagePull`/`CrashLoopBackOff` 这类「tag 对了、镜像没了」的形态；
+  `image-inventory.json` 也补了这两个前端在 containerd 与 docker 两个运行时的批准摘要
+  （`live_inventory` 的批准面从 6 行扩到 10 行）。
+- 注入实测（同一集群，注入后立刻判）：把 `admin` 改回 `speechnexus-admin-web:203d412b` →
+  `image_parity` 退 1，点名 `app-plane Pod admin-… runs admin on speechnexus-admin-web:203d412b,
+  but versions.env declares speechnexus-admin-web:4e8bb0d0` 并附 `ErrImagePull … 403 Forbidden`；
+  改回后 `image_parity ok`、`live_inventory ok`、退出码 0。
 
 ### 覆盖与不覆盖（诚实清单）
 

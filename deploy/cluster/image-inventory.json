@@ -55,6 +55,38 @@
       "digest": "sha256:8e7a2232e88501de8ac7007c8b526eb84724dda1daefcd662ed28bb7821a9fcb",
       "observed_from": "pod/minio-0 status.containerStatuses[0].imageID",
       "observed_at": "2026-11-29T03:52:00Z"
+    },
+    {
+      "reference": "speechnexus-workbench-web:4e8bb0d0",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:afb7a6b30c84a0f82ba0af167ae901286797b3c143002c62879109a2fd477334",
+      "observed_from": "pod/workbench status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-30T05:32:00Z"
+    },
+    {
+      "reference": "speechnexus-workbench-web:4e8bb0d0",
+      "runtime": "docker",
+      "digest_kind": "docker_config",
+      "digest": "sha256:306f15682c7ebdc5481d9e4d036451f8a9a0413ee823ad430467b2d12f812f17",
+      "observed_from": "docker image inspect --format {{.Id}} speechnexus-workbench-web:4e8bb0d0",
+      "observed_at": "2026-11-30T05:32:00Z"
+    },
+    {
+      "reference": "speechnexus-admin-web:4e8bb0d0",
+      "runtime": "containerd",
+      "digest_kind": "containerd_manifest",
+      "digest": "sha256:c3938c44a127e3bd19c945d27e50efc96536771dd6ffbb5fb4f185e65616d9df",
+      "observed_from": "pod/admin status.containerStatuses[0].imageID",
+      "observed_at": "2026-11-30T05:32:00Z"
+    },
+    {
+      "reference": "speechnexus-admin-web:4e8bb0d0",
+      "runtime": "docker",
+      "digest_kind": "docker_config",
+      "digest": "sha256:0aa8810ddbf4f0c6bb71723be7bdb17d098e97ae4c601e657e89da9334fddcb6",
+      "observed_from": "docker image inspect --format {{.Id}} speechnexus-admin-web:4e8bb0d0",
+      "observed_at": "2026-11-30T05:32:00Z"
     }
   ]
 }

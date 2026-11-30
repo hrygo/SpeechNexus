@@ -270,6 +270,86 @@ class ImageParityCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "problem")
         self.assertIn("speechnexus-cluster-compute-gateway-1", result.problems[0])
 
+    def test_a_web_pod_on_a_tag_nothing_declared_is_named(self) -> None:
+        document = _healthy_host_facts()
+        document["versions_env"] += "WORKBENCH_WEB_IMAGE=speechnexus-workbench-web:4e8bb0d0\n"
+        document["app_pods"]["items"].append(
+            {
+                "metadata": {"name": "workbench-5c4578cd64-4jl86"},
+                "spec": {
+                    "containers": [
+                        {"name": "workbench", "image": "speechnexus-workbench-web:203d412b"}
+                    ]
+                },
+            }
+        )
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        # This is the incident: the Web images pointed at a tag nothing had built, and
+        # parity only compared the Python image, so the plane sat broken while green.
+        self.assertEqual(result.status, "problem")
+        self.assertTrue(
+            any(
+                "workbench-5c4578cd64-4jl86" in problem
+                and "speechnexus-workbench-web:203d412b" in problem
+                and "speechnexus-workbench-web:4e8bb0d0" in problem
+                for problem in result.problems
+            ),
+            result.problems,
+        )
+
+    def test_a_pod_that_cannot_pull_its_declared_image_is_named(self) -> None:
+        document = _healthy_host_facts()
+        document["app_pods"]["items"].append(
+            {
+                "metadata": {"name": "admin-69f4dd66f8-6tgf2"},
+                "spec": {
+                    "containers": [{"name": "admin", "image": "speechnexus-python:72986f61-r1"}]
+                },
+                "status": {
+                    "phase": "Pending",
+                    "containerStatuses": [
+                        {
+                            "name": "admin",
+                            "state": {
+                                "waiting": {
+                                    "reason": "ImagePullBackOff",
+                                    "message": "failed to resolve reference …403 Forbidden",
+                                }
+                            },
+                        }
+                    ],
+                },
+            }
+        )
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        self.assertEqual(result.status, "problem")
+        self.assertTrue(
+            any(
+                "admin-69f4dd66f8-6tgf2" in problem and "ImagePullBackOff" in problem
+                for problem in result.problems
+            ),
+            result.problems,
+        )
+
+    def test_a_container_still_being_created_is_not_a_problem(self) -> None:
+        document = _healthy_host_facts()
+        document["app_pods"]["items"][0]["status"] = {
+            "phase": "Pending",
+            "containerStatuses": [
+                {"name": "api", "state": {"waiting": {"reason": "ContainerCreating"}}}
+            ],
+        }
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        # A rollout must not look like an alarm for the seconds it spends creating
+        # containers; only a reason that keeps the container from starting is one.
+        self.assertEqual(result.status, "ok", result.problems)
+
     def test_without_host_facts_the_check_says_so_instead_of_passing(self) -> None:
         result = runtime_check.check_image_parity(runtime_check.HostFacts(), repo_root=ROOT)
         self.assertEqual(result.status, "host_only")

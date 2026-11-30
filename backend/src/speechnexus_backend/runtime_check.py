@@ -327,7 +327,10 @@ def check_image_parity(
                 f"the compute face declares {key}={actual!r}, but versions.env renders "
                 f"{expected!r}; the two faces would run different tags"
             )
-    problems.extend(_app_pod_problems(facts.app_pods, expected_versions["PYTHON_IMAGE"]))
+    declared = _declared_images(versions)
+    for key, image in expected_versions.items():
+        declared[_repository(image)] = rendered.get(key, image) if rendered else image
+    problems.extend(_app_pod_problems(facts.app_pods, declared))
     problems.extend(_compute_container_problems(facts.compute_containers, expected_versions))
     return _verdict(
         "image_parity",
@@ -336,31 +339,84 @@ def check_image_parity(
             "versions": expected_versions,
             "compute": {key: compute.get(key) for key in expected_versions},
             "app_pods_checked": _pod_count(facts.app_pods),
+            "declared_images": len(declared),
             "compute_containers_checked": len(facts.compute_containers or ()),
         },
     )
 
 
-def _app_pod_problems(pods: Mapping[str, Any] | None, expected: str) -> list[str]:
-    if pods is None or not expected:
+#: Waiting reasons a rollout produces on its way to Ready; reporting them would make
+#: the check red for a few seconds after every correct release.
+_BENIGN_WAITING = ("ContainerCreating", "PodInitializing")
+
+
+def _repository(image: str) -> str:
+    """The repository of an image reference, tolerating a registry port and a digest."""
+    name = image.split("@", 1)[0]
+    head, separator, tail = name.rpartition(":")
+    if separator and "/" not in tail:
+        return head
+    return name
+
+
+def _declared_images(versions: Mapping[str, str]) -> dict[str, str]:
+    """Every ``*_IMAGE`` versions.env declares, keyed by repository.
+
+    The key set comes from the file, not from a second list here: a front end joins
+    parity by being declared, so a new Deployment cannot be forgotten. This is what
+    would have named the two Web images that pointed at tags nothing had built —
+    ``image_parity`` used to compare only the Python image, so both Web Deployments
+    sat in ``ImagePullBackOff`` for a day with the check still green.
+    """
+    declared: dict[str, str] = {}
+    for key, value in versions.items():
+        if not key.endswith("_IMAGE"):
+            continue
+        image = (value or "").strip()
+        if image:
+            declared[_repository(image)] = image
+    return declared
+
+
+def _app_pod_problems(pods: Mapping[str, Any] | None, declared: Mapping[str, str]) -> list[str]:
+    if pods is None or not declared:
         return []
     problems: list[str] = []
     for item in pods.get("items") or ():
+        status = item.get("status") or {}
         name = str((item.get("metadata") or {}).get("name", "?"))
         # A finished Job Pod is what *ran*, not what runs now: CronJob history keeps
         # the previous tag for hours after a release, and judging it would make every
         # upgrade report a parity problem until the history aged out.
-        if str((item.get("status") or {}).get("phase", "")) in _TERMINAL_PHASES:
+        if str(status.get("phase", "")) in _TERMINAL_PHASES:
             continue
         for container in item.get("spec", {}).get("containers") or ():
             image = str(container.get("image", ""))
-            if not image.startswith("speechnexus-python:"):
-                continue
-            if image != expected:
+            expected = declared.get(_repository(image))
+            if expected is not None and image != expected:
                 problems.append(
                     f"app-plane Pod {name} runs {container.get('name')} on {image}, but "
-                    f"versions.env says {expected}"
+                    f"versions.env declares {expected}"
                 )
+        # A Pod that cannot pull its (correctly tagged) image is exactly the shape that
+        # stayed invisible: the tag agreed with versions.env, the image did not exist.
+        for container_status in status.get("containerStatuses") or ():
+            waiting = (container_status.get("state") or {}).get("waiting") or {}
+            reason = str(waiting.get("reason") or "")
+            if not reason or reason in _BENIGN_WAITING:
+                continue
+            message = str(waiting.get("message") or "").strip()
+            detail = f": {message}" if message else ""
+            problems.append(
+                f"app-plane Pod {name} container {container_status.get('name')} is not "
+                f"running ({reason}){detail}"
+            )
+        if str(status.get("phase", "")) == "Pending" and not status.get("containerStatuses"):
+            problems.append(
+                f"app-plane Pod {name} is Pending with no container status yet; "
+                f"`kubectl -n speechnexus describe pod {name}` names the scheduler or pull "
+                f"reason"
+            )
     return problems
 
 

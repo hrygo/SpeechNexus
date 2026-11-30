@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import io
 import json
+import shutil
 import tempfile
 import unittest
 from pathlib import Path
@@ -239,6 +240,36 @@ class ImageParityCheckTests(unittest.TestCase):
         self.assertIn("api-abc", result.problems[0])
         self.assertIn("speechnexus-python:stale-r1", result.problems[0])
 
+    def test_a_finished_cronjob_pod_is_history_not_the_running_plane(self) -> None:
+        document = _healthy_host_facts()
+        finished = {
+            "metadata": {"name": "engine-readiness-29933417-4jbxt"},
+            "status": {"phase": "Succeeded"},
+            "spec": {
+                "containers": [
+                    {"name": "engine-readiness", "image": "speechnexus-python:before-release-r1"}
+                ]
+            },
+        }
+        document["app_pods"]["items"].append(finished)
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        # Every release leaves the previous tag in CronJob history; judging those Pods
+        # would report a parity problem for hours after a correct rollout.
+        self.assertEqual(result.status, "ok", result.problems)
+
+    def test_a_compute_container_on_another_tag_is_named(self) -> None:
+        document = _healthy_host_facts()
+        document["compute_containers"] = [
+            {"Names": "speechnexus-cluster-compute-gateway-1", "Image": "speechnexus-python:old-r1"}
+        ]
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        self.assertEqual(result.status, "problem")
+        self.assertIn("speechnexus-cluster-compute-gateway-1", result.problems[0])
+
     def test_without_host_facts_the_check_says_so_instead_of_passing(self) -> None:
         result = runtime_check.check_image_parity(runtime_check.HostFacts(), repo_root=ROOT)
         self.assertEqual(result.status, "host_only")
@@ -303,6 +334,49 @@ class LiveInventoryCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "host_only")
 
 
+class CaptureHostFactsTests(unittest.TestCase):
+    """``--capture-host-facts`` reads the files the deployment actually has.
+
+    The tag has one definition point: ``deploy/cluster/versions.env``. A capture that
+    looked for it under ``.runtime/cluster`` recorded ``versions_env: null`` on every
+    real host, so ``image_parity`` could never leave ``host_only``/``unavailable`` and
+    the documented host command was decoration. The mutation below is the old path.
+    """
+
+    def _tree(self, directory: Path, *, versions_at: str) -> Path:
+        (directory / ".runtime/cluster").mkdir(parents=True)
+        (directory / "deploy/cluster/compute").mkdir(parents=True)
+        (directory / "deploy/images").mkdir(parents=True)
+        (directory / "deploy/cluster/compute/approved-templates.json").write_text(
+            '{"templates": []}'
+        )
+        # No inventory: the capture then never asks kubectl anything, which keeps this
+        # test about the file paths rather than about a reachable cluster.
+        (directory / ".runtime/cluster/compose.env").write_text("COMPOSE=1\n")
+        (directory / ".runtime/cluster/compute.env").write_text("COMPUTE=1\n")
+        (directory / versions_at).mkdir(parents=True, exist_ok=True)
+        (directory / versions_at / "versions.env").write_text("PYTHON_IMAGE=tag-r1\n")
+        shutil.copy(
+            ROOT / "deploy/images/verify-image-inventory.py",
+            directory / "deploy/images/verify-image-inventory.py",
+        )
+        return directory
+
+    def test_the_tag_is_read_from_the_single_definition_point(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._tree(Path(directory), versions_at="deploy/cluster")
+            facts = runtime_check.capture_host_facts(root, expect_context="ctx")
+        self.assertEqual(facts.versions_env, "PYTHON_IMAGE=tag-r1\n")
+        self.assertEqual(facts.compute_env, "COMPUTE=1\n")
+
+    def test_a_versions_file_only_under_runtime_is_not_a_capture(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._tree(Path(directory), versions_at=".runtime/cluster")
+            facts = runtime_check.capture_host_facts(root, expect_context="ctx")
+        # The mutation: the old location must not satisfy the capture.
+        self.assertIsNone(facts.versions_env)
+
+
 class MainTests(unittest.TestCase):
     """End to end: one JSON line, the exit code a supervisor reads, no second verdict."""
 
@@ -344,9 +418,26 @@ class MainTests(unittest.TestCase):
             [check["status"] for check in payload["checks"]], ["host_only", "host_only"]
         )
 
-    def test_a_missing_identity_is_unavailable_not_a_platform_problem(self) -> None:
+    def test_an_identity_the_deployment_never_wires_is_a_coverage_gap_not_an_alarm(self) -> None:
+        # The cluster does not configure the optional cancellation-debt reader. Calling
+        # that "unavailable" made the CronJob exit 3 on every run -- a sentinel that is
+        # red forever teaches people to ignore it, which is worse than saying "not wired".
         out = io.StringIO()
-        code = runtime_check.main(["--only", "quarantine"], out=out)
+        code = runtime_check.main(["--only", "abandoned_judgments"], out=out)
+        self.assertEqual(code, runtime_check.EXIT_CLEAN)
+        payload = json.loads(out.getvalue().splitlines()[0])
+        self.assertEqual(payload["problems"], [])
+        self.assertEqual(payload["checks"][0]["status"], "not_configured")
+        self.assertIn("does not set", payload["checks"][0]["facts"]["reason"])
+
+    def test_a_wired_identity_that_cannot_be_read_is_still_unavailable(self) -> None:
+        # The other half of the distinction: a DSN that is present but unusable is an
+        # outage, and the Job must fail so someone looks.
+        out = io.StringIO()
+        code = runtime_check.main(
+            ["--only", "quarantine", "--database-url", "postgresql://nobody@127.0.0.1:1/x"],
+            out=out,
+        )
         self.assertEqual(code, runtime_check.EXIT_UNAVAILABLE)
         payload = json.loads(out.getvalue().splitlines()[0])
         self.assertEqual(payload["problems"], [])

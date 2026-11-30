@@ -14,12 +14,20 @@ Output contract, stable enough for a log query and one line by construction::
     {"event":"runtime_check","schema":1,"at_us":...,"problems":[],
      "checks":[{"check":"quarantine","status":"ok","problems":[],"facts":{...}}, ...]}
 
-``status`` is ``ok``, ``problem``, ``unavailable`` (a dependency could not be read, so
-no verdict is claimed) or ``host_only`` (the fact lives on the operator host, so this
-run cannot see it -- an explicit conclusion, never silence).
+``status`` is ``ok``, ``problem``, ``unavailable`` (an identity this deployment *does*
+wire could not be read, so no verdict is claimed), ``not_configured`` (the deployment
+never wired that identity: a coverage gap to report, not an outage) or ``host_only``
+(the fact lives on the operator host, so this run cannot see it).
+
+``unavailable`` and ``not_configured`` are deliberately different conclusions. A
+deployment without the optional cancellation-debt reader has no ledger facts to read;
+calling that "unavailable" makes the CronJob red forever, and a permanently red
+sentinel is worse than an honest coverage gap. An identity that is wired but cannot be
+read (permissions, connection) stays ``unavailable`` -- that one *is* an alarm.
 
 Exit codes: ``0`` every evaluated check is clean, ``1`` at least one problem, ``3`` a
-dependency was unreadable (the failed Job is the alarm), ``4`` usage.
+dependency this deployment wires was unreadable (the failed Job is the alarm), ``4``
+usage.
 
 Six checks, and the judgement each one delegates to:
 
@@ -339,6 +347,11 @@ def _app_pod_problems(pods: Mapping[str, Any] | None, expected: str) -> list[str
     problems: list[str] = []
     for item in pods.get("items") or ():
         name = str((item.get("metadata") or {}).get("name", "?"))
+        # A finished Job Pod is what *ran*, not what runs now: CronJob history keeps
+        # the previous tag for hours after a release, and judging it would make every
+        # upgrade report a parity problem until the history aged out.
+        if str((item.get("status") or {}).get("phase", "")) in _TERMINAL_PHASES:
+            continue
         for container in item.get("spec", {}).get("containers") or ():
             image = str(container.get("image", ""))
             if not image.startswith("speechnexus-python:"):
@@ -456,7 +469,11 @@ def _load_script(path: PurePath | Path, name: str) -> ModuleType:
 def capture_host_facts(repo_root: Path, *, expect_context: str) -> HostFacts:
     """Read the host-side facts once, so the same binary can judge them later."""
     runtime = repo_root / ".runtime/cluster"
-    versions = runtime / "versions.env"
+    # One definition point: ``deploy/cluster/versions.env`` is where the tag is chosen
+    # and ``init-env.py`` reads it from there (``VERSIONS = ROOT / "deploy/cluster/
+    # versions.env"``). Looking for a copy under ``.runtime`` made every real capture
+    # report ``versions_env: null`` and the parity check could never go green on a host.
+    versions = repo_root / "deploy/cluster/versions.env"
     compose_env = runtime / "compose.env"
     compute_env = runtime / "compute.env"
     inventory = repo_root / "deploy/cluster/image-inventory.json"
@@ -480,11 +497,43 @@ def capture_host_facts(repo_root: Path, *, expect_context: str) -> HostFacts:
         compose_env=read(compose_env),
         compute_env=read(compute_env),
         app_pods=_kubectl_pods(),
+        compute_containers=_docker_compute_containers(),
         inventory=json.loads(inventory.read_text(encoding="utf-8")) if inventory.exists() else None,
         templates=json.loads(templates.read_text(encoding="utf-8")) if templates.exists() else None,
         observations=observations or None,
         expect_context=expect_context,
     )
+
+
+#: A Pod in one of these phases is finished; its image is history, not the plane.
+_TERMINAL_PHASES = ("Succeeded", "Failed")
+
+
+def _docker_compute_containers() -> tuple[Mapping[str, str], ...] | None:
+    """The compute face's running containers, read from the docker CLI.
+
+    ``image_parity`` compares both faces; recording only the compute *env* would let a
+    face that still runs the old tag pass because nothing looked at it.
+    """
+    import subprocess
+
+    try:
+        completed = subprocess.run(
+            ["docker", "ps", "--format", "{{.Names}}\t{{.Image}}"],
+            text=True,
+            capture_output=True,
+            timeout=60,
+            check=True,
+        )
+    except OSError, subprocess.SubprocessError:
+        return None
+    rows: list[Mapping[str, str]] = []
+    for line in completed.stdout.splitlines():
+        names, _, image = line.partition("\t")
+        if not image.startswith(("speechnexus-python:", "speechnexus-node-controller:")):
+            continue
+        rows.append({"Names": names, "Image": image})
+    return tuple(rows) or None
 
 
 def _kubectl_pods() -> Mapping[str, Any] | None:
@@ -628,8 +677,8 @@ def _evaluate(
                         _verdict(
                             name,
                             (),
-                            {"reason": f"set {RELEASE_DSN_VARIABLE}"},
-                            status="unavailable",
+                            {"reason": f"this deployment does not set {RELEASE_DSN_VARIABLE}"},
+                            status="not_configured",
                         )
                     )
         else:
@@ -656,8 +705,8 @@ def _evaluate(
                 _verdict(
                     "abandoned_judgments",
                     (),
-                    {"reason": f"set {CANCELLATION_DSN_VARIABLE}"},
-                    status="unavailable",
+                    {"reason": f"this deployment does not set {CANCELLATION_DSN_VARIABLE}"},
+                    status="not_configured",
                 )
             )
         else:
@@ -679,8 +728,8 @@ def _evaluate(
                 _verdict(
                     "generation_agreement",
                     (),
-                    {"reason": f"set {READINESS_DSN_VARIABLE}"},
-                    status="unavailable",
+                    {"reason": f"this deployment does not set {READINESS_DSN_VARIABLE}"},
+                    status="not_configured",
                 )
             )
         else:

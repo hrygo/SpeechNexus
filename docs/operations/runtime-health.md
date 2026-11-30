@@ -23,10 +23,20 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
  "checks":[{"check":"quarantine","status":"ok","problems":[],"facts":{…}}, …]}
 ```
 
-- `exit 0`：被评估的检查都干净（`host_only` 不算问题）。
-- `exit 1`：至少一条 `problems`，每条形如 `<检查名>: <点名对象与修复动作>`。
-- `exit 3`：依赖读不到（缺身份、连不上库、列不存在）。**没有给结论**，先修依赖，
-  不要当成平台故障。
+四种结论，两种「没有给结论」要分清：
+
+| `status` | 含义 | 退出码 |
+| --- | --- | --- |
+| `ok` | 判据跑过且干净 | |
+| `problem` | 判据跑过且点名了对象，`problems` 里有修复命令 | `1` |
+| `not_configured` | 这套部署**没有接**那条身份（例：没配 `SPEECHNEXUS_READINESS_CANCELLATION_DSN`）。是覆盖缺口，不是故障 | `0` |
+| `unavailable` | 身份接了但读不到（权限、连不上、列不存在）。**没有给结论**，先修依赖 | `3` |
+| `host_only` | 事实只在操作宿主上，这一跑看不到（见三） | `0` |
+
+`not_configured` 与 `unavailable` 分开是有原因的：把「这套部署根本没接取消债务读身份」报成
+`unavailable`，CronJob 会每 7 分钟红一次、永远红——恒红的哨兵教人忽略告警，比诚实地说「未覆盖」
+更坏。反之，接了却读不到（权限/连接）必须红，那才是要人起来的信号。
+
 - `exit 4`：用法错误。
 
 ## 二、六项结论与各自的判据
@@ -51,18 +61,49 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 - `generation_agreement` → `speechnexus-adopt-generation`（方向永远是账本 → 节点）。
 - `live_inventory` → 按 `repair` 换回批准镜像。
 
-`image_parity` 与 `live_inventory` 的事实只在操作宿主上，集群内如实报 `host_only`。在宿主上跑：
+## 三、宿主侧两项（`image_parity` / `live_inventory`）
+
+这两项的事实只在操作宿主上（kubeconfig、docker、`.runtime/cluster/*.env`），集群内如实报
+`host_only`——不是故障，是「问错了地方」。运维照抄下面两条即可，全部在宿主仓库根目录执行：
 
 ```bash
-python3 -m speechnexus_backend.runtime_check --capture-host-facts /tmp/host-facts.json \
-  --expect-context <部署上下文> --repo-root .
-python3 -m speechnexus_backend.runtime_check --host-facts /tmp/host-facts.json --repo-root .
+# 1. 采样：一次读齐 kubectl / docker / 环境文件的事实，写成一份快照
+speechnexus-runtime-check --capture-host-facts /tmp/host-facts.json --repo-root .
+
+# 2. 判定：只用快照判这两项（DB 四项在宿主上没有身份，用 --only 跳过）
+speechnexus-runtime-check --host-facts /tmp/host-facts.json --only image_parity,live_inventory --repo-root .
 ```
 
-`--expect-context` 必填：`kubectl` 的当前上下文决定 `live_inventory` 读哪个集群，不符时拒绝采样
-且零写入（见三.③）。
+- `--expect-context` 建议**显式给**（例如 `--expect-context default`，取值就是
+  `kubectl config current-context` 的输出）。不给时用的是当前上下文；给错时拒绝采样、零写入，
+  理由与演练 ③ 相同。
+- 采样那一步也会打一行 JSON，其中 DB 四项因为没有 DSN 而 `unavailable`（退出码 3）——**这是预期的**：
+  宿主不是跑体检的地方，采样的产物 `/tmp/host-facts.json` 才是。判定那一步只判两项，退出码 0 即为绿。
+- 集群内跑同样的命令会一直是 `host_only`：Pod 里没有 kubeconfig、没有 docker、没有
+  `.runtime/cluster/*.env`。要让集群也判这两项，得把宿主事实喂进去（`--host-facts`），不要给 Pod
+  装 kubeconfig 或 docker socket。
 
-## 三、演练（2026-11-30 在 megacube 集群与宿主上实测）
+宿主侧实测（发布当天，`speechnexus-python:eb5a8084-r1`）：
+
+```console
+$ speechnexus-runtime-check --host-facts /tmp/host-facts.json --only image_parity,live_inventory --repo-root .
+{"checks":[{"check":"image_parity","facts":{"app_pods_checked":26,
+ "compute":{"CONTROLLER_IMAGE":"speechnexus-node-controller:465c9f94",
+ "PYTHON_IMAGE":"speechnexus-python:eb5a8084-r1"},
+ "compute_containers_checked":3,
+ "versions":{"CONTROLLER_IMAGE":"speechnexus-node-controller:465c9f94",
+ "PYTHON_IMAGE":"speechnexus-python:eb5a8084-r1"}},"problems":[],"status":"ok"},
+ {"check":"live_inventory","facts":{"approved_images":6,"expected_context":"default"},
+ "problems":[],"status":"ok"}],"event":"runtime_check","problems":[],"schema":1}
+$ echo $?
+0
+```
+
+`image_parity` 只判**现在在跑**的东西：`Succeeded`/`Failed` 的旧 Pod 是历史，不参与比较——
+否则每次发布后到 CronJob 历史过期之前，判据都会红成一片（这条是发布当天修掉的，见
+四.「发布当天修掉的三处」）。
+
+## 四、演练（2026-11-30 在 megacube 集群与宿主上实测）
 
 演练目的是证明本手册在真实拓扑上**可照抄**。三段的输出都是现场原文。
 
@@ -122,19 +163,29 @@ job-4e178ad114eb4d55a1bd43a7fb26f635|1795923842303254|1795923842303254|t
  "facts":{"exhausted":8,"latest_judged_at_us":1795924899804044,"missing_judged_at_us":0}}
 ```
 
-### ① 隔离释放
+### ① 隔离释放（只在隔离真实发生时触发，不在集群伪造）
 
-集群当前**没有**可释放对象：readiness 报告 `quarantined_slots = 0`、`quarantined_attempts = 0`，
-`admission_leases` 里没有 `quarantined` 行；`speechnexus-quarantine-release --check` 对任意
-operation 都回 `refused: no unsettled lease for operation …`。要造出一条隔离租约只能中断一次真实
-提交（结果未知），那是对生产做故障注入，**本轮没有做**，也没有直写 SQL 造行。
+**这一步不是「演练做不了」，而是「在集群上演练等于制造事故」**，两条造假路径都比不演练更坏：
 
-释放路径由真实 PG 上的集成用例覆盖（同一 CLI、同一 SQL）：
+- 中断一次真实提交：让一次正在进行的算力提交结果未知，才换来一条 `quarantined` 租约。生产上
+  这就是故障注入，代价是真实作业的槽位被占、结果不可判定。
+- 直写 SQL 插入一条隔离行：账本与运行态从此不一致，之后的 `--confirm` 释放、容量归还都在对
+  一条伪造事实做判断，还会污染 `held_slots`/`quarantined_slots` 投影的可信度。
 
-```console
-$ SPEECHNEXUS_TEST_DATABASE_URL=… pytest tests/integration/test_quarantine_release.py -q
-51 passed in 4.26s
-```
+所以判据分两层，各自诚实：
+
+1. **集群侧只读取现状**（演练当天）：`quarantined_slots = 0`、`quarantined_attempts = 0`、
+   `admission_leases` 里没有 `quarantined` 行；`speechnexus-quarantine-release --check --operation
+   <任意 id>` 回 `refused: no unsettled lease for operation …`，即没有对象可释放。
+2. **释放路径本身由真实 PG 上的集成用例覆盖**（同一 CLI、同一 SQL、真库真事务，只差不是集群）：
+
+   ```console
+   $ SPEECHNEXUS_TEST_DATABASE_URL=… pytest tests/integration/test_quarantine_release.py -q
+   51 passed in 4.26s
+   ```
+
+真实隔离发生时按 `quarantine` 项的修复命令走：先 `--check` 看形态，确认「这次提交结果未知且
+不会再有 writer」后 `--confirm --operation <id>`；释放只归还槽位，不改容量策略。
 
 ### 迁移往返（可逆性实测，不是声明）
 
@@ -155,10 +206,25 @@ done upgrade head
   …（8 行回填值与第一次逐行相同：幂等）
 ```
 
-往返途中还测出一个真实边界：revision id 第一次写成 `0074_cancellation_judged_backfill`
-（33 字符），在真实库上撞 `StringDataRightTruncation: value too long for type character varying(32)`
-——DDL 已执行、版本戳写不进去，整笔事务回滚（库仍停在 `0072`，列未出现，证明 DDL 是事务性的）。
-`alembic_version.version_num` 的宽度是 32，现在由 `tests/ci/test_migration_revision_width.py` 守住。
+#### 事故形状：版本戳列装不下 revision id
+
+| 项 | 事实 |
+| --- | --- |
+| 症状 | 迁移在真实库上失败，报 `sqlalchemy.exc.DataError: (psycopg.errors.StringDataRightTruncation) value too long for type character varying(32)`，SQL 是 `UPDATE speech.alembic_version SET version_num='0074_cancellation_judged_backfill'` |
+| 触发条件 | revision id 比列宽长。`alembic_version.version_num` 是 `VARCHAR(32)`，由 Alembic 自己建、不会自动加宽；`0074_cancellation_judged_backfill` 是 33 字符 |
+| 为什么 CI 抓不到 | CI 从空库重放，永远不会写一个「更长的名字」；只有真实库的健康路径才会写版本戳，所以它是**演练才暴露**的那类缺陷 |
+| 影响面 | DDL 已执行、版本戳写不进去 → 整笔事务回滚：库仍停在旧版本（实测仍在 `0072`）、新列未出现。**没有半迁移状态**，因为 DDL 与版本戳在同一个事务里；这一点也由往返实测证明（`0074 → 0072 → 0074` 干净可逆） |
+| 修法 | 把 revision 改短（`0074_cancellation_backfill`，26 字符）；不要靠加宽 `version_num` 解决——那是 Alembic 的版本表，改宽度会与工具自己的迁移脚本冲突 |
+| 守卫 | `tests/ci/test_migration_revision_width.py`：逐文件扫 `versions/*.py` 的 `revision`，超过 32 字符当场红；另有一条注入用例把 33 字符的 id 加进集合，断言报「is 33 characters」；链完整性（每个 `down_revision` 存在、只有一个 head）同批守 |
+
+复算方式（不依赖集群）：
+
+```console
+$ uv run pytest tests/ci/test_migration_revision_width.py -q
+4 passed
+```
+
+写新迁移时先看一眼名字长度：`0075_<短名>` 这类前缀加十几个字符就到上限了。
 
 ### 收尾：集群内一次全绿
 
@@ -186,20 +252,81 @@ $ … phase Succeeded, exit=0
 | `runtime-check-env` Secret、`runtime-check` CronJob | 只做了 server dry-run，未落库 | 集群没有这两个对象 | 无需清理 |
 | 宿主机 `/tmp/sn-rc`、`/tmp/sn-rc2`、`/tmp/*.yaml` | 演练用的源码与清单副本 | 待清（`rm -rf`，不含仓库内容） | 操作者随时可删 |
 
-## 四、部署与回滚
+## 五、发布与回滚
 
-CronJob 需要**本提交构建的镜像**：当前集群镜像不含 `speechnexus-runtime-check`，
-`kubectl apply` 之前先完成镜像构建与 `k3s ctr images import`，并把 `versions.env` 的
-`PYTHON_IMAGE` 一起推进；清单与 Secret 已通过 `kubectl apply --dry-run=server` 校验。
+体检器跟平台镜像一起发布，没有单独的发版通道：CronJob 用的是应用/算力两面同一个
+`PYTHON_IMAGE`，所以「装上体检器」和「升级平台」是同一件事。顺序固定如下，任何一步失败就停在那里，
+不要跳步。
 
 ```bash
-kubectl -n speechnexus apply -f .runtime/cluster/app-plane/runtime-check-env.yaml
-kubectl -n speechnexus apply -f .runtime/cluster/app-plane/workers.yaml
+# 1. 构建并导入本提交的镜像（在拥有 docker + k3s 的宿主上，构建上下文是仓库根）
+docker build -f deploy/images/python.Dockerfile -t speechnexus-python:<sha>-r1 .
+docker save speechnexus-python:<sha>-r1 | sudo k3s ctr images import -
+
+# 2. 改唯一取值点，然后由生成器写回算力面，不要手改 compute.env
+$EDITOR deploy/cluster/versions.env          # PYTHON_IMAGE=speechnexus-python:<sha>-r1
+python3 deploy/cluster/init-env.py           # 写回 .runtime/cluster/compute.env
+
+# 3. 渲染应用面清单（image: 全是占位符，值来自上一步）
+python3 deploy/cluster/app-plane/render-config.py --output-dir .runtime/cluster/app-plane
+python3 deploy/cluster/app-plane/render-manifests.py
+
+# 4. 应用面：Deployment 滚动 + CronJob 换镜像
+kubectl apply -f .runtime/cluster/app-plane/runtime-check-env.yaml
+kubectl apply -f .runtime/cluster/app-plane/api.yaml
+kubectl apply -f .runtime/cluster/app-plane/workers.yaml
+kubectl apply -f .runtime/cluster/app-plane/workbench.yaml
+
+# 5. 算力面：三个容器换镜像（env 文件在算力面宿主上）
+cd <算力面目录> && cp compute.env /tmp/compute.env.bak && cp <新 compute.env> compute.env
+docker compose --env-file compute.env -f compose.yaml up -d gateway engine-shim binding-disable-worker
+
+# 6. 两面同 tag 的判据
+grep '^PYTHON_IMAGE=' deploy/cluster/versions.env .runtime/cluster/compute.env   # 两行同 tag
+docker ps --format '{{.Names}} {{.Image}}' | grep speechnexus-cluster-compute    # 三个容器同 tag
+kubectl -n speechnexus get pods -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[0].image' \
+  | grep speechnexus-python                                                       # 运行中的 Pod 同 tag
+
+# 7. 批准摘要：按运行时自己报告的摘要核对（宿主侧，见三）
+speechnexus-runtime-check --capture-host-facts /tmp/host-facts.json --repo-root .
+speechnexus-runtime-check --host-facts /tmp/host-facts.json --only image_parity,live_inventory --repo-root .
+
+# 8. 等 CronJob 自己跑一次；判据是 lastSuccessfulTime 有值，而不是手工 apply 一份 Job
+kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSuccessfulTime}'
 ```
 
-回滚只删体检器，不触碰任何业务状态（schema 侧只有 `0073`/`0074` 两列/数据变更，见上表）：
+发布时会遇到的两类现象，都不是故障：
+
+- **旧 tag 还出现在 `get pods`**：CronJob 的 `Succeeded` Pod 是历史（`successfulJobsHistoryLimit`），
+  `image_parity` 只看在跑的容器，不会因为它们红。别去删历史 Pod 来「让判据变绿」。
+- **`not_configured`**：这套部署没有接某条可选身份。要让对应检查真正跑起来，按 `facts.reason`
+  里点名的那条环境变量补上授权与 DSN，再 apply 一次 Secret；不要为了变绿去改判定。
+
+回滚只撤体检器，不碰业务状态：
 
 ```bash
 kubectl -n speechnexus delete cronjob runtime-check
 kubectl -n speechnexus delete job -l job-name=runtime-check
 ```
+
+镜像要回退时按第 2–5 步用旧 `<sha>-r1` 反向走一遍：`versions.env` 是唯一取值点，两面一起退；
+`cancellation` 账本列（`0073`/`0074`）是加列与数据回填，旧镜像不认识它们也不受影响（旧代码不读
+`judged_at_us`）。
+
+### 发布当天修掉的三处
+
+这三处都是「照文档做会失败」的真缺陷，发布当天在真实集群/宿主上暴露，同批修在这里：
+
+1. **`--capture-host-facts` 读错版本文件**：它去 `.runtime/cluster/versions.env` 找 tag，而仓库里
+   唯一取值点是 `deploy/cluster/versions.env`。于是每次真实采样都记 `versions_env: null`，
+   `image_parity` 永远停在 `host_only`/`unavailable`——文档里那条宿主命令等于装饰。现在读唯一取值点，
+   并有单测钉住「只放在 `.runtime/cluster` 下的文件不算采样」。
+2. **把已结束的 Job Pod 当成在跑的实例**：`image_parity` 原来扫全部 Pod，发布后旧 tag 的
+   `Succeeded` Pod 还在历史里，判据会红到历史过期为止。现在跳过 `Succeeded`/`Failed`：判据问的是
+   「现在在跑什么」。
+3. **算力面从来没被真正比对过**：采样只记了算力面**声明**（`compute.env`），没记**运行**的容器，
+   `compute_containers_checked` 恒为 0。现在采样 `docker ps` 里跑着两个平台镜像族的容器，
+   算力面停在旧 tag 会点名。
+
+同名的一处语义修正：`not_configured` 与 `unavailable` 分开（见一）。集群没有接取消债务读身份，
+这两个状态混用会让 CronJob 每 7 分钟红一次、永远红。

@@ -5,7 +5,7 @@ from __future__ import annotations
 import random
 import time
 from collections.abc import Callable
-from typing import Any, cast
+from typing import Any, Protocol, cast
 
 from speechnexus_backend.speech.application.completed_releases import (
     CompletedLeaseSnapshot,
@@ -26,6 +26,7 @@ from speechnexus_backend.speech.domain.quarantine_release import (
     ReleaseOutcome,
     decide_replay,
 )
+from speechnexus_backend.speech.domain.quarantine_visibility import QuarantinedLease
 from speechnexus_backend.speech.infrastructure.leases_sql import LeaseCursor
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
 from speechnexus_backend.speech.infrastructure.quarantine_release_sql import (
@@ -124,6 +125,54 @@ _SNAPSHOT = (
     "LEFT JOIN speech_job_cancellation_reconciliations AS r ON r.job_id = l.operation_id "
     "WHERE l.lease_id = ?"
 )
+
+
+class QuarantineReadCursor(Protocol):
+    """The read-only cursor this module needs.
+
+    ``LeaseCursor`` and the readiness report's protocol both satisfy it.
+    """
+
+    def execute(self, query: str, parameters: tuple[object, ...] = ()) -> object: ...
+
+    def fetchall(self) -> list[dict[str, Any]]: ...
+
+
+_QUARANTINED_LEASES = (
+    "SELECT l.lease_id, l.operation_id, l.attempt_id, l.instance_id, "
+    "l.instance_generation, l.reserved_slots, l.quarantine_observed_at_us "
+    "FROM admission_leases AS l WHERE l.lease_state = 'quarantined' "
+    "ORDER BY l.lease_id"
+)
+
+
+def quarantined_leases(cursor: QuarantineReadCursor) -> tuple[QuarantinedLease, ...]:
+    """Every lease an unknown outcome left occupying a slot (#1322).
+
+    One read, used by both the create refusal and the readiness report: the 429 has to
+    name the operation a release command takes, and the report has to list the same
+    rows, so neither may invent its own query. The table is small by construction --
+    a quarantined lease is an exception that waits for an operator -- and filtering is
+    left to the caller (``quarantined_leases_for``) so one read serves every instance
+    generation in the projection.
+    """
+    cursor.execute(_QUARANTINED_LEASES)
+    return tuple(
+        QuarantinedLease(
+            lease_id=str(row["lease_id"]),
+            operation_id=str(row["operation_id"]),
+            attempt_id=str(row["attempt_id"]),
+            instance_id=str(row["instance_id"]),
+            instance_generation=int(row["instance_generation"]),
+            reserved_slots=int(row["reserved_slots"]),
+            observed_at_us=(
+                None
+                if row["quarantine_observed_at_us"] is None
+                else int(row["quarantine_observed_at_us"])
+            ),
+        )
+        for row in cursor.fetchall()
+    )
 
 
 def _read_completed_snapshot(cursor: LeaseCursor, lease_id: str) -> CompletedLeaseSnapshot | None:

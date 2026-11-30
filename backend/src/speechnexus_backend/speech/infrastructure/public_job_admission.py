@@ -89,6 +89,9 @@ from speechnexus_backend.speech.infrastructure.qualification_source_evidence imp
     qualification_source_state_sql,
     source_refusal_detail,
 )
+from speechnexus_backend.speech.infrastructure.quarantine_release_postgres import (
+    quarantined_leases,
+)
 from speechnexus_backend.speech.infrastructure.runtime_codec import decode_record
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
     decode_observation,
@@ -1877,6 +1880,14 @@ def load_admission_readiness(
             # The candidates are in binding order, so the first refusal seen is the
             # cause the report names; a later refusal cannot override it.
             refusal = verdict.code
+    # 结果未知、仍占槽位的租约(#1322):只保留报告里真的列出的实例代次,否则运维会看到
+    # 一条不属于任何被报告实例的隔离租约(它属于别的 binding 的实例)。
+    reported = {(instance.instance_id, instance.instance_generation) for instance in reports}
+    quarantine = tuple(
+        lease
+        for lease in quarantined_leases(cursor)
+        if (lease.instance_id, lease.instance_generation) in reported
+    )
     if refusal is None:
         if admitted:
             return admitted_readiness(
@@ -1884,6 +1895,7 @@ def load_admission_readiness(
                 now_us=now_us,
                 instances=tuple(reports),
                 quota=quota,
+                quarantine=quarantine,
             )
         # Nothing was admitted. Two deployment states look alike from here and must
         # not be conflated: every published binding is unusable (a create naming any
@@ -1903,6 +1915,7 @@ def load_admission_readiness(
         # The report's per-instance state is the declared window; the refusal code is
         # the fact admission actually refused on, so the sentence can name it exactly.
         refusal_code=refusal,
+        quarantine=quarantine,
     )
 
 

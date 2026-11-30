@@ -19,6 +19,7 @@ from speechnexus_backend.speech.domain.admission import (
     require_live_authority,
 )
 from speechnexus_backend.speech.domain.owners import PoolOwnership
+from speechnexus_backend.speech.domain.quarantine_visibility import quarantine_clause
 from speechnexus_backend.speech.domain.runtime_intents import RuntimeRejectedError
 from speechnexus_backend.speech.infrastructure.admission_codec import PreparedAdmission
 from speechnexus_backend.speech.infrastructure.admission_recovery_sql import (
@@ -30,6 +31,9 @@ from speechnexus_backend.speech.infrastructure.admission_recovery_sql import (
 )
 from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
 from speechnexus_backend.speech.infrastructure.jobs_sql import create_in_transaction
+from speechnexus_backend.speech.infrastructure.quarantine_release_postgres import (
+    quarantined_leases,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     latest_void_at_us_expression,
 )
@@ -133,6 +137,34 @@ def _runtime(cursor: AdmissionCursor, instance: Row, head: Row, intent: Row) -> 
         raise AdmissionRejectedError(error.code) from None
     except ValueError, TypeError, KeyError:
         raise AdmissionRejectedError("reconciliation_required") from None
+
+
+def _capacity_quarantine_detail(
+    cursor: AdmissionCursor, runtimes: tuple[AdmissionRuntime, ...]
+) -> str | None:
+    """Name the slots a quarantined lease occupies, for the 429 that refused the create.
+
+    Only instances whose ``quarantined_slots`` is non-zero can make a create look
+    like plain "capacity exhausted" while ``held_slots`` is zero -- the shape that
+    cost a whole single-slot deployment in #1322. No quarantined slot means no
+    sentence: a healthy refusal must not carry a release command that has nothing to
+    release.
+    """
+    quarantined = tuple(runtime for runtime in runtimes if runtime.instance.quarantined_slots > 0)
+    if not quarantined:
+        return None
+    leases = quarantined_leases(cursor)
+    return " ".join(
+        quarantine_clause(
+            instance_id=runtime.instance.instance_id,
+            instance_generation=runtime.instance.instance_generation,
+            max_slots=runtime.instance.plan.max_slots,
+            held_slots=runtime.instance.held_slots,
+            quarantined_slots=runtime.instance.quarantined_slots,
+            leases=leases,
+        )
+        for runtime in quarantined
+    )
 
 
 def admit_in_transaction(
@@ -311,7 +343,14 @@ def admit_in_transaction(
         command, quota=quota, pools=pools, hosts=hosts, runtimes=runtimes, now_us=clock()
     )
     if not isinstance(verdict, Admitted):
-        raise AdmissionRejectedError(verdict.code)
+        # 容量拒绝要把「被隔离占用多少槽位、怎么释放」写进 429 detail(#1322)。
+        # 句子与就绪报告共用 ``quarantine_clause``,不在这里另拼一份。
+        detail = (
+            _capacity_quarantine_detail(cursor, runtimes)
+            if verdict.code == "capacity_exhausted"
+            else None
+        )
+        raise AdmissionRejectedError(verdict.code, detail)
     decision = verdict.decision
     changed(
         cursor,

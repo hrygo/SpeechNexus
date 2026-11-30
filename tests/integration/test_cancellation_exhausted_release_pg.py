@@ -67,7 +67,7 @@ MAX_BACKOFF_US = 4_000_000
 
 def _ledger(box: CancelSandbox) -> dict[str, Any] | None:
     rows = box.query(
-        f"SELECT attempts, last_outcome, settled_at_us, next_check_at_us "
+        f"SELECT attempts, last_outcome, settled_at_us, next_check_at_us, judged_at_us "
         f"FROM {RECONCILIATION_TABLE} WHERE job_id = %s",
         (box.job_id,),
     )
@@ -234,6 +234,13 @@ def test_the_exhausted_branch_stays_retryable_and_returns_the_capacity(
         recovered = _run(reconciler, due_us)
 
         assert (recovered.claimed, recovered.exhausted) == (1, 1)
+        # #1323: the "never claim again" marker now has the instant it was made.
+        # ``settled_at_us`` stays NULL because it belongs to ``settled`` only, so
+        # without this column the give-up judgment had no time point at all.
+        judged = _ledger(box)
+        assert judged is not None
+        assert (judged["last_outcome"], judged["settled_at_us"]) == ("exhausted", None)
+        assert judged["judged_at_us"] == due_us
         released = _lease(box)
         assert released["lease_state"] == "released"
         assert released["cleanup_state"] == "complete"

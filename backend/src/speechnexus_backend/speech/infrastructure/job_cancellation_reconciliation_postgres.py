@@ -98,13 +98,15 @@ _RECORD_RETRY = (
     "SET last_outcome = ?, next_check_at_us = ?, "
     "updated_at_us = ? WHERE job_id = ? AND settled_at_us IS NULL"
 )
+# 放弃判定要留下审计时刻(#1323):``settled_at_us`` 只属于 ``settled``,而 ``exhausted``
+# 是「永不再认领」的唯一标记,过去没有任何时间点。这里只写排程决定,不写停止证据。
 _RECORD_EXHAUSTED = (
     "UPDATE speech_job_cancellation_reconciliations "
-    "SET last_outcome = ?, next_check_at_us = ?, "
+    "SET last_outcome = ?, next_check_at_us = ?, judged_at_us = ?, "
     "updated_at_us = ? WHERE job_id = ? AND settled_at_us IS NULL"
 )
 _READ = (
-    "SELECT job_id, attempts, next_check_at_us, last_outcome, settled_at_us "
+    "SELECT job_id, attempts, next_check_at_us, last_outcome, settled_at_us, judged_at_us "
     "FROM speech_job_cancellation_reconciliations WHERE job_id = ?"
 )
 
@@ -250,8 +252,11 @@ class PostgresCancellationReconciliationStore:
         if outcome not in ("terminal_unconfirmed", "exhausted"):
             raise ValueError("Invalid exhaustion outcome")
 
+        # 只有「永不再认领」的 ``exhausted`` 才是放弃判定;``terminal_unconfirmed`` 仍可
+        # 被认领,所以它不写这个时刻。
         def work(cursor: _Cursor) -> None:
-            cursor.execute(_RECORD_EXHAUSTED, (outcome, now_us, now_us, job_id))
+            judged_at_us = now_us if outcome == "exhausted" else None
+            cursor.execute(_RECORD_EXHAUSTED, (outcome, now_us, judged_at_us, now_us, job_id))
 
         self._run(work)
 

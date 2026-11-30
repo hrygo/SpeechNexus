@@ -21,6 +21,7 @@ ACCEPTED_AT_US = 3_000_000
 TERMINATED_AT_US = 5_000_000
 OBSERVED_AT_US = 7_000_000
 NOW_US = 9_000_000
+JUDGED_AT_US = 8_000_000
 REASON = "ticket #852: drained dur-1 generation 3"
 INSTANCE = "dur-1"
 GENERATION = 3
@@ -90,6 +91,24 @@ def digest(facts_value: CompletedReleaseFacts, **overrides: object) -> str:
     }
     values.update(overrides)
     return completed_evidence_digest(**values)  # type: ignore[arg-type]
+
+
+def test_a_give_up_timestamp_is_not_stop_evidence() -> None:
+    """#1323: "the schedule stopped retrying" is an audit instant, not a stop.
+
+    The reconciliation ledger records when it gave up in ``judged_at_us``. Reading
+    that as proof the compute stopped would release capacity on evidence nobody
+    produced, so the same decision that refuses a missing terminal evidence must
+    refuse with the timestamp present.
+    """
+    with pytest.raises(CompletedReleaseRejectedError) as refused:
+        require_completed_releasable(facts(stop=None, reconciliation_judged_at_us=JUDGED_AT_US))
+    assert refused.value.code == "completed_release_requires_terminal_evidence"
+
+    # With real terminal evidence the timestamp changes nothing: it neither
+    # authorizes nor blocks the release.
+    with_evidence = facts(reconciliation_judged_at_us=JUDGED_AT_US)
+    assert require_completed_releasable(with_evidence) is with_evidence.intents[0]
 
 
 def test_a_drained_generation_authorizes_the_completed_release() -> None:

@@ -49,6 +49,7 @@ from speechnexus_backend.speech.infrastructure.job_schema_preflight import (
     require_migrated_schema,
 )
 from speechnexus_backend.speech.infrastructure.job_writer_columns import (
+    CANCELLATION_RECONCILIATION_UPDATE_COLUMNS,
     JOB_WRITER_INSERT_COLUMNS,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import (
@@ -283,13 +284,9 @@ _JOB_UPDATE_SURFACE: dict[str, tuple[str, ...]] = {
         # ``job_events`` 的序号推到这里。允许但不要求,理由与其他列相同。
         "last_event_seq",
     ),
-    "speech_job_cancellation_reconciliations": (
-        "attempts",
-        "next_check_at_us",
-        "last_outcome",
-        "settled_at_us",
-        "updated_at_us",
-    ),
+    # The GRANT UPDATE surface and this declaration are one fact, so it is imported
+    # from its single definition point instead of being restated.
+    "speech_job_cancellation_reconciliations": CANCELLATION_RECONCILIATION_UPDATE_COLUMNS,
 }
 # ``coordination_jobs`` 例外:上述 canonical 租约列可能与本 writer 一起装在同一个 login 上,
 # 「允许集合」比「必须有的一列」宽一一列,所以它按「允许但不要求完整」校验,其余表仍要求

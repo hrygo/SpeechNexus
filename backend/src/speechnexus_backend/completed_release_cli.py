@@ -268,6 +268,7 @@ def completed_facts(
         stop=snapshot.stop,
         fence_accepted_at_us=snapshot.fence_accepted_at_us,
         reconciliation_settled_at_us=snapshot.reconciliation_settled_at_us,
+        reconciliation_judged_at_us=snapshot.reconciliation_judged_at_us,
         job_state=snapshot.job_state,
         drain=drain,
         observed_at_us=observed_at_us,
@@ -293,6 +294,8 @@ def _target(out: TextIO, snapshot: CompletedLeaseSnapshot) -> None:
         ("job_state", snapshot.job_state or "none"),
         ("cancellation_fence_accepted_at_us", str(snapshot.fence_accepted_at_us or 0)),
         ("cancellation_settled_at_us", str(snapshot.reconciliation_settled_at_us or 0)),
+        # 放弃判定的审计时刻:报告里能看到「什么时候不再重试」,但它不是停止证据。
+        ("cancellation_judged_at_us", str(snapshot.reconciliation_judged_at_us or 0)),
     ):
         print(f"  {name}: {value}", file=out)
 

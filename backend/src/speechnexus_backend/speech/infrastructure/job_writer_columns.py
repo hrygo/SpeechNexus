@@ -104,6 +104,17 @@ CANCELLATION_RECONCILIATION_INSERT_COLUMNS = (
     "settled_at_us",
     "updated_at_us",
 )
+CANCELLATION_RECONCILIATION_UPDATE_COLUMNS = (
+    "attempts",
+    "next_check_at_us",
+    "last_outcome",
+    "settled_at_us",
+    # 0073: the schedule-instant audit column of `exhausted` (not stop evidence).
+    # A column-level CHECK keeps it non-null only for last_outcome='exhausted', so the
+    # grant surface and the INSERT surface are declared in one place.
+    "judged_at_us",
+    "updated_at_us",
+)
 VOICE_DRAFT_INSERT_COLUMNS = (
     "draft_id",
     "generation_job_id",
@@ -164,6 +175,7 @@ __all__ = [
     "CANCELLATION_FENCE_INSERT_COLUMNS",
     "CANCELLATION_NOT_SUBMITTED_INSERT_COLUMNS",
     "CANCELLATION_RECONCILIATION_INSERT_COLUMNS",
+    "CANCELLATION_RECONCILIATION_UPDATE_COLUMNS",
     "CONTENT_DELETION_INSERT_COLUMNS",
     "COORDINATION_JOB_INSERT_COLUMNS",
     "COORDINATION_OUTBOX_INSERT_COLUMNS",

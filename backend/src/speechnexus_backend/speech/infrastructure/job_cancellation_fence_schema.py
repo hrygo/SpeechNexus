@@ -10,6 +10,22 @@ bookkeeping for replaying stop confirmation after a restart. The not-submitted
 row records that a dispatcher observed the accepted cancellation before it
 submitted anything; it is not proof by itself, so reconciliation still requires
 the gateway to have no submit intent.
+
+``judged_at_us`` is the audit instant of a **give-up judgment**: the moment the
+schedule decided this acceptance would never be retried again (``last_outcome``
+became ``exhausted``, which ``claim_due`` skips forever). It exists because the
+row's other timestamps could not answer "when was it given up": ``settled_at_us``
+is reserved for ``last_outcome = 'settled'`` and the exhausted write leaves it
+NULL, so the only "never claim again" marker had no time point (#1323). The
+timestamp records a **schedule** decision, not a compute fact: it is not stop
+evidence, it never releases a slot, and ``require_completed_releasable`` still
+requires the gateway's terminal evidence. A row may therefore carry
+``judged_at_us`` while its lease still holds capacity -- that gap is exactly what
+an operator is meant to see, not something to paper over by reading the
+timestamp as a stop. The column itself is added by ``0073_cancellation_judged_at``,
+the same way later columns land on other tables: this module keeps each table's
+creation shape, and the migration carries the additive change for installs that
+already hold the table.
 """
 
 from speechnexus_backend.speech.infrastructure.gateway_query_grants import (
@@ -22,6 +38,7 @@ from speechnexus_backend.speech.infrastructure.job_writer_columns import (
     CANCELLATION_FENCE_INSERT_COLUMNS,
     CANCELLATION_NOT_SUBMITTED_INSERT_COLUMNS,
     CANCELLATION_RECONCILIATION_INSERT_COLUMNS,
+    CANCELLATION_RECONCILIATION_UPDATE_COLUMNS,
 )
 
 TABLE = CANCELLATION_FENCE_TABLE
@@ -114,7 +131,7 @@ def cancellation_reconciliation_grants(schema: str, role: str) -> tuple[str, ...
         f'GRANT SELECT ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
         f"GRANT INSERT ({', '.join(CANCELLATION_RECONCILIATION_INSERT_COLUMNS)}) "
         f'ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
-        f"GRANT UPDATE (attempts, next_check_at_us, last_outcome, settled_at_us, updated_at_us) "
+        f"GRANT UPDATE ({', '.join(CANCELLATION_RECONCILIATION_UPDATE_COLUMNS)}) "
         f'ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
         f'GRANT SELECT ON "{schema}".{NOT_SUBMITTED_TABLE} TO "{role}"',
         # 判官要读「这次提交到底有没有发出去」: ``submit_intents`` 先存后外发, 因此

@@ -174,11 +174,17 @@ class CompletedReleaseFacts:
     fence_accepted_at_us: int | None
     #: When the cancellation judgment concluded; a settled acceptance is final.
     reconciliation_settled_at_us: int | None
+
     #: The public Job state at decision time.
     job_state: str | None
     drain: DrainRecord
     observed_at_us: int
     reason: str
+    #: When the schedule decided to stop retrying (``last_outcome = 'exhausted'``).
+    #: It is an audit instant of the *judgment*, not stop evidence: a row may carry it
+    #: while the lease still holds its slot, and that gap is what an operator must
+    #: repair with evidence, not with this number (#1323).
+    reconciliation_judged_at_us: int | None = None
 
     def __post_init__(self) -> None:
         identifier(self.lease_id)
@@ -199,6 +205,8 @@ class CompletedReleaseFacts:
             integer(self.fence_accepted_at_us)
         if self.reconciliation_settled_at_us is not None:
             integer(self.reconciliation_settled_at_us)
+        if self.reconciliation_judged_at_us is not None:
+            integer(self.reconciliation_judged_at_us)
         if self.job_state is not None and (
             not isinstance(self.job_state, str) or not self.job_state
         ):
@@ -383,7 +391,10 @@ def require_completed_releasable(facts: CompletedReleaseFacts) -> CompletedInten
     if facts.stop is None or not facts.stop.proves_terminal_release:
         # A successful execution without the gateway's own terminal and release
         # evidence is the shape #338 must repair, not something an operator
-        # testimony may paper over.
+        # testimony may paper over. ``reconciliation_judged_at_us`` is deliberately
+        # NOT accepted here: "the schedule gave up" says the worker stopped asking,
+        # not that the compute stopped, so capacity that still looks reserved stays
+        # reserved until real evidence arrives (#1323).
         raise CompletedReleaseRejectedError("completed_release_requires_terminal_evidence")
     _require_accepted_cancellation(facts)
     _require_pinned(facts)

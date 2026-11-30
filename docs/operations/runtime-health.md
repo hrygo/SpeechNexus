@@ -228,7 +228,8 @@ $ uv run pytest tests/ci/test_migration_revision_width.py -q
 
 ### 收尾：集群内一次全绿
 
-迁移后用同一份源码在集群内跑体检器（同一镜像 `speechnexus-python:45b808ae-r1`，源码只读挂载）：
+迁移后用同一份源码在集群内跑体检器（当时镜像还不含该 console script，所以用
+`speechnexus-python:45b808ae-r1` + 只读源码挂载；发布后由 CronJob 自己跑，见五）：
 
 ```console
 $ kubectl -n speechnexus logs runtime-check-drill
@@ -249,7 +250,7 @@ $ … phase Succeeded, exit=0
 | `speech.alembic_version` | `0072_readiness_voids` → `0074_cancellation_backfill` | 集群库已在 head | 回退走 `0073` 的 `downgrade`（删列）；`0074` 的 `downgrade` 故意为空 |
 | `speech_job_cancellation_reconciliations` 8 行 | `judged_at_us` = `updated_at_us`（回填） | 与账本旧列一致，体检器显示 `missing_judged_at_us = 0` | 随 `0073` 删列一起消失；单独清空等于毁审计证据，不建议 |
 | 演练 Pod `runtime-check-drill`、`runtime-check-migrate-drill` | 创建后删除 | 已不存在（`kubectl get pods` 无残留） | 已清 |
-| `runtime-check-env` Secret、`runtime-check` CronJob | 只做了 server dry-run，未落库 | 集群没有这两个对象 | 无需清理 |
+| `runtime-check-env` Secret、`runtime-check` CronJob | 演练当时只做 server dry-run；同日发布时已 apply（见五） | 现在两者都在集群里，CronJob 每 7 分钟自跑 | 回滚按五删 CronJob 与 Job |
 | 宿主机 `/tmp/sn-rc`、`/tmp/sn-rc2`、`/tmp/*.yaml` | 演练用的源码与清单副本 | 待清（`rm -rf`，不含仓库内容） | 操作者随时可删 |
 
 ## 五、发布与回滚
@@ -312,6 +313,80 @@ kubectl -n speechnexus delete job -l job-name=runtime-check
 镜像要回退时按第 2–5 步用旧 `<sha>-r1` 反向走一遍：`versions.env` 是唯一取值点，两面一起退；
 `cancellation` 账本列（`0073`/`0074`）是加列与数据回填，旧镜像不认识它们也不受影响（旧代码不读
 `judged_at_us`）。
+
+### 发布记录：2026-11-30（`speechnexus-python:4e8bb0d0-r1`）
+
+两面同 tag 的实测（发布后）：
+
+```console
+$ grep '^PYTHON_IMAGE=' deploy/cluster/versions.env .runtime/cluster/compute.env
+deploy/cluster/versions.env:14:PYTHON_IMAGE=speechnexus-python:4e8bb0d0-r1
+.runtime/cluster/compute.env:3:PYTHON_IMAGE=speechnexus-python:4e8bb0d0-r1
+$ docker ps --format '{{.Names}} {{.Image}}' | grep speechnexus-cluster-compute
+speechnexus-cluster-compute-binding-disable-worker-1 speechnexus-python:4e8bb0d0-r1
+speechnexus-cluster-compute-engine-shim-1 speechnexus-python:4e8bb0d0-r1
+speechnexus-cluster-compute-gateway-1 speechnexus-python:4e8bb0d0-r1
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18190/health
+200
+```
+
+批准摘要（`deploy/cluster/image-inventory.json` 的两行）由运行时自己报告：
+
+- containerd（k3s Pod 的 `imageID`）：`sha256:d6942251caafff9b40b83b2fa03fb12ecfc7eb3518cdefb3db1d29daeeba0f03`
+- docker（算力面 `docker image inspect .Id`）：`sha256:f9e327a4e43a8d04bb6f0002db06e0f830eaf89d58af1c8832f2a08085cce780`
+
+**CronJob 自己跑出的第一次绿**（不是手工 `kubectl create job`）：
+
+```console
+$ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='last={.status.lastScheduleTime} ok={.status.lastSuccessfulTime}'
+last=2026-11-30T03:07:00Z ok=2026-11-30T03:07:04Z
+$ kubectl -n speechnexus logs runtime-check-29933467-zx7zg
+{"checks":[{"check":"quarantine","facts":{"quarantined_attempts":0,"quarantined_leases":0,"quarantined_slots":0},"problems":[],"status":"ok"},
+{"check":"unsettled_leases","facts":{"eligible":0,"limit":256,"reserved_slots":0,"truncated":false},"problems":[],"status":"ok"},
+{"check":"abandoned_judgments","facts":{"reason":"this deployment does not set SPEECHNEXUS_READINESS_CANCELLATION_DSN"},"problems":[],"status":"not_configured"},
+{"check":"generation_agreement","facts":{"disagreements":0,"ready_instances":1},"problems":[],"status":"ok"},
+{"check":"image_parity","facts":{"reason":"needs facts that exist only on the operator host …"},"problems":[],"status":"host_only"},
+{"check":"live_inventory","facts":{"reason":"needs facts that exist only on the operator host …"},"problems":[],"status":"host_only"}],
+"event":"runtime_check","problems":[],"schema":1}
+$ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.status.containerStatuses[0].state.terminated.exitCode}'
+0
+```
+
+### 覆盖与不覆盖（诚实清单）
+
+| 检查 | 集群内是否真的判过 | 说明 |
+| --- | --- | --- |
+| `quarantine` | 判过（`ok`，0 个隔离） | 真实库、真实身份 |
+| `unsettled_leases` | 判过（`ok`，0 条超期 `reserved`） | 真实库、真实身份 |
+| `abandoned_judgments` | **没判过**：`not_configured` | 这套部署没接取消债务读身份（`SPEECHNEXUS_READINESS_CANCELLATION_DSN`）。接上后本项才真正开始看账本；在此之前它不假装干净 |
+| `generation_agreement` | 判过（`ok`，1 个 ready 实例、0 分歧） | 真实库 + 节点代次 |
+| `image_parity` | 集群内 `host_only`；**宿主侧判过**（`ok`） | 事实在宿主：`versions.env`/`compute.env`/Pod/容器 |
+| `live_inventory` | 集群内 `host_only`；**宿主侧判过**（`ok`，6 个摘要） | 事实在宿主：kubeconfig + docker + 批准摘要 |
+
+另外两件事不在体检器覆盖内，别指望它替你发现：① 隔离释放的真集群演练（见四.①，只在真实隔离发生时按手册处置）；
+「取消对账的授权是否补齐」这类**发布期**前提（见下）。
+
+### 升级必做：新列/新表的授权要重放
+
+本批镜像包含 `0073`（给取消账本加 `judged_at_us`）。只换镜像不重放授权时，取消对账 worker 每分钟失败：
+
+```console
+$ kubectl -n speechnexus logs job-cancellation-29933464-…
+Job cancellation reconciliation unavailable.      # exit 1
+$ # 根因：sn_job_dispatch 对 judged_at_us 只有 SELECT，没有 UPDATE
+```
+
+修法是重放声明面（`GRANT` 幂等，且 SQL 由仓库脚本渲染，不手写）：
+
+```bash
+# 集群内三 Job 角色（约 289 条 GRANT，含 judged_at_us 的 UPDATE）
+uv run --all-packages python scripts/dev-env/provision-job-roles.py --print-statements |   kubectl -n speechnexus exec -i postgres-0 -- sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -v ON_ERROR_STOP=1 -q'
+# 集群角色（隔离释放、网关、工作台等）
+python3 deploy/cluster/provision-roles.py --grants-only     # SN_ADMIN_DSN 从 secret 注入
+```
+
+重放后同一分钟即恢复：`job-cancellation` 下一跑 `Completed`，`lastSuccessfulTime` 有值。
+这就是「两面同 tag 还不够」的原因：**授权面也是发布面**。
 
 ### 发布当天修掉的三处
 

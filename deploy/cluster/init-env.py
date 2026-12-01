@@ -129,6 +129,20 @@ def engine_address(versions: dict[str, str]) -> str:
     return versions.get("ENGINE_ADDRESS") or preserved_engine_address() or ""
 
 
+def engine_allowed_addresses(address: str) -> str:
+    """The gateway's declared engine addresses, derived from ``ENGINE_ADDRESS``.
+
+    One value, two spellings: the harness dials ``ENGINE_ADDRESS`` (the Service
+    ClusterIP) in the default direct form, and ``127.0.0.1`` while the shim is still in
+    front of it. Both are declared so switching forms is a render change, not an
+    environment edit -- and an address that appears in neither is refused at startup.
+    """
+    host = address.rpartition(":")[0].strip("[]")
+    if not host:
+        return ""
+    return f"127.0.0.1,{host}"
+
+
 def preserved_engine_address() -> str | None:
     """The address already recorded in ``compute.env``, if any (see engine_address)."""
     if not COMPUTE.exists():
@@ -183,6 +197,13 @@ def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
         # something that is not this installation's engine. An empty value makes
         # Compose refuse to start the shim with a message naming the variable.
         "ENGINE_ADDRESS": engine_address(versions),
+        # The gateway refuses to dial an address the deployment did not declare
+        # (SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES, see render-gateway-endpoint.py). The
+        # declaration is derived here from the same single value, so a re-rendered
+        # ClusterIP cannot leave the allowlist behind: the loopback entry keeps the
+        # shim form usable during the transition, and the engine host is whatever
+        # ENGINE_ADDRESS says.
+        "ENGINE_ALLOWED_ADDRESSES": engine_allowed_addresses(engine_address(versions)),
         # VRAM bound for one engine. The approved template carries no GPU memory
         # number, so a deployment states it here: either the ratio directly, or the
         # budget plus the card's total so the controller derives the ratio. Nothing

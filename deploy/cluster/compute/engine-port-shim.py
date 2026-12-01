@@ -58,16 +58,45 @@ def handle(client: socket.socket, target: tuple[str, int]) -> None:
     threading.Thread(target=pump, args=(upstream, client), daemon=True).start()
 
 
+def parse_target(value: str, *, listen: tuple[str, int]) -> tuple[str, int]:
+    """The one forwarded target, or a refusal that names the value.
+
+    The shim has exactly one job: forward the loopback port to the target the
+    deployment rendered. It resolves no names, rewrites no paths and retries nothing,
+    so a target that cannot be used as-is must stop startup instead of degrading into
+    a silent half-hop. Self-forwarding (the target *is* the listen socket) would
+    recurse forever, so it is refused here rather than discovered as a hang.
+    """
+    host, separator, port_text = value.rpartition(":")
+    if not separator or not host or not port_text.isdigit():
+        raise SystemExit(f"SPEECHNEXUS_ENGINE_SHIM_TARGET must be host:port, got {value!r}")
+    port = int(port_text)
+    if not 1 <= port <= 65535:
+        raise SystemExit(f"SPEECHNEXUS_ENGINE_SHIM_TARGET port is out of range: {value!r}")
+    if (host, port) == listen:
+        raise SystemExit(
+            f"SPEECHNEXUS_ENGINE_SHIM_TARGET forwards to itself ({value!r}); "
+            "set the rendered engine address instead of the listen socket"
+        )
+    if port == listen[1] and host in ("0.0.0.0", "::"):
+        raise SystemExit(f"SPEECHNEXUS_ENGINE_SHIM_TARGET is ambiguous: {value!r}")
+    return host, port
+
+
 def main() -> int:
     if not TARGET:
         raise SystemExit("SPEECHNEXUS_ENGINE_SHIM_TARGET must be host:port")
-    host, _, port = TARGET.rpartition(":")
-    target = (host, int(port))
+    target = parse_target(TARGET, listen=(LISTEN_HOST, LISTEN_PORT))
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
     server.bind((LISTEN_HOST, LISTEN_PORT))
     server.listen(64)
-    print(f"engine shim: {LISTEN_HOST}:{LISTEN_PORT} -> {target[0]}:{target[1]}", flush=True)
+    # One line an operator can diff against `GET /engine-reachability`.
+    print(
+        f"engine shim: {LISTEN_HOST}:{LISTEN_PORT} -> {target[0]}:{target[1]} "
+        "(single hop, no rewrite, no retry)",
+        flush=True,
+    )
     while True:
         client, _ = server.accept()
         threading.Thread(target=handle, args=(client, target), daemon=True).start()

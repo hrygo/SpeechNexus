@@ -368,7 +368,12 @@ def test_endpoint_identity_cannot_be_caller_supplied(
         VllmTtsEndpoint(address, port, model, binding)
 
 
-def test_bearer_token_is_accepted_but_never_exposed() -> None:
+def test_bearer_token_is_accepted_but_never_exposed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A deployment that dials a private address must declare it; the default
+    # allowlist is the loopback hop (see test_render_gateway_endpoint.py).
+    monkeypatch.setenv("SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES", "10.1.2.3")
     endpoint = VllmTtsEndpoint("10.1.2.3", 8443, "synthetic-tts", "binding-1", "secret-token")
     assert endpoint.base_url == "http://10.1.2.3:8443"
     assert "secret-token" not in repr(endpoint)

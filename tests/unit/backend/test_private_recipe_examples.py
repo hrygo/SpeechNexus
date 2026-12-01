@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -49,6 +50,7 @@ TTS_RECIPE = EXAMPLES / "speech-recipe.example.json"
 ASR_RECIPE = EXAMPLES / "transcription-recipe.example.json"
 TTS_GATEWAY = EXAMPLES / "gateway-file-tts.example.json"
 TTS_ENDPOINT = EXAMPLES / "gateway-file-tts-endpoint.example.json"
+EXAMPLE_ADDRESS: str = json.loads(TTS_ENDPOINT.read_text(encoding="utf-8"))["address"]
 
 # The replacement values a deployment would use. They are deliberately free of the
 # example's `-compose-example` marker and of each other's identities, so a fixture
@@ -254,12 +256,24 @@ class ExampleHygieneTests(unittest.TestCase):
 
 
 class AssemblyCheckerTests(unittest.TestCase):
+    """The checker validates a deployment's *content*; the hop it dials is declared.
+
+    A deployment that dials a private engine address declares it in
+    ``SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES`` (the gateway refuses to start otherwise,
+    see ``tests/unit/gateway/test_engine_allowed_addresses.py``), so the fixtures below
+    declare the addresses their descriptors carry. Without that declaration the loader
+    refuses the descriptor before the checker can judge it, which is the intended
+    gateway behaviour and not what this file measures.
+    """
+
     def _run(self, directory: Path) -> subprocess.CompletedProcess[str]:
+        declared = ",".join(sorted({str(REPLACED["address"]), EXAMPLE_ADDRESS, "127.0.0.1"}))
         return subprocess.run(
             [sys.executable, str(CHECKER), "--private-dir", str(directory)],
             capture_output=True,
             text=True,
             check=False,
+            env={**os.environ, "SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES": declared},
         )
 
     def test_a_fully_replaced_assembly_reports_no_placeholder(self) -> None:
@@ -492,6 +506,12 @@ class AssemblyCheckerTests(unittest.TestCase):
                 text=True,
                 cwd=directory,
                 check=False,
+                env={
+                    **os.environ,
+                    "SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES": ",".join(
+                        sorted({str(REPLACED["address"]), EXAMPLE_ADDRESS, "127.0.0.1"})
+                    ),
+                },
             )
         message = result.stdout + result.stderr
         self.assertEqual(result.returncode, 0, message)

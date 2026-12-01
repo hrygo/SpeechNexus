@@ -98,5 +98,32 @@ class EngineAddressTests(unittest.TestCase):
         self.assertEqual(_engine_address(module.render_compute(dict(VALUES), versions)), "")
 
 
+class EngineAllowedAddressesTests(unittest.TestCase):
+    """The gateway's allowlist is rendered from the same single address value.
+
+    A declaration kept in `versions.env`/compose by hand would be a second definition
+    point: re-render the ClusterIP and the allowlist would still name the old host, so
+    the gateway would refuse its own endpoint. This proves the derivation and, in the
+    same case, that the shim form stays usable during the transition.
+    """
+
+    def test_the_allowlist_holds_the_loopback_and_the_engine_host(self) -> None:
+        module = _module(Path(tempfile.mkdtemp()) / "compute.env")
+
+        self.assertEqual(
+            module.engine_allowed_addresses("10.43.25.107:18190"), "127.0.0.1,10.43.25.107"
+        )
+
+    def test_an_empty_address_renders_an_empty_allowlist(self) -> None:
+        module = _module(Path(tempfile.mkdtemp()) / "compute.env")
+
+        self.assertEqual(module.engine_allowed_addresses(""), "")
+
+    def test_ipv6_hosts_are_unbracketed(self) -> None:
+        module = _module(Path(tempfile.mkdtemp()) / "compute.env")
+
+        self.assertEqual(module.engine_allowed_addresses("[fd00::1]:18190"), "127.0.0.1,fd00::1")
+
+
 if __name__ == "__main__":
     unittest.main()

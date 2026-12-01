@@ -15,6 +15,44 @@ _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 _CONFIG_REVISION = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}")
 _CONTROLLED_FIELDS = {"protocol", "target", "address", "port", "served_model", "bearer_token"}
 
+#: The deployment declares the addresses this hop may use. Undeclared means "the
+#: local hop only": today's chain is gateway -> host loopback (the port shim), so a
+#: Pod IP, a ClusterIP or any other host in the endpoint file must fail startup
+#: instead of silently re-pointing the engine path. A deployment that really dials
+#: the Service directly declares its ClusterIP here.
+ENGINE_ALLOWED_ADDRESSES_ENV = "SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES"
+_DEFAULT_ALLOWED_ADDRESSES = frozenset({"127.0.0.1", "::1"})
+
+
+def allowed_engine_addresses() -> frozenset[str]:
+    """The declared address set, or the loopback-only default.
+
+    One definition point: the startup check below and every reader ask this function
+    rather than comparing against a literal in two places.
+    """
+    raw = os.environ.get(ENGINE_ALLOWED_ADDRESSES_ENV, "")
+    declared = {part.strip() for part in raw.split(",") if part.strip()}
+    return frozenset(declared) if declared else _DEFAULT_ALLOWED_ADDRESSES
+
+
+def require_allowed_engine_address(
+    address: object, *, allowed: frozenset[str] | None = None
+) -> str:
+    """The address the deployment allows for the engine hop, or a named refusal.
+
+    The refusal names the value and the permitted set so the operator has an exit
+    that does not depend on this process: edit the rendered endpoint file or declare
+    the address in ``SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES`` and start again.
+    """
+    permitted = allowed_engine_addresses() if allowed is None else allowed
+    if not isinstance(address, str) or address not in permitted:
+        raise ValueError(
+            f"engine endpoint address {address!r} is not in the deployment's allowed set "
+            f"{sorted(permitted)}; edit the rendered endpoint file or declare it in "
+            f"{ENGINE_ALLOWED_ADDRESSES_ENV}"
+        )
+    return address
+
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     result: dict[str, Any] = {}
@@ -91,6 +129,7 @@ class PrivateEngineEndpoint:
             address = ipaddress.ip_address(self.address)
         except ValueError:
             raise ValueError("engine endpoint must use a configured private IP literal") from None
+        require_allowed_engine_address(self.address)
         if not (
             address.is_loopback
             or (

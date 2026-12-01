@@ -218,13 +218,15 @@ spec:
       template:
         spec:
           restartPolicy: Never
-          # The engine has one address in this assembly and it is the host-loopback
-          # shim (`127.0.0.1:18190`), exactly as #1253 found: a Pod on the cluster
-          # network cannot reach it. The coordination DSN takes the same route, a
-          # reverse tunnel on the host's `127.0.0.1:15440`. Joining the host network
-          # is what makes both reachable; `ClusterFirstWithHostNet` keeps Service
-          # DNS working, so moving the health URL to `engine-asr-1` needs no other
-          # change. The controller makes the same trade for the same reason.
+          # Host network is for the reverse tunnels this unit reads through, not for the
+          # engine: the coordination DSN arrives on the host's `127.0.0.1:15440` and, in
+          # the loopback topologies, object storage on `127.0.0.1:19100`. The engine is
+          # reached by its Service name (`engine-asr-1:18190`), which resolves because
+          # `ClusterFirstWithHostNet` keeps Service DNS working inside the host network
+          # namespace. Nothing listens on the host's `127.0.0.1:18190` any more -- the
+          # port shim that used to answer there was deleted, which is why the health URL
+          # is the Service name in every topology (see `render-config.readiness_env`).
+          # The controller makes the same trade for the same reason.
           hostNetwork: true
           dnsPolicy: ClusterFirstWithHostNet
           securityContext:
@@ -298,8 +300,11 @@ spec:
       template:
         spec:
           restartPolicy: Never
-          # Same reason as the report above: the probe target and the coordination
-          # DSN are both on the host's loopback (engine shim and reverse tunnel).
+          # Same reason as the report above: the coordination DSN arrives on the host's
+          # loopback through the reverse tunnel, and in the loopback topologies object
+          # storage does too. The engine is *not* part of this: it answers on its
+          # Service name, because the port shim that used to answer on the host's
+          # `127.0.0.1:18190` has been deleted.
           hostNetwork: true
           dnsPolicy: ClusterFirstWithHostNet
           securityContext:

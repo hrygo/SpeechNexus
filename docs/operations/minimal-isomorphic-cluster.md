@@ -17,7 +17,7 @@
 | 位置 | 组件 | 形态 |
 | --- | --- | --- |
 | MegaCube k3s（命名空间 `speechnexus`） | PostgreSQL、MinIO、迁移 Job、`api`、`asset-inspector`、`job-dispatch`、`engine-asr-1` 引擎 | Deployment / StatefulSet / Job |
-| 同一台宿主（Docker Compose） | `gateway`（宿主 `127.0.0.1:8010`）、`controller`（`127.0.0.1:8022`）、`engine-shim`、`binding-disable-worker` | Compose 服务，`restart: unless-stopped` |
+| 同一台宿主（Docker Compose） | `gateway`（宿主 `127.0.0.1:8010`）、`controller`（`127.0.0.1:8022`）、`binding-disable-worker` | Compose 服务，`restart: unless-stopped` |
 
 连接方向只有两类，都不需要隧道进程：
 
@@ -27,7 +27,7 @@
   经宿主环回访问 `127.0.0.1:8010`（网关）与 `127.0.0.1:8022`（控制器）。
 
 历史形态（不再使用）：桥接 Pod 用 SSH 隧道承载四个方向 `-L 18010→gateway:8010`、
-`-L 18020→controller:8022`、`-L 18190→engine:18190`、`-R 15440→postgres:5432`、
+`-L 18020→controller:8022`、`-R 15440→postgres:5432`、
 `-R 19100→minio:9000`。只有在应用面与算力面处于**不同网络命名空间的两台主机**时才需要它。
 
 ## 2. 装配顺序

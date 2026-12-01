@@ -5,35 +5,33 @@ from the ledger (``render-endpoint.py``), and the address pair is a *deployment*
 Before this check the pair was whatever the last operator typed, so a re-rendered
 deployment could leave the gateway dialling a stale hop while every other file agreed.
 
-This file proves the derivation and the shim's narrowing. It imports nothing from the
-project (the guard job runs it without installed dependencies) and only calls the two
-scripts as programs; the gateway-side allowlist lives in
+This file proves the derivation, and that the removed shim mode fails loudly. It imports
+nothing from the project (the guard job runs it without installed dependencies) and only
+calls the scripts as programs; the gateway-side allowlist lives in
 ``tests/unit/gateway/test_engine_allowed_addresses.py`` where project imports exist.
 
 Mutations that must turn it red:
 
-- reading ``ENGINE_ADDRESS`` in shim mode, or the shim pair in direct mode: the two
-  mode cases then write the other address and fail;
 - dropping the ``--check`` comparison: the drift case then exits 0 and fails;
-- dropping the self-forward refusal: the shim case then starts on a recursive target.
+- rendering anything but ``ENGINE_ADDRESS``: the direct case writes the Service name or
+  the loopback pair and fails;
+- silently ignoring ``--mode shim`` instead of refusing it: the removal case exits 0 and
+  the operator ships a file nothing listens on.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import re
 import subprocess
 import sys
 import tempfile
-import types
 import unittest
 from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "deploy/cluster/render-gateway-endpoint.py"
-SHIM = ROOT / "deploy/cluster/compute/engine-port-shim.py"
 
 DOCUMENT = {
     "protocol": "vllm_api_key_v1",
@@ -50,14 +48,6 @@ DOCUMENT = {
     "served_model": "qwen3-asr-1.7b",
     "bearer_token": "synthetic-token-0001",
 }
-
-
-def _shim_module() -> types.ModuleType:
-    spec = importlib.util.spec_from_file_location("engine_port_shim", SHIM)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
 
 
 class RenderGatewayEndpointTests(unittest.TestCase):
@@ -87,25 +77,33 @@ class RenderGatewayEndpointTests(unittest.TestCase):
             check=False,
         )
 
-    def test_shim_mode_writes_the_rendered_loopback_pair(self) -> None:
+    def test_shim_mode_is_refused_and_names_the_replacement(self) -> None:
+        """The shim is deleted, so asking for its mode must fail loudly.
+
+        Silently ignoring the flag would write nothing while the operator believes the
+        loopback pair was rendered - the endpoint file would then point at a port no
+        process listens on, and the first sign of that is a failed job.
+        """
+        before = self.document.read_text(encoding="utf-8")
+
         result = self._run(
             "--mode", "shim", "--file", str(self.document), "--values", str(self.values)
         )
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        written = json.loads(self.document.read_text(encoding="utf-8"))
-        self.assertEqual((written["address"], written["port"]), ("127.0.0.1", 18190))
-        self.assertEqual(written["target"], DOCUMENT["target"])
-        self.assertEqual(written["bearer_token"], DOCUMENT["bearer_token"])
-        self.assertEqual(self.document.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("removed", result.stderr)
+        self.assertIn("--mode direct", result.stderr)
+        self.assertEqual(self.document.read_text(encoding="utf-8"), before)
 
-    def test_shim_mode_follows_the_rendered_listen_port(self) -> None:
-        self._values(SPEECHNEXUS_ENGINE_SHIM_LISTEN_PORT="28190")
+    def test_shim_mode_writes_nothing_even_when_the_file_is_absent(self) -> None:
+        self.document.unlink()
 
-        self._run("--mode", "shim", "--file", str(self.document), "--values", str(self.values))
+        result = self._run(
+            "--mode", "shim", "--file", str(self.document), "--values", str(self.values)
+        )
 
-        written = json.loads(self.document.read_text(encoding="utf-8"))
-        self.assertEqual(written["port"], 28190)
+        self.assertEqual(result.returncode, 2)
+        self.assertFalse(self.document.exists())
 
     def test_direct_mode_names_the_service_address(self) -> None:
         result = self._run(
@@ -136,7 +134,7 @@ class RenderGatewayEndpointTests(unittest.TestCase):
 
                 result = self._run(
                     "--mode",
-                    "shim",
+                    "direct",
                     "--check",
                     "--file",
                     str(self.document),
@@ -182,11 +180,9 @@ class RenderGatewayEndpointTests(unittest.TestCase):
         self.assertEqual(self.document.read_text(encoding="utf-8"), before)
 
     def test_check_agrees_after_rendering(self) -> None:
-        self._run("--mode", "shim", "--file", str(self.document), "--values", str(self.values))
+        self._run("--file", str(self.document), "--values", str(self.values))
 
-        result = self._run(
-            "--mode", "shim", "--check", "--file", str(self.document), "--values", str(self.values)
-        )
+        result = self._run("--check", "--file", str(self.document), "--values", str(self.values))
 
         self.assertEqual(result.returncode, 0)
         self.assertIn("matches", result.stdout)
@@ -251,49 +247,6 @@ class NoHandWrittenEngineAddressTests(unittest.TestCase):
             and '["address"] =' in path.read_text(encoding="utf-8", errors="replace")
         ]
         self.assertEqual(writers, [], "\n".join(writers))
-
-
-class ShimTargetTests(unittest.TestCase):
-    def test_the_rendered_target_is_forwarded_as_is(self) -> None:
-        module = _shim_module()
-
-        self.assertEqual(
-            module.parse_target("10.43.25.107:18190", listen=("127.0.0.1", 18190)),
-            ("10.43.25.107", 18190),
-        )
-
-    def test_an_unusable_target_refuses_startup(self) -> None:
-        module = _shim_module()
-        for value in ("engine-asr-1", "10.43.25.107:0", "10.43.25.107:70000", ":18190"):
-            with self.subTest(value=value), self.assertRaises(SystemExit):
-                module.parse_target(value, listen=("127.0.0.1", 18190))
-
-    def test_a_self_forward_refuses_startup(self) -> None:
-        module = _shim_module()
-
-        with self.assertRaises(SystemExit) as caught:
-            module.parse_target("127.0.0.1:18190", listen=("127.0.0.1", 18190))
-
-        self.assertIn("itself", str(caught.exception))
-
-    def test_the_shim_speaks_no_protocol(self) -> None:
-        """A pure forward: no HTTP client, no URL parsing, no second transport.
-
-        The word "retry" appears only in the startup line that tells an operator what
-        the shim does *not* do, so the check looks for the libraries and URL prefixes a
-        hidden hop would need instead of the word itself.
-        """
-
-        source = SHIM.read_text(encoding="utf-8")
-
-        for forbidden in (
-            "http://",
-            "https://",
-            "import requests",
-            "import urllib",
-            "ProxyHandler",
-        ):
-            self.assertNotIn(forbidden, source)
 
 
 if __name__ == "__main__":

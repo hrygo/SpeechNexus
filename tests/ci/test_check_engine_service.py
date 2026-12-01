@@ -33,7 +33,7 @@ ENDPOINT = {
         "instance_generation": 11,
         "binding_revision_id": "mbrev-0123456789abcdef0123456789abcdef",
     },
-    "address": "127.0.0.1",
+    "address": "10.43.25.107",
     "port": 18190,
     "served_model": "qwen3-asr-1.7b",
     "bearer_token": "synthetic-token-0001",
@@ -154,13 +154,34 @@ class EngineServiceGenerationTests(unittest.TestCase):
         self.assertIn("10.43.25.108", result.stderr)
         self.assertIn("10.43.25.107", result.stderr)
 
-    def test_shim_mode_reports_the_cluster_ip_without_requiring_it(self) -> None:
+    def test_a_loopback_hop_is_now_a_disagreement(self) -> None:
+        """The shim's loopback is no longer a tolerated hop: it is a wrong address."""
+        loopback = json.loads(json.dumps(ENDPOINT))
+        loopback["address"] = "127.0.0.1"
+        self.endpoint.write_text(json.dumps(loopback), encoding="utf-8")
+        self._facts(endpoints=_slices("engine-instance-asr-1-11"))
+
+        result = self._run()
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("127.0.0.1", result.stderr)
+        self.assertIn("10.43.25.107", result.stderr)
+        self.assertIn("re-render and restart the gateway", result.stderr)
+
+    def test_shim_mode_is_refused_with_an_explanation(self) -> None:
+        """Asking for the removed mode must fail instead of reporting a pass.
+
+        If it returned 0 the runbook cross-check would go green while the gateway dialled
+        a port nothing listens on.
+        """
         self._facts(endpoints=_slices("engine-instance-asr-1-11"))
 
         result = self._run("--mode", "shim")
 
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("10.43.25.107", result.stdout)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("removed", result.stderr)
+        self.assertIn("--mode direct", result.stderr)
+        self.assertEqual(result.stdout, "")
 
     def test_an_unreadable_kubectl_is_a_named_failure(self) -> None:
         result = subprocess.run(

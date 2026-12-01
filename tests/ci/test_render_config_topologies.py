@@ -15,6 +15,10 @@ Mutations that must turn it red:
 
 - collapsing the two switches into one (making ``database_loopback`` equal
   ``loopback``): the ``data-plane`` case then expects the tunnel DSN and fails;
+- sending the engine health URL to the host loopback in ``tunnel``/``data-plane``
+  (the shape the deleted port shim needed): those two cases then assert the Service
+  name and fail, which is what keeps the shim from being re-introduced as a "harmless"
+  loopback hop;
 - moving the database with the object storage (making ``data-plane`` a synonym of
   ``in-cluster``): the object-storage/engine loopback assertions fail;
 - sending ``data-plane`` at ``minio:9000`` / ``engine-asr-1`` before those Services
@@ -48,8 +52,10 @@ TUNNEL_PG = "postgresql://speechnexus:pw@127.0.0.1:15440/speechnexus"
 CLUSTER_PG = "postgresql://speechnexus:pw@postgres:5432/speechnexus"
 TUNNEL_S3 = "http://127.0.0.1:19100"
 CLUSTER_S3 = "http://minio:9000"
-TUNNEL_ENGINE = "http://127.0.0.1:18190/health"
-CLUSTER_ENGINE = "http://engine-asr-1:18190/health"
+# One engine address in every topology: the readiness units are hostNetwork with
+# ClusterFirstWithHostNet, so the Service name resolves; the host-loopback form only
+# existed for the port shim, which is gone.
+ENGINE_HEALTH = "http://engine-asr-1:18190/health"
 
 
 class Renderer(Protocol):
@@ -81,25 +87,35 @@ class ReadinessEndpointTests(unittest.TestCase):
     def readiness(self, topology: str) -> dict[str, str]:
         return RENDERER.readiness_env(ENV, topology)
 
-    def test_tunnel_reads_the_old_database_and_the_loopback_engine(self) -> None:
+    def test_tunnel_reads_the_old_database_and_storage_but_the_service_engine(self) -> None:
         values = self.readiness("tunnel")
         self.assertEqual(values["SPEECHNEXUS_DATABASE_URL"], TUNNEL_PG)
         self.assertEqual(values["SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT"], TUNNEL_S3)
-        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], TUNNEL_ENGINE)
+        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], ENGINE_HEALTH)
 
-    def test_data_plane_reads_the_cluster_database_while_the_rest_stays_on_loopback(
+    def test_data_plane_reads_the_cluster_database_while_storage_stays_on_loopback(
         self,
     ) -> None:
         values = self.readiness("data-plane")
         self.assertEqual(values["SPEECHNEXUS_DATABASE_URL"], CLUSTER_PG)
         self.assertEqual(values["SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT"], TUNNEL_S3)
-        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], TUNNEL_ENGINE)
+        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], ENGINE_HEALTH)
 
     def test_in_cluster_reaches_everything_by_cluster_name(self) -> None:
         values = self.readiness("in-cluster")
         self.assertEqual(values["SPEECHNEXUS_DATABASE_URL"], CLUSTER_PG)
         self.assertEqual(values["SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT"], CLUSTER_S3)
-        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], CLUSTER_ENGINE)
+        self.assertEqual(values["SPEECHNEXUS_ENGINE_HEALTH_URL"], ENGINE_HEALTH)
+
+    def test_the_engine_health_url_never_points_at_host_loopback(self) -> None:
+        # The deleted port shim was the only thing that could answer `127.0.0.1:18190`
+        # on a compute host; keeping that URL would make the shim's absence a latent
+        # outage instead of a rendered fact.
+        for topology in ("tunnel", "data-plane", "in-cluster"):
+            with self.subTest(topology=topology):
+                url = self.readiness(topology)["SPEECHNEXUS_ENGINE_HEALTH_URL"]
+                self.assertNotIn("127.0.0.1", url)
+                self.assertIn("engine-asr-1", url)
 
     def test_the_database_switch_is_separate_from_the_loopback_hop(self) -> None:
         # If the two switches were collapsed this pair would be equal, and the

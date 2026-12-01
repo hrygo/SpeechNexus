@@ -15,10 +15,10 @@ object storage/engine hop are moved separately, so they are separate switches:
 ``tunnel``
     Only the readiness report and renewal are rendered, against the *existing*
     coordination database and object storage through the reverse tunnels that are
-    already up on the host (``127.0.0.1:15440`` and ``127.0.0.1:19100``), and the
-    engine through the host-loopback shim (``127.0.0.1:18190``). That is the
-    additive step: it produces readiness receipts for the live engine without
-    forking the coordination domain (#1253).
+    already up on the host (``127.0.0.1:15440`` and ``127.0.0.1:19100``). The engine is
+    reached by its Service name in every topology: the readiness units join the host
+    network for the tunnels and keep ``ClusterFirstWithHostNet``, so Service DNS works
+    there and the host-loopback hop the port shim used to provide is not needed.
 ``data-plane``
     The coordination database has moved into the cluster (its own StatefulSet on a
     fresh volume), while object storage and the engine still answer on the host's
@@ -67,7 +67,7 @@ BRIDGE_GATEWAY_ORIGIN = "http://bridge.speechnexus.svc:18010"
 # The gateway binds the compute host's loopback and nothing broader: publishing an
 # admin surface on a routable address is not a deployment this assembly allows. So
 # a unit inside the compute cluster reaches it the same way the readiness units
-# reach the engine shim -- by joining the host network -- and states that loopback
+# reach their tunnels -- by joining the host network -- and states that loopback
 # origin. Plain HTTP is acceptable there because the runtime's rule is about the
 # hop, and this hop never leaves the host.
 HOST_GATEWAY_ORIGIN = "http://127.0.0.1:8010"
@@ -89,7 +89,6 @@ def gateway_origin(topology: str) -> str:
 # Service name is the stable form; the loopback is what the tunnel topology has
 # today, and it is precisely the volatile form #1253 is about.
 ENGINE_SERVICE_HEALTH_URL = "http://engine-asr-1:18190/health"
-ENGINE_LOOPBACK_HEALTH_URL = "http://127.0.0.1:18190/health"
 
 TUNNEL_PG = ("127.0.0.1", 15440)
 TUNNEL_S3 = "http://127.0.0.1:19100"
@@ -148,12 +147,12 @@ def workbench_saved_asset_zone(env: dict[str, str]) -> dict[str, str]:
 def readiness_env(env: dict[str, str], topology: str) -> dict[str, str]:
     """The readiness units' values, which are the ones the topology switches.
 
-    Two independent switches, because the object storage/engine hop and the
-    coordination database are moved separately (#1280): ``loopback`` says
-    object storage and the engine still answer on the host's loopback,
-    ``database_loopback`` says the coordination DSN still goes through the reverse
-    tunnel. They agree in ``tunnel`` and ``in-cluster`` and differ in
-    ``data-plane``, which is that state's whole purpose.
+    Two independent switches, because object storage and the coordination database are
+    moved separately (#1280): ``loopback`` says object storage still answers on the
+    host's loopback, ``database_loopback`` says the coordination DSN still goes through
+    the reverse tunnel. They agree in ``tunnel`` and ``in-cluster`` and differ in
+    ``data-plane``, which is that state's whole purpose. The engine hop is *not* one of
+    these switches: it is the Service name in every topology.
 
     Pure on purpose: this is the one place that decides which endpoint the read
     side reads, so it is testable without a cluster (``tests/ci`` imports it).
@@ -165,9 +164,11 @@ def readiness_env(env: dict[str, str], topology: str) -> dict[str, str]:
         "SPEECHNEXUS_DATABASE_URL": to_tunnel(env["SPEECHNEXUS_REGISTRATION_DATABASE_URL"])
         if database_loopback
         else env["SPEECHNEXUS_REGISTRATION_DATABASE_URL"],
-        "SPEECHNEXUS_ENGINE_HEALTH_URL": ENGINE_LOOPBACK_HEALTH_URL
-        if loopback
-        else ENGINE_SERVICE_HEALTH_URL,
+        # The engine has one address in every topology: its Service name. The readiness
+        # units are hostNetwork + ClusterFirstWithHostNet, so Service DNS resolves there;
+        # the host-loopback form only existed because a port shim used to sit in front of
+        # the engine, and that shim is gone.
+        "SPEECHNEXUS_ENGINE_HEALTH_URL": ENGINE_SERVICE_HEALTH_URL,
         "SPEECHNEXUS_TRANSCRIPTION_RECIPE_FILE": (
             "/run/speechnexus-private/transcription-recipe.json"
         ),

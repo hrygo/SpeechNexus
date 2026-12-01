@@ -8,6 +8,12 @@ ClusterIP，shim 停掉仍绿，`check-engine-path.py` 三段、真实转写（�
 记录见 `#1359`，发布与验收记录见
 [运行手册](../operations/runtime-health.md#发布记录2026-12-01speechnexus-python5a92a6d8-r1)。
 
+**收尾（2026-12-02）**：D2 的最后一步已执行——跳板删除。`engine-port-shim.py` 与其 compose 服务、
+`--mode shim`、就绪单元指向宿主回环的引擎健康地址、bridge 的 18190 转发一并移除，`--mode shim`
+改为退出码 2 明确拒绝。本文其余部分是当时的计划与决策记录，保留原时点事实；当前形态见
+[引擎可达性选项](../architecture/engine-reachability-options.md) §4 与
+[集群部署手册](../../deploy/cluster/README.md#引擎地址链)。
+
 ## 一、要解决的问题
 
 今天的声明与运行态有一处结构性含糊：

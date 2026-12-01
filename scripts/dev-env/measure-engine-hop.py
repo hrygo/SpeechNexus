@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""What does the shim hop cost, measured against the same engine?
+"""What does one network hop to the engine cost, measured against the same engine?
 
 The plan's rule for this measurement: compare only the *same* engine generation and the
 same command path, and explain any difference above 10 ms. Two hops can be compared at
-once -- the shim on the host's loopback and the Service's ClusterIP -- because both end
+once -- whatever hop the caller names, e.g. the Service's ClusterIP -- because all of them end
 at the same generation; the only difference is the user-space forward in between.
 
 * ``--samples`` sequential probes per target, each on a fresh connection (the costliest
@@ -16,7 +16,7 @@ at the same generation; the only difference is the user-space forward in between
 
 Reading the numbers: this is the hop, not the whole execution. A file-ASR execution adds
 staging, decode and the engine's own compute on top, and those are identical on both
-paths, so the hop delta is exactly what the shim contributes.
+paths, so the delta is exactly what that hop contributes.
 
 Exit codes: 0 measured (even if slow -- the verdict is printed), 2 a target could not be
 probed at all.
@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
         action="append",
         required=True,
         metavar="NAME=URL",
-        help="one hop to measure, e.g. shim=http://127.0.0.1:18190 (repeatable)",
+        help="one hop to measure, e.g. service=http://engine-asr-1:18190 (repeatable)",
     )
     parser.add_argument("--samples", type=int, default=30)
     parser.add_argument("--timeout", type=float, default=5.0)

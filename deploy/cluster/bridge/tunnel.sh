@@ -19,7 +19,6 @@ exec ssh -N -T \
   -o ControlMaster=no \
   -L 0.0.0.0:18010:127.0.0.1:8010 \
   -L 0.0.0.0:18020:127.0.0.1:8022 \
-  -L 0.0.0.0:18190:127.0.0.1:18190 \
   -R 127.0.0.1:15440:postgres.speechnexus.svc:5432 \
   -R 127.0.0.1:19100:minio.speechnexus.svc:9000 \
   -p "${SSH_PORT}" "${SSH_USER}@${SSH_HOST}"

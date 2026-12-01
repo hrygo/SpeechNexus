@@ -12,9 +12,10 @@ This reads the three facts that decide it and refuses when they disagree:
    ledger's answer, not an operator's;
 2. the generation of the Pod the Service actually selects -- from the EndpointSlice
    targets, whose names are ``<prefix>-<generation>``;
-3. the address the gateway dials -- ``--mode direct`` requires the rendered address to
-   *be* the Service's ClusterIP; ``--mode shim`` requires the hop in front of the
-   Service, so it only reports the ClusterIP for the runbook's cross-check.
+3. the address the gateway dials -- it must *be* the Service's ClusterIP. There is no
+   tolerated intermediate hop any more: the port shim was deleted, so an address that is
+   not the ClusterIP is a real disagreement, not a topology choice (``--mode shim`` is
+   refused with an explanation).
 
 ``kubectl`` is an argument rather than an assumption, so the same check runs against a
 recorded ``--cluster-facts`` file (JSON from
@@ -132,7 +133,7 @@ def endpoint_facts(path: Path) -> tuple[str, int, int]:
 
 
 def verdict(
-    *, mode: str, ledger_generation: int, paired_generation: int, address: str, cluster_ip: str
+    *, ledger_generation: int, paired_generation: int, address: str, cluster_ip: str
 ) -> str:
     """One sentence per fact, raising on the first disagreement."""
     if paired_generation != ledger_generation:
@@ -140,14 +141,14 @@ def verdict(
             f"the Service selects generation {paired_generation} while the ledger's current "
             f"generation is {ledger_generation}"
         )
-    if mode == "direct" and address != cluster_ip:
+    if address != cluster_ip:
         raise EngineServiceError(
             f"the gateway is configured for {address} while the Service's ClusterIP is "
             f"{cluster_ip}; re-render and restart the gateway"
         )
     return (
         f"generation {ledger_generation} selected by the Service; "
-        f"gateway hop {address} ({mode}); Service ClusterIP {cluster_ip}"
+        f"gateway hop {address}; Service ClusterIP {cluster_ip}"
     )
 
 
@@ -156,7 +157,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--endpoint-file", type=Path, required=True)
     parser.add_argument("--service", default="engine-asr-1")
     parser.add_argument("--namespace", default="speechnexus")
-    parser.add_argument("--mode", choices=("shim", "direct"), default="shim")
+    parser.add_argument(
+        "--mode",
+        choices=("direct", "shim"),
+        default="direct",
+        help="direct is the only supported value; shim is refused (the port shim is gone)",
+    )
     parser.add_argument("--kubectl", default="kubectl")
     parser.add_argument(
         "--cluster-facts",
@@ -164,6 +170,14 @@ def main(argv: list[str] | None = None) -> int:
         help="recorded JSON instead of a live cluster: {'service': ..., 'endpointslices': ...}",
     )
     arguments = parser.parse_args(argv)
+    if arguments.mode == "shim":
+        print(
+            "check-engine-service: --mode shim was removed with the port shim; the gateway "
+            "dials the Service's ClusterIP directly, so there is no intermediate hop to "
+            "tolerate. Nothing was checked -- use --mode direct.",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
         address, port, ledger_generation = endpoint_facts(arguments.endpoint_file)
@@ -207,7 +221,6 @@ def main(argv: list[str] | None = None) -> int:
                 f"from Pods {names}"
             )
         sentence = verdict(
-            mode=arguments.mode,
             ledger_generation=ledger_generation,
             paired_generation=next(iter(generations)),
             address=address,

@@ -315,13 +315,13 @@ kubectl apply -f .runtime/cluster/app-plane/api.yaml
 kubectl apply -f .runtime/cluster/app-plane/workers.yaml
 kubectl apply -f .runtime/cluster/app-plane/workbench.yaml
 
-# 5. 算力面：三个容器换镜像（env 文件在算力面宿主上）
+# 5. 算力面：容器换镜像（env 文件在算力面宿主上）
 cd <算力面目录> && cp compute.env /tmp/compute.env.bak && cp <新 compute.env> compute.env
-docker compose --env-file compute.env -f compose.yaml up -d gateway engine-shim binding-disable-worker
+docker compose --env-file compute.env -f compose.yaml up -d gateway binding-disable-worker
 
 # 6. 两面同 tag 的判据
 grep '^PYTHON_IMAGE=' deploy/cluster/versions.env .runtime/cluster/compute.env   # 两行同 tag
-docker ps --format '{{.Names}} {{.Image}}' | grep speechnexus-cluster-compute    # 三个容器同 tag
+docker ps --format '{{.Names}} {{.Image}}' | grep speechnexus-cluster-compute    # 两个容器同 tag
 kubectl -n speechnexus get pods -o custom-columns='NAME:.metadata.name,IMAGE:.spec.containers[0].image' \
   | grep speechnexus-python                                                       # 运行中的 Pod 同 tag
 
@@ -512,7 +512,7 @@ kubectl -n speechnexus delete job -l job-name=runtime-check
 发布动作：`init-env.py` 重算 `.runtime/cluster/compute.env`（仅 `PYTHON_IMAGE` 一行变化，其余 15 个键逐键比对相同）
 → `render-config.py --topology in-cluster` → `render-manifests.py` → 应用面 apply
 `runtime-check-env`/`api`/`workers`/`workbench` → 算力面 `docker compose up -d gateway engine-shim
-binding-disable-worker`（`compute.env` 先备份为 `compute.env.bak-4e8bb0d0`，回退即换回并重跑一次 compose）。
+binding-disable-worker`（当时跳板还在；2026-12-02 已删除，现在的命令见 §发布步骤）（`compute.env` 先备份为 `compute.env.bak-4e8bb0d0`，回退即换回并重跑一次 compose）。
 
 发布后现场判据（全部实测）：
 

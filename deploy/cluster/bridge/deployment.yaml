@@ -13,9 +13,6 @@ spec:
     - name: controller
       port: 18020
       targetPort: 18020
-    - name: engine
-      port: 18190
-      targetPort: 18190
 ---
 apiVersion: apps/v1
 kind: Deployment

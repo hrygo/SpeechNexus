@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "hrygo/SpeechNexus",
-  "fetched_at": "2026-12-02T00:01:10+08:00",
+  "fetched_at": "2026-12-02T00:34:23+08:00",
   "issues": [
     {
       "number": 336,
@@ -1805,7 +1805,7 @@
       "state": "open",
       "state_reason": null,
       "labels": [],
-      "parent_issue_url": null
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/337"
     },
     {
       "number": 1354,
@@ -1840,6 +1840,20 @@
         }
       ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/344"
+    },
+    {
+      "number": 1367,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1367",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "工作台文件转写提交后不自动轮询，要用户手动点「读取原状态」才看到结果",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "bug"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/341"
     }
   ]
 }

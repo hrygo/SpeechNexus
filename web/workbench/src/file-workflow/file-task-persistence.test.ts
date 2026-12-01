@@ -7,8 +7,17 @@ import { SessionTaskJournal, type FileTaskJournal, type TaskRecord } from "./tas
 import { createDemoTransport } from "./dev/demo-transport";
 import fixtures from "../../../../tests/fixtures/contracts/file-workflow.json";
 
-function setup(scenario: Parameters<typeof createDemoTransport>[0] = "success") {
+/**
+ * The automatic follow (#1367) opens the event stream right after a Job is accepted, and the
+ * demo transport advances its Job as a side effect of that. Cases about the *manual* recovery
+ * paths block the stream so the Job only moves when the test asks it to.
+ */
+function setup(
+  scenario: Parameters<typeof createDemoTransport>[0] = "success",
+  options: { blockEvents?: boolean } = {},
+) {
   const transport = createDemoTransport(scenario);
+  const events = { blocked: options.blockEvents === true };
   const data = new Map<string, string>();
   const storage = {
     getItem: (key: string) => data.get(key) ?? null,
@@ -19,13 +28,17 @@ function setup(scenario: Parameters<typeof createDemoTransport>[0] = "success") 
   const bodies: string[] = [];
   const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
     const request = input instanceof Request ? input : new Request(input, init);
-    if (new URL(request.url).pathname === "/v1/nexus/jobs" && request.method === "POST")
+    const path = new URL(request.url).pathname;
+    if (path === "/v1/nexus/jobs" && request.method === "POST")
       bodies.push(await request.clone().text());
+    if (events.blocked && path.endsWith("/events"))
+      return new Response("unsupported", { status: 501 });
     return transport.fetch(request);
   });
   const session = () => new FileTaskSession(client, new SessionTaskJournal(storage, "task"));
   return {
     transport,
+    events,
     bodies,
     read: () => new SessionTaskJournal(storage, "task").load()!,
     data,
@@ -111,7 +124,7 @@ describe("durable file task identities", () => {
   });
 
   it("restores cancellation against the original job/key without mistaking pending cleanup for release", async () => {
-    const test = setup("cancel-unknown");
+    const test = setup("cancel-unknown", { blockEvents: true });
     const first = test.session();
     await first.start(test.file, "asr-quality");
     await first.cancel();
@@ -306,6 +319,10 @@ describe("durable file task identities", () => {
     let cancellations = 0;
     const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
+      // This case drives the cancel path by hand, so the automatic follow (#1367) must not
+      // open the stream and advance the Job behind the assertions.
+      if (new URL(request.url).pathname.endsWith("/events"))
+        return new Response("unsupported", { status: 501 });
       if (
         new URL(request.url).pathname === "/v1/nexus/jobs/job-demo/cancellations" &&
         request.method === "POST"
@@ -409,10 +426,14 @@ describe("durable file task identities", () => {
   });
 
   it("keeps cancellation pending when operation recovery only reads its associated job", async () => {
-    const test = setup();
+    const test = setup("success", { blockEvents: true });
     let cancellations = 0;
     const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
       const request = input instanceof Request ? input : new Request(input, init);
+      // This case drives cancel/refresh by hand, so the automatic follow (#1367) must not
+      // open the stream and advance the Job behind the assertions.
+      if (new URL(request.url).pathname.endsWith("/events"))
+        return new Response("unsupported", { status: 501 });
       if (
         new URL(request.url).pathname === "/v1/nexus/jobs/job-demo/cancellations" &&
         request.method === "POST"

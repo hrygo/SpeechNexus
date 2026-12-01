@@ -778,11 +778,15 @@ describe("production Workbench file host", () => {
         expect(screen.getByLabelText("转写模型")).toHaveFocus();
         selectInput();
         expect(screen.getByRole("button", { name: "上传并转写" })).toBeEnabled();
+        // Ending the old intent is entirely local: nothing may be sent on its behalf.
+        expect(f.fetch).not.toHaveBeenCalled();
         fireEvent.submit(screen.getByLabelText("音频文件").closest("form")!);
         await screen.findByText("job-demo");
         expect(f.create.mock.calls[0]?.[1]).not.toBe(uuid);
       }
-      expect(f.fetch).not.toHaveBeenCalled();
+      // The new submission follows its own Job (#1367), so its stream is expected network
+      // activity; only the refusal branch, which submits nothing, may claim none at all.
+      if (changed) expect(f.fetch).not.toHaveBeenCalled();
     },
   );
   it("does not create a download URL or click a link after unmount", async () => {

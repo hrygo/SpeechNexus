@@ -493,6 +493,60 @@ function settledIdentityNoticeFor(read: ReadTarget | null): string {
   return `已找到${subject}身份；请${readTargetAction[read]}。`;
 }
 
+/**
+ * A Job in one of these states will not move again, so the page may stop asking (#1367).
+ * The list is the same four values `canFinishTask` treats as an end state; the two are
+ * declared apart because one is about an enabled button and this one is about a stopped
+ * loop, but they must name the same set.
+ */
+const TERMINAL_JOB_STATUS: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "expired",
+]);
+
+export function isTerminalJob(job: FileContracts["Job"]): boolean {
+  return TERMINAL_JOB_STATUS.has(job.status);
+}
+
+/**
+ * What the page says while it is following a Job itself (#1367). The sentence states the
+ * phase the protocol reports instead of asking the user to press a read button: a submitted
+ * task that silently waits for a manual refresh reads as "stuck".
+ */
+export function progressNoticeFor(job: FileContracts["Job"]): string {
+  if (job.status === "succeeded") return "转写已完成，制品已可下载。";
+  if (job.status === "failed") return "任务已失败；资源清理仍需单独核对。";
+  if (job.status === "cancelled") return "任务已取消；资源释放以 cleanup_state 为准。";
+  if (job.status === "expired") return "任务已过期；请重新提交。";
+  if (job.status === "running") return "正在处理，进度会自动更新。";
+  return "已排队，等待执行；进度会自动更新。";
+}
+
+/**
+ * The bounded fallback cadence of the auto-follow loop, in milliseconds (#1367). The event
+ * stream is the primary path; polling only runs when the stream ended or is unavailable, so
+ * these intervals exist to avoid a hot loop, not to be a second refresh mechanism.
+ */
+export const FOLLOW_POLL_INTERVALS_MS: readonly number[] = [2_000, 5_000, 10_000];
+
+/** How long the page keeps following before it stops and says so, instead of hanging. */
+export const FOLLOW_DEADLINE_MS = 15 * 60 * 1_000;
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const timer = setTimeout(finish, ms);
+    function finish() {
+      clearTimeout(timer);
+      signal.removeEventListener("abort", finish);
+      resolve();
+    }
+    signal.addEventListener("abort", finish, { once: true });
+  });
+}
+
 /** A single file intent; explicit replay retains its original keys and payload. */
 export class FileTaskSession {
   readonly #client: SpeechFileClient;
@@ -537,6 +591,12 @@ export class FileTaskSession {
     stream: "idle",
   };
   #watch: AbortController | undefined;
+  /**
+   * The auto-follow loop started with the accepted Job (#1367). Distinct from `#watch`
+   * because the event stream is one *stage* of it: when the stream ends the loop falls back
+   * to bounded polling, and both stages must stop together.
+   */
+  #follow: AbortController | undefined;
   #file: File | undefined;
   #text: string | undefined;
   /** The verified fields of the accepted Asset, used to reject a read that disagrees. */
@@ -1315,7 +1375,11 @@ export class FileTaskSession {
     this.#createEverIssued = true;
     const job = await this.#client.create(command, this.#createKey, signal);
     this.#acceptJob(job, { jobId: job.id, pending: null, operationId: null });
-    this.#noticeWithActions({ job }, "任务已接收。", "也可连接任务事件。");
+    // The page follows the Job itself from here (#1367): "任务已接收" with no further motion
+    // reads as a stuck page, and the previous copy asked the user to press a read button the
+    // sentence called "恢复会话"-sounding. Manual read stays available as the fallback.
+    this.#update({ job, notice: progressNoticeFor(job) });
+    void this.#followToTerminal(job.id);
   }
 
   async start(file: File, model: string) {
@@ -1467,9 +1531,88 @@ export class FileTaskSession {
   }
 
   stopEvents() {
+    this.#follow?.abort();
+    this.#follow = undefined;
     this.#watch?.abort();
     this.#watch = undefined;
     if (this.#view.stream === "connecting") this.#update({ stream: "idle" });
+  }
+
+  /**
+   * Follow the accepted Job to a terminal state without being asked (#1367).
+   *
+   * The event stream is the primary mechanism: it already exists, it carries the protocol's
+   * own progress, and it stops on its own when the Job ends. Polling is the bounded fallback
+   * for the cases the stream cannot serve (unsupported, closed after the tail, interrupted):
+   * it backs off through {@link FOLLOW_POLL_INTERVALS_MS} and gives up at
+   * {@link FOLLOW_DEADLINE_MS}, so a long task cannot become an infinite request loop.
+   *
+   * Terminal detection, not the stream's own end, is what stops the page: an event stream
+   * that ends while the Job still runs is exactly the case the fallback exists for.
+   */
+  async #followToTerminal(jobId: string) {
+    if (this.#lifetime.signal.aborted) return;
+    this.#follow?.abort();
+    const follow = new AbortController();
+    this.#follow = follow;
+    const signal = follow.signal;
+    const deadline = Date.now() + FOLLOW_DEADLINE_MS;
+    this.#update({ stream: "connecting" });
+    try {
+      try {
+        for await (const event of this.#client.events(jobId, this.#view.cursor, signal)) {
+          if (signal.aborted || this.#lifetime.signal.aborted) return;
+          if (this.#view.cursor && BigInt(event.id) <= BigInt(this.#view.cursor)) continue;
+          const job = await this.#client.getJob(jobId, signal);
+          if (signal.aborted) return;
+          // The watermark stays in memory: the automatic loop must not rewrite the durable
+          // record. A restored page and a second controller share that record, and only an
+          // explicit `reconnect()` -- a person resuming a stream they own -- may move it.
+          // Re-reading the Job per event is idempotent, so a forgotten watermark costs one
+          // repeated observation, never a wrong state.
+          this.#acceptJob(job);
+          this.#update({ job, cursor: event.id, notice: progressNoticeFor(job) });
+          if (isTerminalJob(job)) {
+            this.#update({ stream: "ended" });
+            return;
+          }
+        }
+      } catch {
+        // The stream is a delivery mechanism, not the fact: fall through to polling. The
+        // Job's own state (read below) decides what the page says.
+        if (signal.aborted) return;
+      }
+      let attempt = 0;
+      while (!signal.aborted && Date.now() < deadline) {
+        const job = await this.#client.getJob(jobId, signal);
+        if (signal.aborted) return;
+        this.#acceptJob(job);
+        this.#update({ job, notice: progressNoticeFor(job) });
+        if (isTerminalJob(job)) {
+          this.#update({ stream: "ended" });
+          return;
+        }
+        const step =
+          FOLLOW_POLL_INTERVALS_MS[Math.min(attempt, FOLLOW_POLL_INTERVALS_MS.length - 1)];
+        attempt += 1;
+        await sleep(step ?? FOLLOW_POLL_INTERVALS_MS[0] ?? 2_000, signal);
+      }
+      if (!signal.aborted && !this.#lifetime.signal.aborted)
+        this.#update({
+          stream: "ended",
+          notice: "自动跟进已到观察上限；任务仍在处理，请点「读取原状态」核对。",
+        });
+    } catch {
+      // A failing read is not an unhandled rejection: the loop is background work started by
+      // a click, so it must end in a sentence the page can show. The manual read stays.
+      if (!signal.aborted && !this.#lifetime.signal.aborted)
+        this.#update({
+          stream: "interrupted",
+          notice: "自动跟进中断，任务状态未确认；请点「读取原状态」核对。",
+        });
+    } finally {
+      if (this.#follow === follow) this.#follow = undefined;
+    }
   }
 
   async reconnect() {
@@ -1535,6 +1678,7 @@ export class FileTaskSession {
 
   dispose() {
     this.#lifetime.abort();
+    this.#follow?.abort();
     this.#watch?.abort();
     this.#listeners.clear();
     this.#file = undefined;

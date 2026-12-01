@@ -55,6 +55,18 @@ async def test_default_entrypoint_consumes_original_command_and_never_reruns_aft
         try:
             async with asyncio.timeout(5):
                 headers = await reader.readuntil(b"\r\n\r\n")
+                request_line = headers.split(b"\r\n", 1)[0]
+                if request_line.startswith(b"GET "):
+                    # The gateway probes this endpoint's health on its own schedule.
+                    # That GET is not an execution call, so it must not land in
+                    # ``calls`` -- the assertions below count real ASR requests.
+                    writer.write(
+                        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                        b"Content-Length: 15\r\nConnection: close\r\n\r\n"
+                        b'{"status":"ok"}'
+                    )
+                    await writer.drain()
+                    return
                 values = dict(
                     line.lower().split(b":", 1)
                     for line in headers.split(b"\r\n")[1:]

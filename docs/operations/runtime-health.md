@@ -51,6 +51,8 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 | `live_inventory` | 运行态镜像摘要是否等于批准摘要 | `verify-image-inventory.verify` |
 | `engine_reachability` | 引擎的 `/health` 从**体检器自己的网络位置**是否答应 | 一次有界 `GET` `SPEECHNEXUS_ENGINE_HEALTH_URL` |
 
+七项里只有四项在写库面判「存储是否可用」，`engine_reachability` 判的是**下游能力**：它红了说明这一跳不答应，不说明平台自己坏了。同一条分离也适用于网关：引擎可达性是网关**报出的事实**（`GET /engine-reachability`），不是它的就绪门——`/readyz` 只回答「能不能服务控制面」，否则一次引擎重启会让不依赖引擎的 abort 与恢复路径显得死掉。
+
 修复动作（`problems` 里会点名对象）：
 
 - `quarantine` → `speechnexus-quarantine-release --check` 看形态，确认「这次提交结果未知且不会再有
@@ -120,7 +122,7 @@ $ echo $?
 
 2026-12-01 的补充演练覆盖五类注入（网关重启、引擎不可达、数据面短暂不可用、API 重启、
 派发 worker 中断）与两条既有判据，逐类的注入命令、现场输出与问题清单见
-[集群故障演练记录](../validation/2026-12-01-cluster-fault-drills.md)。三条与本手册直接相关的
+[集群故障演练记录](../validation/2026-12-01-cluster-fault-drills.md)。四条与本手册直接相关的
 订正先写在这里：
 
 - **执行窗口只有 1–2 秒**（2 s 音频端到端约 2 s；120 s 音频因资产上限被拒，见下）。人手注入
@@ -133,6 +135,10 @@ $ echo $?
 - **宿主上下文名要与 kubeconfig 对齐**：本机是 `docker-desktop`，不是旧例里的 `megacube`；
   照抄 `--expect-context megacube` 会得到 exit 2 的拒绝（这正是它该做的，但手册的命令得写成
   本机真实的名字）。
+- **演练失败先怀疑观测手段，再怀疑被测系统**：2026-11-30 的「引擎那一路注入无效」不是路径被
+  旁路，而是注入音频是合成正弦音、被 Silero VAD 判成「无语音」，执行根本没发出引擎调用。判据是
+  「文本非空」的验收与演练必须用真实合成语音（`scripts/dev-env/acceptance-audio/`），没有文本的
+  `succeeded` 只能证明「空转写被正确记成成功」，不能证明引擎被调用过。
 
 ### ③ 错误上下文拒绝
 

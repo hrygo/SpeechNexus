@@ -2,7 +2,7 @@
   "schema_version": 4,
   "repository": "hrygo/SpeechNexus",
   "program": 336,
-  "facts_as_of": "2026-11-20",
+  "facts_as_of": "2026-12-01",
   "epics": [
     {
       "number": 337,
@@ -440,9 +440,9 @@
         "docs/architecture/runtime-governance.md",
         "docs/architecture/technical-blueprint.md"
       ],
-      "implementation": "PG 准入事务支持原身份恢复；binding 停用屏障对 TTS 自动启用，其他调用须显式启用，同步 TTS 与转写装配均已启用。不能由该事务推断公平调度或所有业务 quota 已接线。",
+      "implementation": "PG 准入事务支持原身份恢复；binding 停用屏障对 TTS 自动启用，其他调用须显式启用，同步 TTS 与转写装配均已启用。不能由该事务推断公平调度或所有业务 quota 已接线。 协调库连接池在借出前淘汰失效连接（#1345 / #1348）：重启后池里残留的死连接不再被交出去，代价是恢复瞬间的首笔写要重建连接（实测 2.2 s），而不是先失败一次。",
       "integration": "真实策略、批准计划、业务 Worker 和全部 quota 结算尚未完整接线。",
-      "verification": "隔离事务证据不能代替多调度者的真实业务闭环。",
+      "verification": "隔离事务证据不能代替多调度者的真实业务闭环。 2026-12-01 集群实测：删除 `postgres-0` → StatefulSet 8 s 拉起新 Pod（UID 换新）→ 恢复后的第一笔写返回 `202`（2183 ms），不再是 503。边界如实记：删除**期间**的写仍会 503（`job_outcome_unknown`，3 s 超时）——数据库真的不在时「结果未知」是诚实答案，池层修复的判据只覆盖「恢复后不吃死连接」，不得被读成「PG 挂了也要接住」。",
       "gap": "真实策略、批准计划、业务 Worker 和全部 quota 结算尚未完整接线。 隔离事务证据不能代替多调度者的真实业务闭环。",
       "evidence": [
         {
@@ -464,12 +464,18 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc/backend/src/speechnexus_backend/transcription_runtime.py",
           "label": "同步转写准入装配",
           "note": "显式启用 binding 停用屏障"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1348",
+          "label": "池层借出前淘汰失效连接",
+          "note": "删 PG 后首笔写 202 实测；失败窗口内的 503 属诚实未知，不是池层缺陷"
         }
       ],
       "issues": [
         1094,
         1100,
-        1245
+        1245,
+        1345
       ]
     },
     {
@@ -534,9 +540,9 @@
         "docs/architecture/runtime-governance.md",
         "docs/architecture/technical-blueprint.md"
       ],
-      "implementation": "取消先持久接收及原身份只读恢复已有交付证据；真实停止与释放仍需验证。派发期确定性结构拒绝已与传输未知分离（#566 / PR #568）：确定性拒绝落 `invalid_execution_request`（`failed`/`not_required`/`dispatched_at=NULL`/不保留容量/不可重试），未预期本地异常仍 `NOT_SENT`，真实传输失败落 `unknown_quarantined` 并保留容量；覆盖七个文件泳道。 终态两桶不变量已落地（#569 / PR #573）：未外发码（`invalid_execution_request`/`lease_not_active`/`policy_or_resource_disabled`/`gateway_barrier_fenced`）对应 `failed`/`not_required`/不占容量；已外发码（`engine_transport_unknown`/`cancellation_unconfirmed`/`execution_cleanup_pending`）对应 `unknown_quarantined`/`quarantined`/占容量；观察写入路径同样受约束，阶段故障类型化为 `FileStageUnavailableError`。残留：legacy 行读路径不改写、需按 state/cleanup/dispatched_at 组合判别；三个码仍聚合多原因。",
+      "implementation": "取消先持久接收及原身份只读恢复已有交付证据；真实停止与释放仍需验证。派发期确定性结构拒绝已与传输未知分离（#566 / PR #568）：确定性拒绝落 `invalid_execution_request`（`failed`/`not_required`/`dispatched_at=NULL`/不保留容量/不可重试），未预期本地异常仍 `NOT_SENT`，真实传输失败落 `unknown_quarantined` 并保留容量；覆盖七个文件泳道。 终态两桶不变量已落地（#569 / PR #573）：未外发码（`invalid_execution_request`/`lease_not_active`/`policy_or_resource_disabled`/`gateway_barrier_fenced`）对应 `failed`/`not_required`/不占容量；已外发码（`engine_transport_unknown`/`cancellation_unconfirmed`/`execution_cleanup_pending`）对应 `unknown_quarantined`/`quarantined`/占容量；观察写入路径同样受约束，阶段故障类型化为 `FileStageUnavailableError`。残留：legacy 行读路径不改写、需按 state/cleanup/dispatched_at 组合判别；三个码仍聚合多原因。 引擎可达性已是显式事实（#1344 C 步 / #1351）：网关按自己配置的 file-ASR 端点在自有调度上周期探测 `GET /health`（有界、单飞、缓存落定结论、只记异常类名），事实含地址/端口/实例/代次/网关/宿主/`observed_at_us`/连续失败数，经 `GET /engine-reachability` 读取且不含凭据；体检器同名条目 `engine_reachability` 从自己的网络位置独立探测同一跳（200 `ok`、非 200 与不可达 `problem`、未接线 `unavailable`）。引擎可达性**不进** `/readyz`：就绪讲「能服务控制面」，一次引擎重启不得让不依赖引擎的 abort/recovery 看起来死掉。B 步（让 Service/shim 成为唯一路径）的七步计划与四个决策点已确认，尚未实施；硬条件是完成后 C 的事实必须能从「直拨 Service」路径取到。",
       "integration": "Job dispatcher 有网关适配器，生产 planner 已装配（`backend/src/speechnexus_backend/job_dispatch_runtime.py:318`），前置缺失时 worker 不领取任务；真实 submit/observe/abort 与停止证据仍需生产联验。",
-      "verification": "组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
+      "verification": "组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。 2026-12-01 集群实测：`GET /engine-reachability` 返回 `observed/reachable=true`（`instance-asr-1` 代次 11、`gateway-megacube-1`），体检器五项全 `ok` 且 `engine_reachability` 200 / 18 ms；把健康 URL 注入为死端口即 `problem` 且 Job `Failed`，把探针从组成根摘掉即单测红。 未验证：具名拒绝码 `engine_unreachable`（#1355 走契约门）、B 的七步、直拨 Service 路径的事实。",
       "gap": "Job dispatcher 有网关适配器，生产 planner 已装配（`backend/src/speechnexus_backend/job_dispatch_runtime.py:318`），前置缺失时 worker 不领取任务；真实 submit/observe/abort 与停止证据仍需生产联验。 组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
       "evidence": [
         {
@@ -553,10 +559,21 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/backend/src/speechnexus_backend/job_dispatch_runtime.py",
           "label": "派发运行时装配",
           "note": "配置网关适配器；生产 planner 缺失时启动失败，不认领 Job"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/issues/1351",
+          "label": "引擎可达性成为显式事实（C 步）",
+          "note": "网关周期探针 + /engine-reachability + 体检器同名条目；集群实测 ok/注入 problem"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1353",
+          "label": "B 步实施计划（Service 唯一路径）",
+          "note": "七步与四个决策点已确认；完成前不构成路径保证"
         }
       ],
       "issues": [
-        569
+        569,
+        1344
       ]
     },
     {
@@ -1072,7 +1089,7 @@
       "implementation": "工作台 App 挂载稿件宿主及 ASR / TTS 两种文件任务；FileTaskHost 默认使用同源 SpeechFileClient 和本地任务恢复，并为 ASR 提供转写导入回调。 文件任务面板的终态拒绝与 413 出口已有明确处置（原卡无原生父 Epic、未登记，均已关闭）：取消被确定拒绝后持久结算，刷新不再把作废意图复活成未知（#723，PR #724）；413 首答可两步确认放弃并以新幂等键新建，413 非首答仍是未知且不可放弃、不声称已确证无执行（#729，PR #731）。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。2026-11-14 增量核验：`tests/web/file-task.behavior.spec.mjs` 在真实 Chromium 上驱动 `vite preview` 生产构建里的真实 `FileTaskHost`，只把 `/v1/nexus/**` 换成脚本应答，覆盖四条状态转换——413 首答（显示已作废、两步确认后输入解锁且幂等键换新）、413 非首答（仍未知、仍不可放弃、按原键重放只用原键）、取消被确定拒绝（可放弃、刷新后仍作废）、503 `job_outcome_unknown`（未知、禁止新建、可按原键重放）；网络锁在每次运行实测 `net::ERR_BLOCKED_BY_CLIENT`。CI 在既有 Web 作业内顺序追加 `pnpm test:behavior`（`playwright.behavior.config.mjs` 只选 `*.behavior.spec.mjs`，与 a11y 分属独立配置与报告目录；两门禁共用 4173/4174 且 `--strictPort`，不能并发或塞进 matrix）。该层是 preview 构建 + 注入应答，不含真实后端或 PG。",
-      "gap": "浏览器行为规格（PR #741）只驱动 preview 构建与注入应答，关联 issue #740 仍 open；纯 `web/` 改动在 PR 阶段不跑 Web 集成分片，真实后端 + 真实 PG 的浏览器链没有 PR 信号（#757，PR #758 在开）。",
+      "gap": "浏览器行为规格（PR #741）只驱动 preview 构建与注入应答，关联 issue #740 仍 open；纯 `web/` 改动在 PR 阶段不跑 Web 集成分片，真实后端 + 真实 PG 的浏览器链没有 PR 信号（#757，PR #758 在开）。 工作台没有音频转写入口：`/v1/workbench/status` 自报 `capabilities.transcription=disabled`，对语音底座只消费 TTS/渲染类作业（`public_speech_render_jobs.py`），会议入口只接受既有 transcript/session id（#1354）。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/web/workbench/src/App.tsx",
@@ -1085,7 +1102,9 @@
           "note": "固定基线的正式入口或装配"
         }
       ],
-      "issues": []
+      "issues": [
+        1354
+      ]
     },
     {
       "id": "U-VOICE",
@@ -1188,18 +1207,25 @@
         "docs/architecture/technical-blueprint.md",
         "docs/architecture/data-deletion.md"
       ],
-      "implementation": "已有工作台页面和契约消费者；当前完整覆盖和证据目录尚需核对；浏览器全矩阵及目标物理部署资格未核验。",
+      "implementation": "已有工作台页面和契约消费者；当前完整覆盖和证据目录尚需核对；浏览器全矩阵及目标物理部署资格未核验。 工作台首次在集群内完成可判定验收（#1314 / #1352）：迁移 Job 幂等重放 `Complete` 且 `workbench.runtime_schema_revision=12` 等于代码 `SCHEMA_REVISION`；`workbench-api` 1/1 且清单声明的探针路径 `/v1/workbench/status` 返回 200（该进程无 `/readyz` 路由）。",
       "integration": "盘点以正式构建和当期部署为准；旧记录保留在 Git/GitHub；已核对静态工厂或配置；运行时与端到端接线未实测。",
-      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
+      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。 验收按「经语音底座公开入口」记账：合成语音 7.33 s 上传 → 创建 asr 作业 → `succeeded`，制品 167 B、文本与源句逐字一致，`speech_jobs` 终态行存在，四投影全 0；注入静音音频 → 文本为空（判据能红）。 工作台自身的音频转写入口不存在（能力表自报 `transcription: disabled`），缺口记在 #1354。",
       "gap": "盘点以正式构建和当期部署为准；旧记录保留在 Git/GitHub；已核对静态工厂或配置；运行时与端到端接线未实测。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/backend/src/speechnexus_backend/workbench/runtime.py",
           "label": "runtime.py",
           "note": "固定基线源码"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/blob/e47c1895/docs/validation/2026-12-01-workbench-cluster-acceptance.md",
+          "label": "工作台进集群首个验收记录",
+          "note": "迁移/就绪/真实转写与静音注入的证据体；入口口径已更正为语音底座公开入口"
         }
       ],
-      "issues": []
+      "issues": [
+        1314
+      ]
     },
     {
       "id": "O-BACKUP",
@@ -1438,9 +1464,9 @@
         "docs/architecture/deployment-units.md",
         "docs/architecture/data-deletion.md"
       ],
-      "implementation": "最小 Compose 明确列出基础服务与需另装配的后台角色；浏览器全矩阵及目标物理部署资格未核验。",
+      "implementation": "最小 Compose 明确列出基础服务与需另装配的后台角色；浏览器全矩阵及目标物理部署资格未核验。 2026-12-01 发布 `speechnexus-python:e47c1895-r1`（#1356）：megacube 构建 → k3s 导入 → `versions.env` 唯一取值点推进 → `init-env.py` 重算算力面 env（16 键仅 `PYTHON_IMAGE` 变化）→ 应用面与算力面同批换 tag； 两个摘要口径（containerd `imageID` 与 docker `image.Inspect.Id`）同批写入 `image-inventory.json`。",
       "integration": "仓库以 MIT 发布（`LICENSE`，2026-11-16 由项目所有者决定）；安装样例、第三方许可与生产运行材料尚待统一接收；静态配置不证明运行时与端到端接线。",
-      "verification": "现有文档不证明干净安装或许可全量合规；本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
+      "verification": "现有文档不证明干净安装或许可全量合规；本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。 发布后实测：两面 + 算力面 3 容器 + 应用面 18 个 Python Pod 同为 `e47c1895-r1`；`verify-image-inventory.py --live --expect-context default` 报 `ok: 10 approved digest(s) match`；网关事实、体检器五项、删 PG 首笔写、真实转写四项判据均在集群取得。未验证：体检器的 `host_facts` 模式（镜像内无 `kubectl`、宿主无该 Python 环境），宿主侧改用摘要核对与显式 tag 对照。",
       "gap": "安装样例、第三方许可（模型权重、依赖与声音素材不在 MIT 覆盖内）与生产运行材料尚待统一接收；wheel 不内嵌 `LICENSE`；浏览器全矩阵与目标物理部署资格未验。",
       "evidence": [
         {
@@ -1452,6 +1478,11 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc/README.md#许可证与致谢",
           "label": "仓库许可证状态",
           "note": "固定基线未提供项目 LICENSE，第三方许可分别核对"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1356",
+          "label": "发布 e47c1895-r1 记录",
+          "note": "摘要两口径、两面同 tag、四项现场判据与未验证项"
         }
       ],
       "issues": []
@@ -2227,7 +2258,7 @@
         "contracts/README.md",
         "docs/architecture/contract-ownership.md"
       ],
-      "implementation": "机器契约、Python/TS 生成消费者、文件下载及 SSE 校验已有分段实现；占位 503 替换须内联且语义可重试，共享占位组件按常量完整性校验，不再保留未实现声明或借用组件；机器清单不证明业务路由或全部消费已接通。",
+      "implementation": "机器契约、Python/TS 生成消费者、文件下载及 SSE 校验已有分段实现；占位 503 替换须内联且语义可重试，共享占位组件按常量完整性校验，不再保留未实现声明或借用组件；机器清单不证明业务路由或全部消费已接通。 引擎不可达目前只有事实与通用 503，尚无具名拒绝码（#1355 待实施）：新增 `engine_unreachable` 需改 `ExecutionErrorCode` 封闭枚举并让旧读者对未知码 fail-closed，属契约门范围。",
       "integration": "工作台 HTTP 类型与下载消费者已有分段接线；导出事件流尚未在生产工作台路由和正式页面接入，完整事件语义仍须联验。",
       "verification": "契约一致性由占位 503 替换门禁覆盖，Cache-Control 按 no-store 指令级匹配；矩阵新鲜度由离线快照重渲染比对把关；真实部署验收证据未取得。",
       "gap": "导出事件流接线、断线恢复及其余契约的实际消费者和目标部署验证仍须逐项完成。",
@@ -2253,7 +2284,8 @@
         499,
         500,
         502,
-        507
+        507,
+        1355
       ]
     },
     {

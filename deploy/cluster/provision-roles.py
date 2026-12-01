@@ -51,6 +51,7 @@ from speechnexus_backend.speech.infrastructure.gateway_query_grants import (
     gateway_query_target_grants,
 )
 from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema import (
+    cancellation_debt_reader_grants,
     gateway_cancellation_fence_grants,
 )
 from speechnexus_backend.speech.infrastructure.publication_lifecycle_schema import (
@@ -106,6 +107,12 @@ roles = {
     # External-engine qualification: the host-side attestation command appends one
     # approval plus one declaration row and holds nothing wider.
     "sn_operator_attestation": os.environ["SPEECHNEXUS_OPERATOR_ATTESTATION_ROLE_PASSWORD"],
+    # The readiness checker's optional cancellation-debt detail: read-only, column
+    # level, and deliberately not the api role -- the API must not read the
+    # cancellation ledger, the owner's leases or the gateway's submit intents just to
+    # fill a health detail (#852). A deployment that wants the detail points
+    # SPEECHNEXUS_READINESS_CANCELLATION_DSN at this identity.
+    "sn_cancellation_debt_reader": os.environ["SPEECHNEXUS_CANCELLATION_DEBT_READER_ROLE_PASSWORD"],
     # The provenance report runs on the host and only needs to read the ledger:
     # qualifications, approvals, the provenance labels and the evidence rows that
     # back them. It must not be the schema owner, or the audit would confirm
@@ -283,6 +290,12 @@ with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as conn:
     # probe additionally reads execution_stop_evidence and
     # submit_intents.submit_intent_id.
     for statement in quarantine_release_grants(schema, "sn_quarantine_release"):
+        conn.execute(statement)
+    # The readiness checker's cancellation-debt detail reads this surface; it is
+    # declared here so the identity is provisioned by the same replay as every other
+    # consumer, and so the checker's "unavailable" is a permission fact rather than an
+    # operator-side guess.
+    for statement in cancellation_debt_reader_grants(schema, "sn_cancellation_debt_reader"):
         conn.execute(statement)
     # No grants function declares these three projections yet, so mirror the
     # read-only reader functions exactly: schema USAGE plus SELECT on the

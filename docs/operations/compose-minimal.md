@@ -1283,11 +1283,14 @@ gateway 的私有配置与 `SPEECHNEXUS_GATEWAY_FILE_*_CONFIG_FILE`，再把该�
 声明面因此新增 `speech_jobs`、`speech_job_cancellation_fences`、
 `speech_job_cancellation_reconciliations` 三张关系的列级只读；可选的取消债务探针身份
 （`SPEECHNEXUS_READINESS_CANCELLATION_DSN`）同时新增 `execution_stop_evidence` 与
-`submit_intents.submit_intent_id`，账本授权现为五列（`job_id`、`settled_at_us`、
-`last_outcome`、`next_check_at_us`、`attempts`）。配置了
+`submit_intents.submit_intent_id`，账本授权现为六列（`job_id`、`settled_at_us`、
+`last_outcome`、`next_check_at_us`、`attempts`、`judged_at_us`——最后一列是 `0073` 的
+审计时刻，`abandoned_judgments` 要把「停在哪一刻」和 `exhausted` 计数一起打印，缺它读面
+同样整条退化为 `unavailable (permission)`）。配置了
 `SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL` 的环境，升级时必须以 owner 重跑
 `quarantine_release_grants`；配置了 `SPEECHNEXUS_READINESS_CANCELLATION_DSN` 的环境还必须
-重跑 `cancellation_debt_reader_grants`。停在旧四列授权上的部署**必须**重跑它：缺 `attempts`
+重跑 `cancellation_debt_reader_grants`。停在旧五列授权上的部署**必须**重跑它：缺
+`judged_at_us` 或 `attempts`
 会让整条读面查询失败、detail 退化为 `unavailable (permission)`；这只影响读面 detail，不影响
 `/readyz` 的其余部分，也不影响 Job 创建。漏跑的可自查信号有四类（③ 与 ④ 互斥：④ 是账本
 授权已生效时正常的 Job 级降级）：

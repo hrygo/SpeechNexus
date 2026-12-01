@@ -50,6 +50,7 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 | `generation_agreement` | 账本代次与节点已准备代次是否一致 | `engine_readiness.generation_agreement_rows` + `controller_head.generation_disagreement` |
 | `live_inventory` | 运行态镜像摘要是否等于批准摘要 | `verify-image-inventory.verify` |
 | `engine_reachability` | 引擎的 `/health` 从**体检器自己的网络位置**是否答应 | 一次有界 `GET` `SPEECHNEXUS_ENGINE_HEALTH_URL` |
+| （宿主侧，不进入 CronJob）`check-engine-service.py` | `engine-asr-*` 这个 Service **实际选中的代次**是否等于账本代次、网关配置的地址是否等于该 Service 的 ClusterIP | `kubectl get svc/endpointslice` + 端点文件；体检容器没有 `kubectl`，所以这条事实在宿主侧跑 |
 
 修复动作（`problems` 里会点名对象）：
 
@@ -68,7 +69,9 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 - `live_inventory` → 按 `repair` 换回批准镜像。
 - `engine_reachability` → 先分位置：体检器报的是**集群内**到引擎 Service 的那一跳，网关自己那份
   事实在 `GET http://<gateway>:8010/engine-reachability`（周期探针，条目同名），两者不同跳，不要
-  互相代言。`problem` 说明引擎没答应：查引擎 Pod 就绪、Service 端点、`engine-asr-1` 的 ClusterIP
+  互相代言。网关默认经引擎 Service 的 **ClusterIP** 直拨（宿主没有集群 DNS，Service 名解析不了），
+  所以它自报的 `address` 就是 ClusterIP：`address` 还是 `127.0.0.1` 说明端点文件或
+  `gateway-config` 卷里的副本还没换过来（重渲染 → `--check` → 重跑 `config-init` → 重启网关）。`problem` 说明引擎没答应：查引擎 Pod 就绪、Service 端点、`engine-asr-1` 的 ClusterIP
   是否还有后端；`unavailable` 说明集群没渲染 `SPEECHNEXUS_ENGINE_HEALTH_URL`——这是**接线丢了**，
   不是引擎坏了，按 `render-config.py` 的 `readiness_env` 重新渲染并 apply。
 
@@ -507,7 +510,7 @@ $ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.sta
 | 工具 | 位置与频率 | 覆盖 | 不覆盖 |
 | --- | --- | --- | --- |
 | 运行态体检器 `speechnexus-runtime-check` | 宿主手工跑；`--host-facts` 采样本机 kubeconfig/docker/`.runtime` | 六项检查；宿主侧能拿到 `image_parity`/`live_inventory` 的事实 | 不在集群内跑时 `image_parity`/`live_inventory` 只报 `host_only`；不含真集群演练 |
-| `runtime-check` CronJob | 集群内 `*/7`，用发布镜像，`envFrom: runtime-check-env` | 四项库面检查（`quarantine`/`unsettled_leases`/`abandoned_judgments`/`generation_agreement`）加 `engine_reachability`（集群内到引擎 `/health` 一跳）；任一项 `unavailable` 或 `problem` 即退 3/1，Job 变 `Error` | 无 kubeconfig 与 docker，`image_parity`/`live_inventory` 恒 `host_only`；`engine_reachability` 只证明「集群 → 引擎 Service」这一跳，不证明网关经 shim 的那一跳；不测浏览器与端口转发 |
+| `runtime-check` CronJob | 集群内 `*/7`，用发布镜像，`envFrom: runtime-check-env` | 四项库面检查（`quarantine`/`unsettled_leases`/`abandoned_judgments`/`generation_agreement`）加 `engine_reachability`（集群内到引擎 `/health` 一跳）；任一项 `unavailable` 或 `problem` 即退 3/1，Job 变 `Error` | 无 kubeconfig 与 docker，`image_parity`/`live_inventory` 恒 `host_only`；`engine_reachability` 只证明「集群 → 引擎 Service」这一跳，不证明网关 → 引擎的那一跳（后者由网关自报的 `/engine-reachability` 证明）；Service 实际选中的代次与网关地址的一致性由宿主侧 `check-engine-service.py` 判；不测浏览器与端口转发 |
 | `deploy/cluster/image-inventory.json` + `verify-image-inventory.py --live` | 宿主手工跑；每行 = 一个（引用 × 运行时） | 批准摘要与运行态一致（containerd 取 Pod `imageID`，docker 取 `.Id`） | 不判断镜像是否**该**存在（该问题归 `image_parity`）；新增镜像要人工加行 |
 
 ### 取消对账读身份：四条注入

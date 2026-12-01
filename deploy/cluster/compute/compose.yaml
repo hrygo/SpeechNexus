@@ -52,6 +52,11 @@ services:
       SPEECHNEXUS_GATEWAY_COMPONENT_TOKEN: ${COMPONENT_TOKEN}
       SPEECHNEXUS_GATEWAY_INGRESS_LOCK_DIRECTORY: /var/lib/speechnexus/ingress
       SPEECHNEXUS_GATEWAY_FILE_ASR_CONFIG_FILE: /etc/speechnexus/gateway-file-asr.json
+      # Rendered from ENGINE_ADDRESS by init-env.py: the gateway refuses an engine
+      # address the deployment did not declare (default loopback-only would refuse
+      # the direct Service form). Declaring keeps "which hop" a render fact, not an
+      # operator edit.
+      SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES: ${ENGINE_ALLOWED_ADDRESSES:?render ENGINE_ALLOWED_ADDRESSES with init-env.py}
       SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_ACCESS_KEY: ${MINIO_ROOT_USER}
       SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
     volumes:

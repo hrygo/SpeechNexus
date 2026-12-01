@@ -449,9 +449,8 @@ speechnexus-engine-readiness
 引擎是 Pod，两个消费者都按**稳定 Service 地址**找它，没有任何一跳依赖 Pod IP：
 
 ```
-算力面网关（host 网络）
-   └─ engine-shim（host 网络）──> ENGINE_ADDRESS = <引擎 Service ClusterIP>:18190
-        └─ Service engine-asr-1 ──> 当前代次的引擎 Pod
+算力面网关（host 网络）──> ENGINE_ADDRESS = <引擎 Service ClusterIP>:18190
+                              └─ Service engine-asr-1 ──> 当前代次的引擎 Pod
 应用面就绪续租 / 小时报（集群内 Pod）──> http://engine-asr-1:18190/health
 集群内其他单元 ──> engine-asr-1.speechnexus.svc:18190 ──> 引擎 Pod
 ```
@@ -460,11 +459,15 @@ speechnexus-engine-readiness
 Pod 自己的就绪探针（`GET /health`，2 s）把正在预热或正在退场的代次挡在端点列表之外。**Pod IP 不进
 任何清单**：每换代都变，写进去就是把易变值当常量（#1253）。
 
+`engine-shim`（Compose 服务）仍然部署、仍只做单跳转发（`127.0.0.1:18190 → ENGINE_ADDRESS`），
+但它**不在网关的路径上**：网关直拨 ClusterIP。保留它只为回退演练与「无 shim 也能自愈」的对照；删除它
+是下一步（D2 先收窄后删除），删之前不需要改动上面这条链。
+
 两个消费者读的是**同一个定义点**，只是地址形态不同：
 
 | 消费者 | 地址 | 为什么是这个形态 |
 | --- | --- | --- |
-| 算力面 shim | `ENGINE_ADDRESS=<Service ClusterIP>:18190` | 算力宿主没有集群 DNS，只能直拨 ClusterIP |
+| 算力面网关 | `ENGINE_ADDRESS=<Service ClusterIP>:18190` | 算力宿主与宿主网络容器都没有集群 DNS，只能直拨 ClusterIP |
 | 应用面续租/小时报 | `http://engine-asr-1:18190/health` | 渲染器按拓扑选：`in-cluster` 用 Service 名，`tunnel`/`data-plane` 用宿主回环（`render-config.py` 的 `ENGINE_SERVICE_HEALTH_URL` / `ENGINE_LOOPBACK_HEALTH_URL`） |
 
 `ENGINE_ADDRESS` 是**每次安装的事实**，和 `COORDINATION_DB_ADDRESS` 同性质，写在 gitignore 的
@@ -486,7 +489,8 @@ key 时（老安装）`init-env.py` 沿用 `compute.env` 里已有的值，所�
 test_init_env_engine_address.py` 把「versions 优先」钉住）。
 
 把 Pod IP 直接写进 `gateway-file-asr-endpoint.json` 或 `compute.env` 都是错的：那样每次重建都要手改
-一处易变值。端点文件读的是宿主端口 18190，不跟随 Pod IP。
+一处易变值。端点文件的地址由渲染器从 `ENGINE_ADDRESS` 派生（默认 `--mode direct`，即 ClusterIP），
+不跟随 Pod IP；`--mode shim` 只是回退演练时把那一跳接回去。
 
 端点文件的 `address`/`port` 也不由人手写：`deploy/cluster/render-gateway-endpoint.py` 从同一份渲染值派生，
 `--check` 是漂移检测（退出 1 并点名文件值与声明值）：
@@ -498,8 +502,8 @@ python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json          # 漂移检测
 ```
 
-`--mode shim` 取 shim 的渲染监听对（`SPEECHNEXUS_ENGINE_SHIM_LISTEN_*`，缺省 `127.0.0.1:18190`），
-`--mode direct` 取 `ENGINE_ADDRESS`（直拨 Service）。网关启动时还要求端点地址落在
+`--mode direct`（缺省）取 `ENGINE_ADDRESS`（直拨 Service），`--mode shim` 取 shim 的渲染监听对
+（`SPEECHNEXUS_ENGINE_SHIM_LISTEN_*`，缺省 `127.0.0.1:18190`）。网关启动时还要求端点地址落在
 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 声明的集合里；未声明时只允许回环地址——所以把 Pod IP
 写进端点文件会让网关**拒绝启动并点名该值与允许集合**，而不是悄悄换一条引擎路径。
 
@@ -536,7 +540,9 @@ curl -s http://127.0.0.1:8010/engine-reachability
 ```
 
 直拨 Service 的形态（`--mode direct`）只在从端点文件里去掉 shim 一跳时使用；`--check` 同一条命令
-在两种模式下都工作，所以切换形态不换判据。
+在两种模式下都工作，所以切换形态不换判据。地址是否越界由网关启动校验判定：允许集合
+`SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 也由 `init-env.py` 从同一个 `ENGINE_ADDRESS` 派生
+（`127.0.0.1,<ClusterIP>`，替身一跳与直拨两种形态都能用），所以这里没有第二个需要手改的地方。
 
 端点里的 `target.instance_generation` **不由人手填**：它是账本事实
 （`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程

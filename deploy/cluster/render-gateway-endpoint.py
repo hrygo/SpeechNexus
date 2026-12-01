@@ -8,15 +8,16 @@
 * ``address`` / ``port`` are **deployment** facts -- they must come from the same
   rendered value the rest of the chain reads, never from an operator's memory.
 
-Today's chain is ``gateway -> host loopback (the port shim) -> ENGINE_ADDRESS``, so the
-endpoint file has to name the *loopback* pair the shim listens on; a deployment that
-dials the Service directly names ``ENGINE_ADDRESS`` instead. Both are derived here from
-one place, and ``--check`` answers whether the file still agrees:
+The default chain is ``gateway -> ENGINE_ADDRESS`` (the engine Service's ClusterIP, the
+only form the host can resolve); ``--mode shim`` keeps the labelled form
+``gateway -> host loopback (the port shim) -> ENGINE_ADDRESS`` available while the shim
+is still in front. Both are derived here from one place, and ``--check`` answers whether
+the file still agrees:
 
-    python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
+    python3 deploy/cluster/render-gateway-endpoint.py \
         --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
 
-    python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check --file ...
+    python3 deploy/cluster/render-gateway-endpoint.py --check --file ...
 
 ``--mode shim`` reads the shim's rendered listen pair (``SPEECHNEXUS_ENGINE_SHIM_LISTEN_*``
 in ``compute.env``, defaulting to the compose file's values); ``--mode direct`` reads
@@ -105,7 +106,7 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(".runtime/cluster/compute.env"),
         help="rendered values file (default: .runtime/cluster/compute.env)",
     )
-    parser.add_argument("--mode", choices=MODES, default="shim")
+    parser.add_argument("--mode", choices=MODES, default="direct")
     parser.add_argument("--check", action="store_true", help="report drift without writing")
     arguments = parser.parse_args(argv)
 

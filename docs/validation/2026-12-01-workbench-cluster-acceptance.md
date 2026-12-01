@@ -5,7 +5,7 @@
 
 环境：MegaCube k3s，命名空间 `speechnexus`，应用面镜像 `speechnexus-python:4e8bb0d0-r1`，
 引擎 `engine-instance-asr-1-11`（`local/qwen3-asr-vllm:0.28.0-arm64`，bare Pod，实验全程未重启）。
-时间：2026-12-01 11:33–11:55 UTC（本机 19:33–19:55 +08:00）。
+时间：2026-12-01 10:05–10:19 UTC（本机 18:05–18:19 CST）。转写作业创建于 `1796120222339777` µs = `2026-12-01T10:17:02Z`。
 
 ## 一、迁移：Job `Complete`，`runtime_schema_revision` 等于代码期望值
 

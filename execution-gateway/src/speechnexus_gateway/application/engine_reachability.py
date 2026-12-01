@@ -14,6 +14,10 @@ fact:
   wedge a worker;
 * the last settled verdict is cached; readers answer from the cache and never block
   on a cold probe;
+* the verdict is a *reported fact*, not a readiness gate: the gateway's readiness
+  states whether it can serve its control plane, and an engine restart must not make
+  abort/recovery look dead. The engine hop owns its own sentinel -- the checker's
+  ``engine_reachability`` entry -- which reads the same fact from its own position;
 * the fact names the endpoint and the generation identity it belongs to, so "the
   engine is unreachable" is a statement about one specific instance and generation, not a
   generic alarm.
@@ -112,8 +116,8 @@ def _validate_bound(value: float, *, name: str, maximum: float) -> float:
 class EngineReachabilityMonitor:
     """Cache one bounded health verdict per configured engine endpoint.
 
-    ``name`` matches the readiness check the operators read, so the probe and the
-    ``/readyz`` entry are the same fact instead of two opinions.
+    ``name`` matches the checker entry the operators read, so the probe and the
+    scheduled sentinel speak about the same hop instead of two opinions.
     """
 
     name = "engine_reachability"

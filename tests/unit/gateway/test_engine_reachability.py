@@ -169,18 +169,17 @@ def test_an_absent_lane_reports_unconfigured_instead_of_a_fake_fact() -> None:
     assert TestClient(app).get("/engine-reachability").json() == {"status": "unconfigured"}
 
 
-async def test_a_configured_asr_lane_puts_the_fact_into_readiness(
+async def test_a_configured_asr_lane_publishes_the_fact_and_starts_the_probe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The wiring anchor: readiness cannot be green while the engine is unreachable.
+    """The wiring anchor: the composition root builds the fact from the ASR lane.
 
-    The monitor is created by the composition root from the ASR lane's own endpoint,
-    so the mutation that matters is "the readiness service does not carry it": with
-    the probe dropped, ``/readyz`` would stay 200 while every execution fails.
+    Two mutations must turn this red: dropping the monitor construction (the endpoint
+    would answer ``unconfigured`` forever) and dropping ``start()`` (the fact would
+    never leave ``unobserved``).
     """
 
     from speechnexus_gateway import app as app_module
-    from speechnexus_gateway.application.readiness import ProbeStatus
     from speechnexus_gateway.file_speech_runtime import load_file_speech_configuration
     from tests.fake.file_asr_configuration import write_configuration
     from tests.unit.gateway.test_file_asr_runtime import configured
@@ -211,19 +210,16 @@ async def test_a_configured_asr_lane_puts_the_fact_into_readiness(
     assert monitor is not None
     assert monitor._instance_id == "instance-test" and monitor._instance_generation == 1
 
-    # Nothing observed yet: readiness must not claim the engine is fine.
-    report = await service.inspect()
-    engine = next(check for check in report.checks if check.name == "engine_reachability")
-    assert check_names(report)[-1] == "engine_reachability"
-    assert engine.status is ProbeStatus.FAILED
+    # The engine hop is not a readiness condition: readiness is about the control
+    # plane, so an engine restart must not make abort/recovery look dead.
+    assert "engine_reachability" not in check_names(await service.inspect())
+
+    # Nothing probed yet: the fact says so instead of guessing.
+    assert monitor.as_json()["status"] == "unobserved"
 
     await monitor.probe_once()
-    report = await service.inspect()
-    engine = next(check for check in report.checks if check.name == "engine_reachability")
-    assert engine.status is ProbeStatus.FAILED
+    assert monitor.as_json()["reachable"] is False
 
     answers["fail"] = False
     await monitor.probe_once()
-    report = await service.inspect()
-    engine = next(check for check in report.checks if check.name == "engine_reachability")
-    assert engine.status is ProbeStatus.OK
+    assert monitor.as_json()["reachable"] is True

@@ -108,8 +108,13 @@ def _build_readiness(
     if speech_configuration is not None and speech_configuration.asr is not None:
         # The file-ASR lane dials exactly one configured endpoint. Whether that
         # endpoint answers is a fact the gateway observes on its own, not something a
-        # failed job has to teach it: the probe owns the schedule, /readyz and
-        # /engine-reachability read the same settled verdict.
+        # failed job has to teach it: the probe owns the schedule and
+        # /engine-reachability reports the settled verdict.
+        #
+        # Deliberately not a /readyz probe: readiness states "this gateway can serve
+        # its control plane" (abort, recovery, recorded status), and an engine that is
+        # restarting must not make those paths look dead. The engine hop owns its own
+        # red sentinel -- the checker's ``engine_reachability`` fact.
         asr = speech_configuration.asr
         target = asr.endpoint.execution_target
         monitor = EngineReachabilityMonitor(
@@ -120,7 +125,6 @@ def _build_readiness(
             host_node_id=None if target is None else target.host_node_id,
         )
         app.state.engine_reachability = monitor
-        probes.append(monitor)
     if speech_configuration is not None and speech_configuration.voice_design is not None:
         # An HTTP health answer is not readiness: only a completed warmup
         # synthesis can prove this gateway may accept a design request. The probe

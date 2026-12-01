@@ -37,6 +37,7 @@ REQUIRED_ALIASES = (
     "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL",
     "SPEECHNEXUS_DATABASE_URL",
     "SPEECHNEXUS_READINESS_CANCELLATION_DSN",
+    "SPEECHNEXUS_ENGINE_HEALTH_URL",
 )
 
 
@@ -124,7 +125,10 @@ def _unit_problems(text: str) -> list[str]:
 API = {
     "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL": "postgresql://sn_release@postgres:5432/x",
 }
-READINESS = {"SPEECHNEXUS_DATABASE_URL": "postgresql://sn_readiness@postgres:5432/x"}
+READINESS = {
+    "SPEECHNEXUS_DATABASE_URL": "postgresql://sn_readiness@postgres:5432/x",
+    "SPEECHNEXUS_ENGINE_HEALTH_URL": "http://engine-asr-1:18190/health",
+}
 
 
 class ConsoleScriptTests(unittest.TestCase):
@@ -180,6 +184,9 @@ class RenderedSecretTests(unittest.TestCase):
         # unavailable without it), so only the two required ones must be rendered.
         self.assertNotIn("SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL", missing)
         self.assertNotIn("SPEECHNEXUS_DATABASE_URL", missing)
+        # The engine hop is required: without it the check reports ``unavailable``,
+        # which is a red sentinel on every pass instead of a fact.
+        self.assertNotIn("SPEECHNEXUS_ENGINE_HEALTH_URL", missing)
 
     def test_the_secret_reuses_the_owning_units_identities(self) -> None:
         values = _renderer().runtime_check_env(API, READINESS, {})
@@ -190,6 +197,10 @@ class RenderedSecretTests(unittest.TestCase):
         )
         self.assertEqual(values["SPEECHNEXUS_DATABASE_URL"], READINESS["SPEECHNEXUS_DATABASE_URL"])
         self.assertEqual(values["SPEECHNEXUS_DATABASE_SCHEMA"], "speech")
+        # The engine URL comes from the readiness env, not a second topology switch.
+        self.assertEqual(
+            values["SPEECHNEXUS_ENGINE_HEALTH_URL"], READINESS["SPEECHNEXUS_ENGINE_HEALTH_URL"]
+        )
 
     def test_an_absent_optional_identity_is_left_out(self) -> None:
         values = _renderer().runtime_check_env(API, READINESS, {})

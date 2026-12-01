@@ -12,9 +12,11 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from typing import Any
 
@@ -542,6 +544,91 @@ class MainTests(unittest.TestCase):
         payload = json.loads(out.getvalue().splitlines()[0])
         self.assertEqual(payload["problems"], [])
         self.assertEqual(payload["checks"][0]["status"], "unavailable")
+
+
+class EngineReachabilityTests(unittest.TestCase):
+    """The engine hop is a fact this process observes, and losing it must be red.
+
+    Three states, and the difference between them is the whole point: a reachable
+    engine is ``ok``, an engine that refuses or times out is ``problem`` (someone
+    looks), and a deployment that stopped passing the URL is ``unavailable`` (the
+    wiring is gone -- a red sentinel, never a silent pass).
+    """
+
+    def test_a_reachable_engine_is_ok_and_names_its_latency(self) -> None:
+        result = runtime_check.check_engine_reachability(
+            "http://engine-asr-1:18190/health", opener=lambda _url, _timeout: 200
+        )
+        self.assertEqual(result.status, "ok")
+        self.assertEqual(result.problems, ())
+        self.assertEqual(result.facts["status_code"], 200)
+        self.assertIn("elapsed_ms", result.facts)
+
+    def test_an_unreachable_engine_is_a_problem_naming_the_url(self) -> None:
+        def refuse(_url: str, _timeout: float) -> int:
+            raise OSError("connection refused")
+
+        result = runtime_check.check_engine_reachability(
+            "http://engine-asr-1:18190/health", opener=refuse
+        )
+        self.assertEqual(result.status, "problem")
+        self.assertEqual(len(result.problems), 1)
+        self.assertIn("http://engine-asr-1:18190/health", result.problems[0])
+        self.assertIn("OSError", result.problems[0])
+        self.assertEqual(result.facts["error"], "OSError")
+
+    def test_a_non_200_answer_is_a_problem_not_a_slow_ok(self) -> None:
+        result = runtime_check.check_engine_reachability(
+            "http://engine-asr-1:18190/health", opener=lambda _url, _timeout: 503
+        )
+        self.assertEqual(result.status, "problem")
+        self.assertIn("HTTP 503", result.problems[0])
+
+    def test_a_deployment_that_stops_passing_the_url_is_red_not_green(self) -> None:
+        # The wiring mutation: delete SPEECHNEXUS_ENGINE_HEALTH_URL and the check must
+        # stop claiming anything. ``unavailable`` makes the Job exit 3.
+        result = runtime_check.check_engine_reachability("")
+        self.assertEqual(result.status, "unavailable")
+        self.assertEqual(result.problems, ())
+        self.assertIn(runtime_check.ENGINE_HEALTH_VARIABLE, result.facts["reason"])
+
+    def test_the_checker_reads_the_environment_url_and_fails_the_job(self) -> None:
+        with unittest.mock.patch.dict(
+            os.environ,
+            {runtime_check.ENGINE_HEALTH_VARIABLE: "http://127.0.0.1:1/health"},
+            clear=False,
+        ):
+            out = io.StringIO()
+            code = runtime_check.main(
+                ["--only", "engine_reachability", "--engine-timeout-seconds", "1"], out=out
+            )
+        self.assertEqual(code, runtime_check.EXIT_PROBLEMS)
+        payload = json.loads(out.getvalue().splitlines()[0])
+        self.assertTrue(payload["problems"], payload)
+        self.assertEqual(payload["checks"][0]["check"], "engine_reachability")
+
+    def test_the_environment_name_is_the_one_the_renderer_sets(self) -> None:
+        renderer = _render_config()
+        readiness = {
+            "SPEECHNEXUS_DATABASE_URL": "postgresql://sn_readiness@postgres:5432/x",
+            "SPEECHNEXUS_ENGINE_HEALTH_URL": "http://engine-asr-1:18190/health",
+        }
+        api = {"SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL": "postgresql://rel@postgres/x"}
+        values = renderer.runtime_check_env(api, readiness, {})
+        self.assertEqual(
+            values[runtime_check.ENGINE_HEALTH_VARIABLE], readiness["SPEECHNEXUS_ENGINE_HEALTH_URL"]
+        )
+
+
+def _render_config() -> Any:
+    import importlib.util
+
+    path = ROOT / "deploy/cluster/app-plane/render-config.py"
+    spec = importlib.util.spec_from_file_location("render_config_for_engine_check", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 if __name__ == "__main__":

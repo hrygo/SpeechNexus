@@ -826,9 +826,9 @@ async def test_a_killed_admission_connection_is_a_retryable_unknown_outcome(
                 if waiting:
                     break
             assert len(waiting) == 1, waiting
-            assert db.query(
-                "SELECT pg_terminate_backend(%s) AS killed", (waiting[0]["pid"],)
-            )[0]["killed"]
+            assert db.query("SELECT pg_terminate_backend(%s) AS killed", (waiting[0]["pid"],))[0][
+                "killed"
+            ]
             failed = await pending
         finally:
             blocker.rollback()

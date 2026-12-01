@@ -48,18 +48,32 @@ kubectl -n speechnexus exec <api-pod> -c api -- python /tmp/drill-client.py stat
 
 ### 2.2 执行中引擎被杀 —— **本类没能在集群上造出来**
 
-结论见 [#1344](https://github.com/hrygo/SpeechNexus/issues/1344)。五条注入尝试全部没有让编码器
-不可达（作业都以 1 次尝试 `succeeded`、`quarantined_leases` 全程 0）：
+结论见 [#1344](https://github.com/hrygo/SpeechNexus/issues/1344)。五条注入尝试都没能让引擎调用
+失败（作业都以 1 次尝试 `succeeded`、`quarantined_leases` 全程 0）：
 
 | 注入 | 时刻 | 观测 |
 | --- | --- | --- |
 | `docker stop` 宿主 `engine-shim` 容器 | 08:36:41 | 作业 08:36:46 `succeeded`；`/health` 仍 200 |
 | 引擎容器整棵进程树 `SIGSTOP` | 08:40:05 | 作业 08:40:51 `succeeded`；`ps` 可见 `T` 状态但 `/health` 仍 200 |
-| 删 `engine-asr-1` Service | 08:53:37 | 作业 08:53:41 `succeeded`（网关按渲染出的端点文件直连 Pod IP） |
+| 删 `engine-asr-1` Service | 08:53:37 | 作业 08:53:41 `succeeded` |
 | `NetworkPolicy` 拒绝引擎入站 | 08:56:09 | pod→pod 探测仍 200，策略未生效 |
-| 宿主 `iptables -I OUTPUT -d 10.42.0.117 --dport 18190 -j DROP` | 08:58:09 | 宿主探测 `blocked`，作业 08:58:18 仍 `succeeded`（执行路径不经过宿主 netns） |
+| 宿主 `iptables -I OUTPUT -d 10.42.0.117 --dport 18190 -j DROP` | 08:58:09 | 宿主探测 `blocked`，作业 08:58:18 仍 `succeeded` |
 
-本类**保留空口**：不伪造 `quarantined` 租约、不手改账本。可复用的注入点与恢复命令等 #1344。
+**这五条当时被读成「注入点改不到执行路径」，这个读数在 2026-12-01 09:38–09:47 UTC 的追查里被推翻了。**
+现场事实是：
+
+- 网关的受控端点文件写着 `address=127.0.0.1, port=18190`，宿主该端口由 `engine-shim` 转发到
+  `engine-asr-1` 的 ClusterIP（`ss -ltnp` 与 shim 的 `SPEECHNEXUS_ENGINE_SHIM_TARGET` 互证）。
+  也就是说 shim 与 Service **在声明路径上**，没有被旁路。
+- 演练用的合成正弦音被 Silero VAD 判成**无语音**：执行产生空转写（`{"text": ""}`），
+  **整个过程不发引擎调用**——引擎日志里除了就绪探针与会话里的 `/v1/audio/transcriptions` 探针，
+  没有任何 file-ASR 的 `/v1/*` POST。所以这五条注入打的是一条根本没走引擎的路径。
+- 换成 110 s 音频（3.52 MB，VAD 能切段）后仍是「提交后 2 s 内 `succeeded`」，执行窗口远短于
+  人手注入的反应时间。
+
+结论改成两条：**本类需要一次真正经过引擎的执行（真实语音输入）+ 与执行窗口匹配的注入方式，
+今天两者都还没有**；「引擎不可达」的注入点与观测方案见 #1344。本类仍然**保留空口**：
+不伪造 `quarantined` 租约、不手改账本。
 
 ### 2.3 数据面短暂不可用（`postgres-0` 删除并自动重建）
 
@@ -194,7 +208,7 @@ STATUS 200 {"text": "", "usage": {"type": "duration", "seconds": 2.0}}
 
 | # | 事实 | 处置 |
 | --- | --- | --- |
-| 1 | 引擎不可达没有任何可逆注入点（Service/shim/NetworkPolicy/宿主 netns 都改不到执行路径；整树 `SIGSTOP` 会让 `exec` 挂住且 `/health` 仍 200） | [#1344](https://github.com/hrygo/SpeechNexus/issues/1344) |
+| 1 | 引擎不可达这类演练打不到引擎：合成音被 VAD 判成无语音（零引擎调用），执行窗口又只有 1–2 秒；追查后确认 shim 与 Service 都在声明路径上（见 2.2 的更正） | [#1344](https://github.com/hrygo/SpeechNexus/issues/1344) |
 | 2 | `postgres` 重启恢复后第一笔写请求 503（连接池把 `[BAD]` 连接交给业务语句） | [#1345](https://github.com/hrygo/SpeechNexus/issues/1345) |
 | 3 | 资产上传在 120 s 边界上错误码不一致（120 s 413、121 s 422） | [#1346](https://github.com/hrygo/SpeechNexus/issues/1346) |
 | 4 | 手册里 `--expect-context megacube` 与操作主机真实上下文（`docker-desktop`）不符 | 本次更新手册 |

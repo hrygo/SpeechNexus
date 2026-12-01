@@ -109,7 +109,7 @@ def test_the_public_job_surface_refuses_to_invent_a_meaning() -> None:
     response = job_error("engine_unreachable", "req-admission")
 
     assert response.status_code == 500
-    document = json.loads(response.body)
+    document = json.loads(bytes(response.body))
     assert document["error"]["code"] == "admission_state_invalid"
     assert "engine_unreachable" in document["error"]["message"]
     assert document["error"]["retryable"] is False
@@ -146,7 +146,7 @@ def test_unknown_codes_never_map_to_a_declared_success_path(code: str) -> None:
     from speechnexus_backend.speech.interfaces.http.job_errors import job_error
 
     response = job_error(code, "req-unknown")
-    document = json.loads(response.body)
+    document = json.loads(bytes(response.body))
     assert response.status_code == 500
     assert document["error"]["code"] == "admission_state_invalid"
     assert code in document["error"]["message"]

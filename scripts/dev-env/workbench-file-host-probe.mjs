@@ -312,11 +312,15 @@ try {
   assert.equal(creates.length, 2);
   assert.deepEqual(creates[0], creates[1]);
   assert.equal(creates[0].key, hint.createKey);
-  await button("连接任务事件").click();
+  // #1367: the page follows the accepted Job on its own, so the watermark arrives without a
+  // click and the manual control is disabled while the page owns the stream.
   await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740993");
+  await expect(button("连接任务事件")).toBeDisabled();
+  await expect(page.getByTestId("file-job-status")).toHaveText("queued");
   await reload();
   await button("读取原状态").click();
   await expect(page.getByTestId("file-job-status")).toHaveText("queued");
+  // A reloaded page does not resume the stream by itself; the button is the manual fallback.
   await button("连接任务事件").click();
   await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740994");
   assert.deepEqual(cursors, [null, "9007199254740993"]);

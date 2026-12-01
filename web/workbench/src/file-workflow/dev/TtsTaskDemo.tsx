@@ -19,7 +19,12 @@ function DemoSession({ scenario }: { scenario: TtsDemoScenario }) {
     const transport = createTtsDemoTransport(scenario);
     return {
       transport,
-      session: new FileTaskSession(new SpeechFileClient(location.origin, transport.fetch)),
+      session: new FileTaskSession(
+        new SpeechFileClient(location.origin, transport.fetch),
+        undefined,
+        // The演练 page is a manual driver: it connects, reconnects and reads on purpose.
+        { autoFollow: false },
+      ),
     };
   });
   const state = useSyncExternalStore(session.subscribe, session.getSnapshot);

@@ -79,11 +79,37 @@ function syntheticWav() {
 const backends = [];
 
 async function installBackend(page) {
-  const calls = { assets: 0, creates: [], cancels: [], reads: 0, identity: [], unexpected: [] };
+  const calls = {
+    assets: 0,
+    creates: [],
+    cancels: [],
+    reads: 0,
+    streams: 0,
+    identity: [],
+    unexpected: [],
+  };
+  /**
+   * The event stream is part of the product path, not an optional extra: after a Job is
+   * accepted the page follows it (#1367). The default answer is therefore one `job.queued`
+   * event and a closed stream, which is what a receiver with nothing to add looks like; a
+   * spec that needs a different phase replaces `plan.events`.
+   */
+  const eventStream = (event = "job.queued") =>
+    `id: 9007199254740993\nevent: ${example(event).type}\ndata: ${JSON.stringify({
+      ...example(event),
+      id: "9007199254740993",
+      job_id: "job-demo",
+    })}\n\n`;
   const plan = {
     create: (route) => route.fulfill({ status: 202, json: example("queued-job") }),
     cancel: (route) => route.fulfill({ status: 202, json: example("cancel-job") }),
     getJob: (route) => route.fulfill({ status: 200, json: example("queued-job") }),
+    events: (route) =>
+      route.fulfill({
+        status: 200,
+        headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
+        body: eventStream(),
+      }),
   };
   await page.route("**/v1/nexus/**", async (route) => {
     const request = route.request();
@@ -113,6 +139,11 @@ async function installBackend(page) {
     if (path === "/v1/nexus/jobs/job-demo" && request.method() === "GET") {
       calls.reads += 1;
       await plan.getJob(route);
+      return;
+    }
+    if (path === "/v1/nexus/jobs/job-demo/events" && request.method() === "GET") {
+      calls.streams += 1;
+      await plan.events(route);
       return;
     }
     if (path === "/v1/nexus/jobs/job-demo/cancellations" && request.method() === "POST") {
@@ -329,27 +360,37 @@ test("未知结果（503 job_outcome_unknown）：显示未知、禁止新建、
   expect(backend.calls.unexpected).toEqual([]);
 });
 
-test("成功路径：提交得到 Job，读取后结果与制品可见", async ({ page }) => {
+test("成功路径：提交后页面自动跟进到终态，制品可见", async ({ page }) => {
   const backend = await installBackend(page);
+  // The Job answers `succeeded` from its first read, which is what the follow's event-driven
+  // re-read asks for (#1367). No manual read happens anywhere in this spec.
   backend.plan.getJob = (route) => route.fulfill({ status: 200, json: example("succeeded-job") });
+  backend.plan.events = (route) =>
+    route.fulfill({
+      status: 200,
+      headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store" },
+      body: `id: 9007199254740993\nevent: job.succeeded\ndata: ${JSON.stringify({
+        ...example("job.succeeded"),
+        id: "9007199254740993",
+        job_id: "job-demo",
+      })}\n\n`,
+    });
 
   await openWorkbench(page);
   await expectNetworkLocked(page);
   await submitFileTask(page);
 
-  // Action one: the create answer names this Job, and the page shows exactly that Job
-  // (FileTaskPanel.tsx:118 `任务状态` testid) plus the session's own receipt notice
-  // (file-task-session.ts:1015).
-  await expect(page.getByTestId("file-job-status")).toHaveText("queued");
-  await expect(notice(page)).toHaveText("任务已接收。请读取原任务核对。也可连接任务事件。");
-  await expect(panel(page).getByRole("heading", { name: "任务与原始结果" })).toBeVisible();
-
-  // Action two: an explicit read of the same Job. The page never polls, so the succeeded
-  // state below can only come from this answer (file-task-session.ts:1119).
-  await page.getByRole("button", { name: "读取原状态" }).click();
+  // The create answer names this Job, and the page states its phase instead of asking the
+  // user to read it (file-task-session.ts `progressNoticeFor`).
   await expect(page.getByTestId("file-job-status")).toHaveText("succeeded");
+  await expect(notice(page)).toHaveText("转写已完成，制品已可下载。");
+  await expect(panel(page).getByRole("heading", { name: "任务与原始结果" })).toBeVisible();
+  // The terminal state came from the follow's own read; a manual read of the same Job keeps
+  // working as the fallback, and is the only thing the button is for now.
+  expect(backend.calls.streams).toBeGreaterThan(0);
+  expect(backend.calls.reads).toBeGreaterThan(0);
+  await page.getByRole("button", { name: "读取原状态" }).click();
   await expect(notice(page)).toHaveText("已重新读取当前任务。");
-  expect(backend.calls.reads).toBe(1);
 
   // The succeeded Job's result is rendered by product code: the transcript artifact
   // section heading (FileTaskPanel.tsx:228), its download policy line (:240), the import
@@ -448,7 +489,9 @@ test("取消被 409 idempotency_conflict 拒绝：结算为作废，重载保持
 
   // Reload rebuilds the page from the journal alone: the restored notice is the session's
   // own settled-cancel wording (file-task-session.ts:424), no request is made, and both
-  // classes of the verdict survive.
+  // classes of the verdict survive. Reads before the reload belong to the automatic follow
+  // (#1367), so what this spec pins is that the reload itself adds none.
+  const readsBeforeReload = backend.calls.reads;
   await page.reload();
   await expect(page.getByRole("heading", { name: "文件转写" })).toBeVisible();
   await expect(notice(page)).toHaveText(
@@ -461,7 +504,7 @@ test("取消被 409 idempotency_conflict 拒绝：结算为作废，重载保持
   await expect(replayButton(page)).toBeDisabled();
   expect(backend.calls.creates).toHaveLength(1);
   expect(backend.calls.cancels).toHaveLength(1);
-  expect(backend.calls.reads).toBe(0);
+  expect(backend.calls.reads).toBe(readsBeforeReload);
   expect(backend.calls.unexpected).toEqual([]);
 });
 

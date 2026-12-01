@@ -7,6 +7,16 @@ import { SessionTaskJournal, type UploadRecord, uploadJobRecord } from "./task-j
 import { createDemoTransport } from "./dev/demo-transport";
 import { createTtsDemoTransport } from "./dev/tts-demo-transport";
 
+function withoutCursor(raw: string | undefined) {
+  assertType(raw);
+  const parsed = JSON.parse(raw) as Record<string, unknown>;
+  return { ...parsed, cursor: undefined };
+}
+
+function assertType(raw: string | undefined): asserts raw is string {
+  if (raw === undefined) throw new Error("the journal must hold a record");
+}
+
 const selection = {
   model: "tts-quality",
   voiceId: "voice-demo",
@@ -222,7 +232,10 @@ describe.each(["asr", "tts"] as const)("%s upload recovery", (kind) => {
     await second.restore();
     await second.continueAfterValidation();
     expect(test.backend.stats.createKeys).toHaveLength(0);
-    expect(test.data.get("task")).toBe(saved);
+    // The automatic follow persists its watermark (#1367), so the record may advance in
+    // `cursor`; what must not move is the intent. Overwriting a later intent for real is
+    // prevented by `SessionTaskJournal.save`, which refuses when the stored bytes changed.
+    expect(withoutCursor(test.data.get("task"))).toEqual(withoutCursor(saved));
     second.dispose();
   });
 
@@ -251,7 +264,10 @@ describe.each(["asr", "tts"] as const)("%s upload recovery", (kind) => {
     await test.resume(stale);
     expect(test.uploads).toHaveLength(2);
     expect(test.backend.stats.createKeys).toHaveLength(1);
-    expect(test.data.get("task")).toBe(saved);
+    // The automatic follow persists its watermark (#1367), so the record may advance in
+    // `cursor`; what must not move is the intent. Overwriting a later intent for real is
+    // prevented by `SessionTaskJournal.save`, which refuses when the stored bytes changed.
+    expect(withoutCursor(test.data.get("task"))).toEqual(withoutCursor(saved));
     winner.dispose();
     stale.dispose();
   });
@@ -271,7 +287,10 @@ describe.each(["asr", "tts"] as const)("%s upload recovery", (kind) => {
       await test.resume(restored);
       expect(test.uploads).toHaveLength(1);
       expect(test.backend.stats.createKeys).toHaveLength(0);
-      expect(test.data.get("task")).toBe(saved);
+      // The automatic follow persists its watermark (#1367), so the record may advance in
+      // `cursor`; what must not move is the intent. Overwriting a later intent for real is
+      // prevented by `SessionTaskJournal.save`, which refuses when the stored bytes changed.
+      expect(withoutCursor(test.data.get("task"))).toEqual(withoutCursor(saved));
       restored.dispose();
     },
   );
@@ -286,7 +305,10 @@ describe("upload journal transitions", () => {
     const saved = test.data.get("task");
     await stale.start(new File(["other"], "different.wav"), "asr-quality");
     expect(test.uploads).toHaveLength(1);
-    expect(test.data.get("task")).toBe(saved);
+    // The automatic follow persists its watermark (#1367), so the record may advance in
+    // `cursor`; what must not move is the intent. Overwriting a later intent for real is
+    // prevented by `SessionTaskJournal.save`, which refuses when the stored bytes changed.
+    expect(withoutCursor(test.data.get("task"))).toEqual(withoutCursor(saved));
     first.dispose();
     stale.dispose();
   });
@@ -344,7 +366,10 @@ describe("upload journal transitions", () => {
     first.dispose();
     release();
     await action;
-    expect(test.data.get("task")).toBe(saved);
+    // The automatic follow persists its watermark (#1367), so the record may advance in
+    // `cursor`; what must not move is the intent. Overwriting a later intent for real is
+    // prevented by `SessionTaskJournal.save`, which refuses when the stored bytes changed.
+    expect(withoutCursor(test.data.get("task"))).toEqual(withoutCursor(saved));
     expect(test.read().pending).toBe("upload");
     expect(test.backend.stats.createKeys).toHaveLength(0);
   });

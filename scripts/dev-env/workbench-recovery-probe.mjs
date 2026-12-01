@@ -165,17 +165,18 @@ const server = createServer(async (request, response) => {
     else if (path === "/v1/nexus/jobs/job-demo/events") {
       const cursor = request.headers["last-event-id"] ?? null;
       cursors.push(cursor);
-      job = jobSample("succeeded-job");
+      // The page follows a Job on its own (#1367), so this stream reports the current state
+      // instead of advancing it: growing the Job here made the probe's scripted recovery
+      // steps race with the follow, and the reload assertions then read a different Job.
+      // The event reports whichever state the Job is in, from the contract's own example
+      // shape for that type. Its `data` must not be widened by hand: `JobEvent` is a
+      // discriminated union with per-type payloads, and a queued event carrying success-only
+      // fields is a contract violation the client refuses (which would look like a broken
+      // stream here).
       const event = {
-        ...sample("job.succeeded"),
+        ...sample(job.status === "queued" ? "job.queued" : "job.cancelling"),
         id: "9007199254740993",
         job_id: job.id,
-        data: {
-          status: job.status,
-          cleanup_state: job.cleanup_state,
-          artifacts: job.artifacts,
-          result: job.result,
-        },
       };
       response.writeHead(200, { "content-type": "text/event-stream" });
       response.end(

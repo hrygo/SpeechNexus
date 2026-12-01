@@ -576,6 +576,12 @@ export class FileTaskSession {
    * a create request, so it starts unissued.
    */
   #createEverIssued = false;
+  /**
+   * Whether an accepted Job is followed to its terminal state without being asked (#1367).
+   * Product composition always follows; the dev演练 harness turns it off because it drives
+   * the stream by hand to prove cursor and reconnect mechanics step by step.
+   */
+  readonly #autoFollow: boolean;
   /** The entry snapshot of `!#createEverIssued` for the request in flight; see `#submit`. */
   #createAttemptIsFirst = false;
   #view: TaskView = {
@@ -606,8 +612,13 @@ export class FileTaskSession {
   #model: string | undefined;
   #replay: (() => Promise<void>) | undefined;
 
-  constructor(client: SpeechFileClient, journal?: FileTaskJournal) {
+  constructor(
+    client: SpeechFileClient,
+    journal?: FileTaskJournal,
+    options: { autoFollow?: boolean } = {},
+  ) {
     this.#client = client;
+    this.#autoFollow = options.autoFollow !== false;
     this.#journal = journal;
     const saved = journal?.load() ?? null;
     // A restored upload may have reached an earlier writer; a later ingress rejection is no proof.
@@ -1379,7 +1390,7 @@ export class FileTaskSession {
     // reads as a stuck page, and the previous copy asked the user to press a read button the
     // sentence called "恢复会话"-sounding. Manual read stays available as the fallback.
     this.#update({ job, notice: progressNoticeFor(job) });
-    void this.#followToTerminal(job.id);
+    if (this.#autoFollow) void this.#followToTerminal(job.id);
   }
 
   async start(file: File, model: string) {
@@ -1565,12 +1576,12 @@ export class FileTaskSession {
           if (this.#view.cursor && BigInt(event.id) <= BigInt(this.#view.cursor)) continue;
           const job = await this.#client.getJob(jobId, signal);
           if (signal.aborted) return;
-          // The watermark stays in memory: the automatic loop must not rewrite the durable
-          // record. A restored page and a second controller share that record, and only an
-          // explicit `reconnect()` -- a person resuming a stream they own -- may move it.
-          // Re-reading the Job per event is idempotent, so a forgotten watermark costs one
-          // repeated observation, never a wrong state.
-          this.#acceptJob(job);
+          // The watermark is persisted exactly like the manual `reconnect()` persists it: it
+          // is the same fact and the same write. `SessionTaskJournal.save` re-reads the stored
+          // bytes and refuses when another controller wrote them, so this cannot overwrite a
+          // later intent -- it either advances the watermark of the record this page owns or
+          // fails and leaves the record untouched.
+          this.#acceptJob(job, { cursor: event.id });
           this.#update({ job, cursor: event.id, notice: progressNoticeFor(job) });
           if (isTerminalJob(job)) {
             this.#update({ stream: "ended" });

@@ -340,6 +340,30 @@ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSucce
 - **`not_configured`**：这套部署没有接某条可选身份。要让对应检查真正跑起来，按 `facts.reason`
   里点名的那条环境变量补上授权与 DSN，再 apply 一次 Secret；不要为了变绿去改判定。
 
+## 隔离占用：维持拒绝，但必须看得见、退得出（#1322 政策裁定）
+
+单槽平台上「结果未知」的那一次提交会把整台机器关掉。裁定是**继续拒绝、继续占住槽位**：未知意味着
+可能有算力正在跑，超发的代价（两个执行争显存/内存、引擎崩、连带在跑的作业一起死）比停机更难恢复。
+**不允许**带着旧的未知占用开下一条。但「安全地停机」不等于「无声地停机」，所以验收是三条：
+
+1. **429 点名对象与出口**。拒绝体里的那句话来自唯一出处 `quarantine_clause()`
+   （`speech/domain/quarantine_visibility.py`），同时被创建拒绝与就绪报告调用：它写明
+   `N of M slot(s) on instance <id> generation <g> are quarantined … (held <h>)`，并给出
+   `speechnexus-quarantine-release --check` → 同参数 `--confirm` 的原文命令。**不要**在别处再拼一遍
+   这句话，两份实现必然漂移。
+2. **配额视图必须反映隔离占用**。`quarantined_slots` 与 `held_slots` 是两个列，准入算术用
+   `held + quarantined + extra > max_slots`（`engine_registration`），所以「`held_slots=0`」从来不等于
+   「没有占用」。体检器的 `quarantine` 检查把这组数字放进 `facts`
+   （`quarantined_leases` / `quarantined_slots` / `quarantined_attempts`），读这份 JSON 就是读配额视图，
+   不要只看 `held_slots`。
+3. **观察窗口：0 次延迟，最坏 7 分钟一次**。`runtime-check` CronJob 每 7 分钟一跑，`quarantine` 检查
+   **第一次**看到租约就报 `problem`（不是「连续 N 次」才报），所以 `X = 7 min`、`N = 1`。这里不需要
+   抖动保护：被检查的是一条持久行，不是瞬时探针，重复多轮只会重复同一条事实。`X` 与 `N` 由 CronJob 的
+   `schedule` 与这条判据共同决定，改任何一个都要同时改本段。
+
+释放需要运维自己给出「实例从未执行过这次提交」的证据，`--check` 先看形态、`--confirm` 才归还槽位；
+释放只归还槽位，不改容量策略。
+
 ### 发布记录：2026-12-01（`speechnexus-python:4e0fb74c-r1`）
 
 第五次整面发布，把三件「用户看得见但解释不清」的缺口送上集群并**在界面与边界上验收**。源提交

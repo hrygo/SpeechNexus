@@ -340,6 +340,67 @@ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSucce
 - **`not_configured`**：这套部署没有接某条可选身份。要让对应检查真正跑起来，按 `facts.reason`
   里点名的那条环境变量补上授权与 DSN，再 apply 一次 Secret；不要为了变绿去改判定。
 
+### 发布记录：2026-12-01（`speechnexus-python:5a92a6d8-r1`）
+
+第四次整面发布，把 B 片（引擎路径只经 Service）送上集群并**在一条运行路径上验收**：网关直拨
+`engine-asr-1` 的 ClusterIP，`engine-shim` 保留但不在路径上。源提交 `5a92a6d8`（`#1359` 合并点）。
+
+| 项 | 值 |
+| --- | --- |
+| 镜像 | `speechnexus-python:5a92a6d8-r1`（megacube 构建，`docker save` → `k3s ctr images import`） |
+| containerd 摘要 | `sha256:32970594…`（`pod/api` 的 `imageID`） |
+| docker 摘要 | `sha256:2c223f38…`（`docker image inspect {{.Id}}`） |
+| 两面同 tag | `versions.env`、`compute.env`、算力面 3 容器、应用面 10 个在跑 Python Pod 与全部 CronJob 全为 `5a92a6d8-r1`；`get pods` 里残留的 `e47c1895-r1` 都是历史 `Succeeded` CronJob Pod |
+| 镜像清单核对 | `verify-image-inventory.py --live --expect-context default` → `ok: 10 approved digest(s) match` |
+| `compute.env` 变化 | 仅两处：`PYTHON_IMAGE` 改行 + 新增 `ENGINE_ALLOWED_ADDRESSES=127.0.0.1,10.43.25.107`（旧文件备份 `compute.env.bak-e47c1895-r1`） |
+
+发布中修掉的一处**部署目录漂移**：算力面目录里的 `compose.yaml` / `engine-port-shim.py` 还停在
+更早的版本，缺少 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES`、`SPEECHNEXUS_CONTROLLER_ENGINE_GPU_*`
+三键与 shim 的 `parse_target`。第一轮发布因此让网关以
+`ValueError: invalid gateway file ASR configuration` 起不来——**新代码拒绝一个它没被声明允许的
+地址，而声明根本没进容器**。三份部署文件已从 release tree 同步（备份 `.bak-<stamp>`），此后
+网关正常。结论写进流程：算力面发布要同步的是**整个 `deploy/cluster/compute/` 目录**，不只是
+`compute.env`。
+
+发布后现场判据（全部实测）：
+
+```console
+# ① 网关自报的地址已是 ClusterIP（新代码 + 新允许集合）
+$ curl -s http://127.0.0.1:8010/engine-reachability
+{"status":"observed","reachable":true,"address":"10.43.25.107","port":18190,
+ "instance_generation":11,"consecutive_failures":0,"last_error":null}
+
+# ② 停掉 shim 后同一条事实仍绿（路径不经 shim）
+engine-shim 运行个数: 0 ；shim-18190=000
+{"status":"observed","reachable":true,"address":"10.43.25.107",...}
+
+# ③ 直拨形态的三段演练（注入用 Service selector 指向不存在实例）
+1. hop up: reachable=True at 10.43.25.107:18190
+2. hop down: reachable=False after 4.1s (consecutive_failures=1)；/readyz=200
+3. hop back: reachable=True after 10.1s (address=10.43.25.107:18190)
+engine-path regression: ok
+
+# ④ 真实转写（公开入口，API Service ClusterIP；shim 仍停着）
+http=200 耗时 0.94s（音频 7.327 s）
+{"text":"The first paragraph describes how the system admits a job, and the second paragraph explains
+ what happens when the engine is unreachable."}
+
+# ⑤ 体检器自跑（CronJob 同镜像同 env）
+{"check":"engine_reachability","facts":{"elapsed_ms":44.9,"status_code":200,
+ "url":"http://engine-asr-1:18190/health"},"status":"ok"} …problems=[] 全部 ok
+```
+
+引擎 Pod 全程未重启：`engine-instance-asr-1-11` `restartCount=0`、`startTime=2026-11-26T15:27:30Z`、
+`instance_generation=11`。
+
+两处如实记录：
+
+- `/v1/models` 报 `engine_ready=false, admission_state=unavailable` 是**设计如此**的静态投影
+  （catalogue 的 READABLE 授权读不到准入事实，`model_catalog_runtime.py` 写明），不是转写失败的
+  信号；同一次转写在同一个入口返回 200 与非空文本。要让这里显示实时准入需先扩权，那是
+  `#863` 的范围。
+- 应用面 `web`/`admin` 仍是 `4e8bb0d0`：本次没有 Web 侧改动，按「两面同 tag」只覆盖 Python 面。
+
 回滚只撤体检器，不碰业务状态：
 
 ```bash

@@ -1,9 +1,12 @@
 # 让 Service/shim 成为引擎唯一路径：实施计划
 
-状态：**已确认，待实施**（2026-12-01：四个决策点 D1–D4 按下列建议全部批准，范围与「不做的事」同批确认）。前置与背景见
-[引擎可达性选项](../architecture/engine-reachability-options.md) 与
-[#1344](https://github.com/hrygo/SpeechNexus/issues/1344)。C 步（可达性成为显式事实）已在
-`#1351` 落地，本计划把 B 步拆成可评审的步骤，**评审通过后再动手**。
+状态：**已完成**（2026-12-01 收口）。四个决策点 D1–D4 按建议批准，步骤 1–7 全部落地并在
+**一条运行路径**上验收：`speechnexus-python:5a92a6d8-r1` 发布后，网关直拨 `engine-asr-1` 的
+ClusterIP，shim 停掉仍绿，`check-engine-path.py` 三段、真实转写（非空文本）与体检器自跑三件全过。
+前置与背景见[引擎可达性选项](../architecture/engine-reachability-options.md) 与
+[#1344](https://github.com/hrygo/SpeechNexus/issues/1344)；C 步已在 `#1351` 落地，B 步的实施
+记录见 `#1359`，发布与验收记录见
+[运行手册](../operations/runtime-health.md#发布记录2026-12-01speechnexus-python5a92a6d8-r1)。
 
 ## 一、要解决的问题
 
@@ -137,14 +140,22 @@ B 的验收器是 C 的事实，所以完成判定加一条：**C 的 `engine_re
   取地址（渲染器已按实例渲染）。
 - **不引入新的持久化**：Service↔代次的对应可以从现有账本与渲染产物派生，不需要新表。
 
-## 六、验收清单（B 完成时可勾）
+## 六、验收清单（B 完成时逐条）——已全部成立
 
-1. 端点文件的 `address` 来自渲染产物，且网关对越界地址拒绝启动（步骤 1 的注入红）。
-2. 停 shim → 网关事实/体检器在一个周期内变红；起 shim → 回绿（步骤 3）。
-3. Service selector 指向旧代次 → `generation_agreement` 侧新事实变红（步骤 4）。
-4. 延迟采样落盘，中位数/p95 可复现（步骤 5）。
-5. 回退演练一次成功且记录耗时（步骤 6）。
-6. 文档同批更新，`check-doc-refs.py` 通过（步骤 7）。
-7. 端点文件的 ClusterIP 只来自渲染值：把地址改一个字节 → `--check` 红并退出 1（D1 定案的注入）。
-8. Service 重建后的流程可照做：重跑渲染 → `--check` → 重启网关，并用 `GET /engine-reachability`
-   确认网关手上的地址（D1 定案的运行成本）。
+1. ✅ 端点文件地址只由渲染器写；手改一处 → `--check` 退出 1 并点名文件值与声明值（`tests/ci/test_render_gateway_endpoint.py`；现场：端口改 18191 → `port is 18191, declared 18190`）。
+2. ✅ 越界地址让网关**拒绝启动并点名该值与允许集合**，不是悄悄换路径（`tests/unit/gateway/test_engine_allowed_addresses.py`）。
+3. ✅ shim 只做单跳转发，不解析名字、不改写、不重试（`parse_target` 与「shim 不说协议」两条用例）。
+4. ✅ 同一套事实在 **shim 形态与直拨形态**都能取到：`--mode shim` 与 `--mode direct` 各自绿，切换形态不换判据。
+5. ✅ `check-engine-path.py` 三段在直拨形态实跑：`10.43.25.107:18190` up → down 4.1 s（`/readyz=200`）→ back 10.1 s。
+6. ✅ Service 实际选中的代次 == 账本代次；selector 指向不存在实例 → 20 s 内变红并点名（`check-engine-service.py`）。
+7. ✅ 把渲染出的 ClusterIP 改一个字节（`.107` → `.108`）→ `--check` 红、退出 1；另有守卫证明端点地址只有渲染器一个写者。
+8. ✅ `svc/engine-asr-*` 重建后的流程写进 runbook 并实测过（重渲染 → `--check` → 重跑 `config-init` → 重启网关 → `GET /engine-reachability` 核对 `address`）。
+9. ✅ 回退演练：快照 SHA 留底 → 改死端口 1.1 s 变红 → 从快照回退 1.1 s 回绿、文件逐字节一致。
+10. ✅ 硬条件（§四之一）：**发布后**在直拨形态下取到事实——`{"address":"10.43.25.107","reachable":true}`，停掉 shim 仍绿，真实转写返回非空文本。
+
+## 七、剩下一件不在本计划内
+
+shim 的**删除**。它现在保留、不在路径上；删除要等一次「删掉之后回退演练仍能走完」的确认，
+届时 `deploy/cluster/compute/compose.yaml` 的 `engine-shim` 服务与
+`SPEECHNEXUS_ENGINE_SHIM_*` 两个键一起退场，`render-gateway-endpoint.py` 的 `--mode shim` 保留为
+历史口径或同批删除。

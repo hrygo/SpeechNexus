@@ -201,6 +201,48 @@ python3 deploy/images/verify-image-inventory.py --live --expect-context <你的�
 `artifact-retention` 与三个 CronJob 还停在 `089fb9f9-r1`——两面同 tag 判据 2 满足，判据 4 不满足。
 统一到 `675a5821-r1` 后 `kubectl diff -f` 对 `api.yaml`、`workers.yaml`、`workbench.yaml` 均为空。
 
+## 发布步骤（可照抄）
+
+一次整面发布按这个顺序做完；漏掉第 3 步的目录同步会以「网关起不来」的形式失败（2026-12-01 现场：
+`ValueError: invalid gateway file ASR configuration`，因为新代码拒绝一个没被声明允许的地址，而声明
+停在部署目录的旧 `compose.yaml` 里）。
+
+```bash
+# 1. 构建并导入（构建上下文是仓库根；save 到文件，别用管道走 sudo，否则密码会吃掉镜像流）
+sudo docker build -f deploy/images/python.Dockerfile -t speechnexus-python:<sha>-r1 .
+sudo docker save -o /tmp/python-<sha>-r1.tar speechnexus-python:<sha>-r1
+sudo k3s ctr images import /tmp/python-<sha>-r1.tar
+
+# 2. 改唯一取值点
+$EDITOR deploy/cluster/versions.env        # REPO_SHA 与 PYTHON_IMAGE 同批
+#    算力面渲染文件由生成的值写回：PYTHON_IMAGE 改行 + ENGINE_ALLOWED_ADDRESSES 派生行，
+#    其余逐行保留；写完 diff 一次，应当只有这两处。
+
+# 3. 同步整个算力面部署目录——不只 compute.env
+rsync -a deploy/cluster/compute/ <算力面目录>/          # compose.yaml / engine-shim / 网关 ASR 配置
+cp .runtime/cluster-compute.env <算力面目录>/compute.env
+#    部署目录里的文件是副本：不同步就只改了渲染值，而清单与 shim 代码还停在上一版。
+
+# 4. 应用面：渲染清单 → apply（CronJob 与 Deployment 一起换 tag）
+python3 deploy/cluster/app-plane/render-manifests.py
+kubectl apply -f .runtime/cluster/app-plane/workers.yaml
+kubectl apply -f .runtime/cluster/app-plane/api.yaml
+kubectl apply -f .runtime/cluster/app-plane/workbench.yaml
+
+# 5. 算力面：先 config-init，再重启网关（网关读的是 gateway-config 卷里的副本）
+cd <算力面目录>
+docker compose -p speechnexus-cluster-compute --env-file compute.env -f compose.yaml \
+  up -d --force-recreate --no-deps config-init
+docker compose -p speechnexus-cluster-compute --env-file compute.env -f compose.yaml \
+  up -d --force-recreate gateway engine-shim binding-disable-worker
+
+# 6. 发布后第一件事：核对网关手上的地址（不是核对文件）
+curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_ADDRESS 的主机部分
+```
+
+判据见上一节「两面同 tag 是装配判据」五条与 `verify-image-inventory.py --live`；镜像摘要两个口径
+（containerd 与 docker）都要记进 `deploy/cluster/image-inventory.json`。
+
 ## 宿主重启无需人工动作
 
 依据（2026-11-28 实测，`docker restart` 三个算力面容器后逐项复验）：

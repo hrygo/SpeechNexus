@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "hrygo/SpeechNexus",
-  "fetched_at": "2026-11-26T18:06:15+08:00",
+  "fetched_at": "2026-12-01T22:48:30+08:00",
   "issues": [
     {
       "number": 336,
@@ -1363,10 +1363,10 @@
           "name": "type:work-package"
         },
         {
-          "name": "status:planned"
+          "name": "status:qualification"
         }
       ],
-      "parent_issue_url": null
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
     },
     {
       "number": 1094,
@@ -1465,7 +1465,7 @@
           "name": "type:work-package"
         },
         {
-          "name": "status:planned"
+          "name": "status:blocked"
         }
       ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
@@ -1482,7 +1482,7 @@
           "name": "type:work-package"
         },
         {
-          "name": "status:planned"
+          "name": "status:blocked"
         }
       ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
@@ -1496,30 +1496,10 @@
       "state_reason": null,
       "labels": [
         {
-          "name": "status:planned"
+          "name": "status:ready"
         }
       ],
-      "parent_issue_url": null
-    },
-    {
-      "number": 1213,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1213",
-      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "键锁两族取锁顺序相反,同桶碰撞下可能死锁",
-      "state": "open",
-      "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
-    },
-    {
-      "number": 1217,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1217",
-      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "精确表集合用例用 12 个手写集合,应改为从 schema 模块派生",
-      "state": "open",
-      "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
       "number": 1224,
@@ -1528,8 +1508,12 @@
       "title": "把 runtime 投递切到 canonical delivered_at,然后退役 outbox.delivered_at_us",
       "state": "open",
       "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
       "number": 1225,
@@ -1538,8 +1522,12 @@
       "title": "定 due_at 回填策略后收紧 NOT NULL(0001 时代无时间来源的行)",
       "state": "open",
       "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
       "number": 1229,
@@ -1548,8 +1536,12 @@
       "title": "算力面 compose 依赖既不入库也不生成的私有文件，装配无法从仓库重建",
       "state": "open",
       "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
     },
     {
       "number": 1230,
@@ -1558,18 +1550,12 @@
       "title": "schema 升级后没有刷权限的路径：provision-roles.py 只能首装，Job 角色还在第二个脚本",
       "state": "open",
       "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
-    },
-    {
-      "number": 1231,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1231",
-      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "workbench 迁移在 HEAD 上必然失败：用 ? 占位符配裸 psycopg 连接",
-      "state": "open",
-      "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
     },
     {
       "number": 1234,
@@ -1578,7 +1564,11 @@
       "title": "常驻 dispatch 认领要 115s，admission deadline 只有 120s：结构上永远擦边，且自阻塞",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:qualification"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
@@ -1588,18 +1578,12 @@
       "title": "取消未提交执行的 Job 会永久泄漏预留容量，之后所有 create 429",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:integration"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
-    },
-    {
-      "number": 1238,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1238",
-      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "应用面清单硬编码镜像 sha，每次升级要手工改 12 处且必漏",
-      "state": "open",
-      "state_reason": null,
-      "labels": [],
-      "parent_issue_url": null
     },
     {
       "number": 1241,
@@ -1608,7 +1592,11 @@
       "title": "驱动观察到的 quarantine 原因不落库、不进接口：「为什么没起来」到不了运维",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
@@ -1618,7 +1606,11 @@
       "title": "同一镜像在 docker 与 containerd 下 digest 不同：批准的 image_digest 不是运行时可移植的身份",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
@@ -1628,7 +1620,11 @@
       "title": "engine_state_mismatch 把三种内部拒绝折叠成「重新注册」：应用面当前建不出任何 Job，且重新注册无效",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
@@ -1636,8 +1632,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1246",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "就绪判定有两份实现：CLI 说 valid、HTTP 说 invalid，而建 Job 走 HTTP（当前所有 create 503）",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
@@ -1658,7 +1654,11 @@
       "title": "派发器部署在算力面跨隧道 claim：一轮 115 s 撞上 120 s 准入截止，且长事务把其他 claim 串行化",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:qualification"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
@@ -1668,18 +1668,178 @@
       "title": "引擎切成 Pod 后就绪续租不可达：约 23 h 后回执耗尽，准入会静默转成 invalid",
       "state": "open",
       "state_reason": null,
-      "labels": [],
+      "labels": [
+        {
+          "name": "status:qualification"
+        }
+      ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
-      "number": 1262,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1262",
+      "number": 1280,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1280",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "模板声明 12 GiB，引擎默认抢 92% 整卡：显卡一共享就起不来，且死配置无人读",
+      "title": "应用面进 MegaCube k3s：就绪两作业已进集群，镜像来源已参数化；整体迁入含数据面切换待批准",
       "state": "open",
       "state_reason": null,
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
+    },
+    {
+      "number": 1299,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1299",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "api 启动预检能锁死唯一能解除它的服务：过期未结算租约 → CrashLoop",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
+    },
+    {
+      "number": 1301,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1301",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "执行有结果制品却一律 unknown_quarantined（execution_cleanup_pending），租约永不释放",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
+    },
+    {
+      "number": 1308,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1308",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "偶发 503 backend_unavailable：执行随后 succeeded，疑似轮询/回执抖动",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
+    },
+    {
+      "number": 1312,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1312",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "部署期检查：应用面运行态镜像 tag 与 versions.env 不一致时必须失败",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
+    },
+    {
+      "number": 1313,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1313",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "部署态快照：用机器产物判定哪些应用面单元已上线",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/342"
+    },
+    {
+      "number": 1325,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1325",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "就绪报告自相矛盾：实例行 valid 与顶层 cause=engine_receipt_expired 同时出现",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": null
+    },
+    {
+      "number": 1326,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1326",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "voice draft 并发验收用例缺握手：publisher 线程与 validate 竞速，偶发 DID NOT RAISE",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": null
+    },
+    {
+      "number": 1327,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1327",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "S6 路线 A：把 15 张迁移独有表的 DDL 收进 schema 模块并让 7 个已发布迁移引用同一常量",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "status:ready"
+        }
+      ],
+      "parent_issue_url": null
+    },
+    {
+      "number": 1344,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1344",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "引擎不可达没有可逆注入点：五类故障演练第 2 类在集群上造不出来",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
+    },
+    {
+      "number": 1345,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1345",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "postgres 重启恢复后首个写请求 503：连接池把失效连接交给了业务语句",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
+    },
+    {
+      "number": 1346,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1346",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "资产上传在 120 秒边界上给出不一致的拒绝码：120 s 413、121 s 422",
+      "state": "open",
+      "state_reason": null,
+      "labels": [],
+      "parent_issue_url": null
+    },
+    {
+      "number": 1354,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1354",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "工作台没有音频转写入口：只消费 TTS/渲染作业，transcription 自报 disabled",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "type:work-package"
+        },
+        {
+          "name": "status:planned"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/341"
+    },
+    {
+      "number": 1355,
+      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1355",
+      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
+      "title": "契约：新增 engine_unreachable 具名拒绝码（含旧读者对未知码 fail-closed）",
+      "state": "open",
+      "state_reason": null,
+      "labels": [
+        {
+          "name": "type:work-package"
+        },
+        {
+          "name": "status:planned"
+        }
+      ],
+      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/344"
     }
   ]
 }

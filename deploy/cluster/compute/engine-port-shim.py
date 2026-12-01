@@ -93,7 +93,8 @@ def main() -> int:
     server.listen(64)
     # One line an operator can diff against `GET /engine-reachability`.
     print(
-        f"engine shim: {LISTEN_HOST}:{LISTEN_PORT} -> {target[0]}:{target[1]} (single hop, no rewrite, no retry)",
+        f"engine shim: {LISTEN_HOST}:{LISTEN_PORT} -> {target[0]}:{target[1]} "
+        "(single hop, no rewrite, no retry)",
         flush=True,
     )
     while True:

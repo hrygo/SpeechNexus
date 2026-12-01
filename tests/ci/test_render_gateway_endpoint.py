@@ -13,7 +13,6 @@ Two properties are load-bearing and are both injected in this file:
 from __future__ import annotations
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -49,7 +48,11 @@ DOCUMENT = {
 
 
 def _values(tmp_path: Path, **overrides: str) -> Path:
-    lines = ["# rendered values", "PYTHON_IMAGE=speechnexus-python:test", "ENGINE_ADDRESS=10.43.25.107:18190"]
+    lines = [
+        "# rendered values",
+        "PYTHON_IMAGE=speechnexus-python:test",
+        "ENGINE_ADDRESS=10.43.25.107:18190",
+    ]
     lines += [f"{key}={value}" for key, value in overrides.items()]
     path = tmp_path / "compute.env"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -94,7 +97,9 @@ def test_direct_mode_names_the_service_address(tmp_path: Path) -> None:
     values = _values(tmp_path, ENGINE_ADDRESS="10.43.25.107:18190")
     document = _document(tmp_path)
 
-    assert _run("--mode", "direct", "--file", str(document), "--values", str(values)).returncode == 0
+    assert (
+        _run("--mode", "direct", "--file", str(document), "--values", str(values)).returncode == 0
+    )
     written = json.loads(document.read_text(encoding="utf-8"))
     assert (written["address"], written["port"]) == ("10.43.25.107", 18190)
 

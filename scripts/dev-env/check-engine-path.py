@@ -31,7 +31,7 @@ import urllib.request
 from typing import Any
 
 
-class CheckFailed(RuntimeError):
+class CheckFailedError(RuntimeError):
     """A point of the drill did not hold; the message carries the observed facts."""
 
 
@@ -56,7 +56,7 @@ def _get(url: str, timeout: float) -> tuple[int, dict[str, Any] | str]:
 def fact(url: str, timeout: float) -> dict[str, Any]:
     status, document = _get(url.rstrip("/") + "/engine-reachability", timeout)
     if status != 200 or not isinstance(document, dict):
-        raise CheckFailed(f"GET /engine-reachability answered {status}: {document}")
+        raise CheckFailedError(f"GET /engine-reachability answered {status}: {document}")
     return document
 
 
@@ -68,20 +68,20 @@ def wait_for(
     while time.monotonic() < deadline:
         try:
             current = fact(url, timeout=min(interval * 4, 10))
-        except CheckFailed as error:
+        except CheckFailedError as error:
             last = str(error)
         else:
             last = current
             if current.get("reachable") is reachable:
                 return current
         time.sleep(interval)
-    raise CheckFailed(f"{label}: the fact never became reachable={reachable}; last={last}")
+    raise CheckFailedError(f"{label}: the fact never became reachable={reachable}; last={last}")
 
 
 def run(command: str) -> None:
     completed = subprocess.run(command, shell=True, capture_output=True, text=True, check=False)
     if completed.returncode != 0:
-        raise CheckFailed(
+        raise CheckFailedError(
             f"command failed ({completed.returncode}): {command}\n{completed.stderr.strip()}"
         )
 
@@ -97,34 +97,53 @@ def main(argv: list[str] | None = None) -> int:
     gateway = arguments.gateway
     try:
         before = fact(gateway, timeout=5)
-        print(f"1. hop up: reachable={before.get('reachable')} at {before.get('address')}:{before.get('port')}")
+        print(
+            f"1. hop up: reachable={before.get('reachable')} "
+            f"at {before.get('address')}:{before.get('port')}"
+        )
         if before.get("reachable") is not True:
-            raise CheckFailed(f"the fact is not reachable before the drill: {before}")
+            raise CheckFailedError(f"the fact is not reachable before the drill: {before}")
 
         started = time.monotonic()
         run(arguments.stop)
         red = wait_for(
-            gateway, reachable=False, timeout=arguments.timeout, interval=arguments.interval,
+            gateway,
+            reachable=False,
+            timeout=arguments.timeout,
+            interval=arguments.interval,
             label="hop down",
         )
         took = time.monotonic() - started
-        print(f"2. hop down: reachable=False after {took:.1f}s (consecutive_failures={red.get('consecutive_failures')})")
+        print(
+            f"2. hop down: reachable=False after {took:.1f}s "
+            f"(consecutive_failures={red.get('consecutive_failures')})"
+        )
 
         ready_status, ready_body = _get(gateway.rstrip("/") + "/readyz", 5)
-        print(f"   /readyz={ready_status} (readiness is the control plane; the engine hop is a capability red)")
+        print(
+            f"   /readyz={ready_status} "
+            "(readiness is the control plane; the engine hop is a capability red)"
+        )
         if ready_status != 200:
-            raise CheckFailed(
+            raise CheckFailedError(
                 f"/readyz answered {ready_status} while only the engine hop was down: {ready_body}"
             )
 
         started = time.monotonic()
         run(arguments.start)
         green = wait_for(
-            gateway, reachable=True, timeout=arguments.timeout, interval=arguments.interval,
+            gateway,
+            reachable=True,
+            timeout=arguments.timeout,
+            interval=arguments.interval,
             label="hop back",
         )
-        print(f"3. hop back: reachable=True after {time.monotonic() - started:.1f}s (address={green.get('address')}:{green.get('port')})")
-    except CheckFailed as error:
+        elapsed = time.monotonic() - started
+        print(
+            f"3. hop back: reachable=True after {elapsed:.1f}s "
+            f"(address={green.get('address')}:{green.get('port')})"
+        )
+    except CheckFailedError as error:
         print(f"engine-path regression: FAILED: {error}", file=sys.stderr)
         return 1
     print("engine-path regression: ok")

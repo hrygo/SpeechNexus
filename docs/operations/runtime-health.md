@@ -108,13 +108,30 @@ $ echo $?
 否则每次发布后到 CronJob 历史过期之前，判据都会红成一片（这条是发布当天修掉的，见
 四.「发布当天修掉的三处」）。
 
-## 四、演练（2026-11-30 在 megacube 集群与宿主上实测）
+## 四、演练（2026-11-30 首次，2026-12-01 补做五类注入）
 
 演练目的是证明本手册在真实拓扑上**可照抄**。三段的输出都是现场原文。
 
+2026-12-01 的补充演练覆盖五类注入（网关重启、引擎不可达、数据面短暂不可用、API 重启、
+派发 worker 中断）与两条既有判据，逐类的注入命令、现场输出与问题清单见
+[集群故障演练记录](../validation/2026-12-01-cluster-fault-drills.md)。三条与本手册直接相关的
+订正先写在这里：
+
+- **执行窗口只有 1–2 秒**（2 s 音频端到端约 2 s；120 s 音频因资产上限被拒，见下）。人手注入
+  只能落在「提交后、执行前/执行中前段」，因此这类演练证明的是「故障期间的提交不丢、不假绿、
+  容量不提前释放」，不能证明「执行中被打断」；后者要等 #1344 的注入点。
+- **集群侧体检走 CronJob**：在 api Pod 里直接跑 `speechnexus-runtime-check` 会看到
+  `abandoned_judgments: not_configured`，因为该 Pod 的 env 里没有
+  `SPEECHNEXUS_READINESS_CANCELLATION_DSN`（只有 `runtime-check-env` secret 有）。要一份与
+  CronJob 同口径的结果用 `kubectl create job --from=cronjob/runtime-check <name>`。
+- **宿主上下文名要与 kubeconfig 对齐**：本机是 `docker-desktop`，不是旧例里的 `megacube`；
+  照抄 `--expect-context megacube` 会得到 exit 2 的拒绝（这正是它该做的，但手册的命令得写成
+  本机真实的名字）。
+
 ### ③ 错误上下文拒绝
 
-宿主上 `kubectl config current-context` 为 `default`，请它按 `megacube` 采样：
+宿主上 `kubectl config current-context` 当时为 `default`（2026-12-01 已是 `docker-desktop`），
+请它按 `megacube` 采样——命令里的期望值要写本机真实上下文，否则永远是这条拒绝：
 
 ```console
 $ sudo python3 deploy/images/verify-image-inventory.py --live --expect-context megacube
@@ -169,6 +186,12 @@ job-4e178ad114eb4d55a1bd43a7fb26f635|1795923842303254|1795923842303254|t
 ```
 
 ### ① 隔离释放（只在隔离真实发生时触发，不在集群伪造）
+
+2026-12-01 的补充演练又试了五次引擎侧注入（停宿主 shim、整棵进程树 `SIGSTOP`、删 Service、
+`NetworkPolicy` 拒绝、宿主 `iptables` DROP），没有一次让编码器不可达，`quarantined_leases` 全程 0
+——所以本类**仍然没有合法对象可释放**。原因与后续注入点见
+[#1344](https://github.com/hrygo/SpeechNexus/issues/1344)，现场记录见
+[演练记录第 2.2 节](../validation/2026-12-01-cluster-fault-drills.md)。
 
 **这一步不是「演练做不了」，而是「在集群上演练等于制造事故」**，两条造假路径都比不演练更坏：
 

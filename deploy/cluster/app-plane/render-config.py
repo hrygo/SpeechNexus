@@ -33,6 +33,7 @@ object storage/engine hop are moved separately, so they are separate switches:
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,11 @@ RECIPES = {
 
 
 WORKBENCH_SPEECH_ORIGIN = "http://api:8000"
+# The origins a browser sees the workbench UI on. One definition: the workbench's own
+# CORS allowlist and the speech API's asset-ingress allowlist both read this, because the
+# file-task upload is a same-origin call from the UI *through* the workbench proxy -- the
+# browser's `Origin` is the workbench origin, not the API's (#1354).
+WORKBENCH_ORIGINS = ("http://127.0.0.1:8081", "http://workbench.speechnexus.svc:8080")
 
 
 def workbench_saved_asset_zone(env: dict[str, str]) -> dict[str, str]:
@@ -413,7 +419,9 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_ASSET_INSPECTION_URL": "http://asset-inspector:8080",
             "SPEECHNEXUS_ASSET_INSPECTION_TOKEN": inspection_token,
             "SPEECHNEXUS_ASSET_DEFAULT_TTL_SECONDS": "604800",
-            "SPEECHNEXUS_ASSET_ALLOWED_ORIGINS": '["http://127.0.0.1:8000","http://localhost:8000"]',
+            "SPEECHNEXUS_ASSET_ALLOWED_ORIGINS": json.dumps(
+                ["http://127.0.0.1:8000", "http://localhost:8000", *WORKBENCH_ORIGINS]
+            ),
             "SPEECHNEXUS_ASSET_ALLOWED_HOSTS": '["localhost","127.0.0.1","::1"]',
             # Binding administration needs its own least-privilege identities; the
             # defaults-writer mode stays unconfigured on purpose (see
@@ -575,9 +583,7 @@ def main(argv: list[str]) -> int:
                 "SPEECHNEXUS_WORKBENCH_DEPLOYMENT_ID", "deployment-minimal-cluster"
             ),
             "SPEECHNEXUS_WORKBENCH_CURSOR_KEY": env["SPEECHNEXUS_WORKBENCH_CURSOR_KEY"],
-            "SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS": (
-                '["http://127.0.0.1:8081","http://workbench.speechnexus.svc:8080"]'
-            ),
+            "SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS": json.dumps(list(WORKBENCH_ORIGINS)),
             **workbench_saved_asset_zone(env),
         }
 

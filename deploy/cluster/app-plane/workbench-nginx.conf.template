@@ -6,6 +6,16 @@ server {
     index index.html;
 
     server_tokens off;
+
+    # The public upload contract admits an asset of up to 4 MiB, and the API's own
+    # ingress budget is `asset_max_bytes + 16 KiB` (multipart framing). nginx's default
+    # is 1 MB, so without this line the *front end* refuses audio the contract admits:
+    # a real 60 s recording arrives as `413 Request Entity Too Large` from nginx with no
+    # JSON error, and the workbench transcription entry is unusable for normal-length
+    # files even though the API would accept them (#1354). Kept one line above the API's
+    # ceiling so the two never disagree; `tests/unit/backend/test_web_upload_ceiling.py`
+    # fails if the API cap moves past this template.
+    client_max_body_size 4112k;
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "DENY" always;
     add_header Referrer-Policy "same-origin" always;

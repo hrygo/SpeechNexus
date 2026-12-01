@@ -63,6 +63,8 @@ class Renderer(Protocol):
 
     def workbench_saved_asset_zone(self, env: dict[str, str]) -> dict[str, str]: ...
 
+    WORKBENCH_ORIGINS: tuple[str, ...]
+
 
 def load() -> Renderer:
     spec = importlib.util.spec_from_file_location("render_config", RENDER_CONFIG)
@@ -138,6 +140,16 @@ class WorkbenchZoneTests(unittest.TestCase):
 
     def test_the_speech_origin_is_the_in_cluster_api_service(self) -> None:
         self.assertEqual(self.zone()["SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL"], "http://api:8000")
+
+    def test_the_browser_origins_have_one_definition_point(self) -> None:
+        # The file-task upload is a same-origin call from the UI *through* the workbench
+        # proxy, so the speech API's asset ingress sees the workbench origin. Both
+        # allowlists must be rendered from the same tuple; a UI origin missing from the
+        # asset list is a `403 asset_origin_rejected` the user cannot explain (#1354).
+        self.assertEqual(
+            RENDERER.WORKBENCH_ORIGINS,
+            ("http://127.0.0.1:8081", "http://workbench.speechnexus.svc:8080"),
+        )
 
     def test_the_object_zone_is_the_same_minio_endpoint_and_bucket_as_the_api(self) -> None:
         zone = self.zone()

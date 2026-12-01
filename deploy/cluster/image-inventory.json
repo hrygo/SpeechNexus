@@ -22,21 +22,21 @@
     },
     {
       "unit": "api / job-dispatch / cancellation / workers（k3s Pod）",
-      "reference": "speechnexus-python:5a92a6d8-r1",
+      "reference": "speechnexus-python:4e0fb74c-r1",
       "runtime": "containerd",
       "digest_kind": "containerd_manifest",
-      "digest": "sha256:329705942007755b74328e20d17504db2556b24f804c29bbc8c1b3ec79132c4f",
-      "observed_from": "pod/api status.containerStatuses[0].imageID（2026-12-01，release 5a92a6d8）",
-      "observed_at": "2026-12-01T14:20:00Z"
+      "digest": "sha256:ee3f3f5b4244c7804b410c0838176e5c528a20c6d71406a6755405359799c91b",
+      "observed_from": "pod/api status.containerStatuses[0].imageID（2026-12-01，release 4e0fb74c）",
+      "observed_at": "2026-12-01T15:40:00Z"
     },
     {
       "unit": "算力面 gateway / engine-shim / binding-disable-worker（docker compose）",
-      "reference": "speechnexus-python:5a92a6d8-r1",
+      "reference": "speechnexus-python:4e0fb74c-r1",
       "runtime": "docker",
       "digest_kind": "docker_config",
-      "digest": "sha256:2c223f388134a1955e8b516b2ab1184bf96398edc92d901325c9f27d05f7d8a0",
-      "observed_from": "docker image inspect --format {{.Id}}（2026-12-01，release 5a92a6d8）",
-      "observed_at": "2026-12-01T14:20:00Z"
+      "digest": "sha256:1bfcaa8bc97e6e4e3112667b1315fd3e7d2b36c0236057d5323167d753025fac",
+      "observed_from": "docker image inspect --format {{.Id}}（2026-12-01，release 4e0fb74c）",
+      "observed_at": "2026-12-01T15:40:00Z"
     },
     {
       "unit": "node-controller（k3s Pod）",

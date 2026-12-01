@@ -28,11 +28,11 @@ def _dsn() -> str:
     return value
 
 
-def _backend_pid(url: str) -> int:
-    with psycopg.connect(url, autocommit=True) as killer:
-        row = killer.execute("SELECT pg_backend_pid()").fetchone()
-    assert row is not None
-    return int(row[0])
+def _integer(value: object) -> int:
+    """Rows come back as ``object`` on the contract; narrow it once, here."""
+
+    assert isinstance(value, int)
+    return value
 
 
 def test_an_idle_connection_killed_underneath_the_pool_is_replaced() -> None:
@@ -42,7 +42,7 @@ def test_an_idle_connection_killed_underneath_the_pool_is_replaced() -> None:
     try:
         with pool.connection(timeout=3) as connection:
             rows = connection.execute("SELECT pg_backend_pid() AS pid", ()).fetchall()
-        pooled_pid = int(rows[0]["pid"])
+        pooled_pid = _integer(rows[0]["pid"])
 
         # 这就是一次重启对池的可见效果:池里那条连接的后端已经没了,连接对象还不知道。
         with psycopg.connect(url, autocommit=True) as killer:
@@ -92,7 +92,7 @@ def test_the_speech_pool_factory_replaces_the_same_way() -> None:
     try:
         with pool.connection(timeout=3) as connection:
             rows = connection.execute("SELECT pg_backend_pid() AS pid", ()).fetchall()
-        pooled_pid = int(rows[0]["pid"])
+        pooled_pid = _integer(rows[0]["pid"])
         with psycopg.connect(url, autocommit=True) as killer:
             killer.execute("SELECT pg_terminate_backend(%s)", (pooled_pid,))
         with pool.connection(timeout=3) as connection:

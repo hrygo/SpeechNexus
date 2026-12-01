@@ -107,6 +107,7 @@ Boundaries -- what this module does not claim:
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any, cast
 
@@ -776,8 +777,7 @@ async def test_a_killed_admission_connection_is_a_retryable_unknown_outcome(
 ) -> None:
     """A connection-level failure is ``job_outcome_unknown``, not ``job_unavailable``.
 
-    ``PostgresPublicJobs.create`` maps a ``psycopg.OperationalError`` -- the
-    connection died between pool checkout and the first statement -- to
+    ``PostgresPublicJobs.create`` maps a ``psycopg.OperationalError`` to
     ``outcome_unknown``, and the HTTP layer answers 503 ``job_outcome_unknown``
     with ``retryable: true``. The rejected/ambiguous *query* refusal in the
     sibling case above answers 503 ``job_unavailable`` with ``retryable: false``.
@@ -785,17 +785,20 @@ async def test_a_killed_admission_connection_is_a_retryable_unknown_outcome(
     failure: this case is what makes the narrowed wording falsifiable, because
     combining both failures onto either code turns one of the two cases red.
 
-    The failure is produced without a fake: a create succeeds (leaving an idle
-    admitted connection in the pool), that session is terminated server-side, and
-    the next create acquires the dead connection. Only the admission role's
-    sessions are killed, so the workspace/binding reads on the writer pool still
-    succeed and the failure lands where this case claims it does.
+    The failure is produced without a fake and **inside** the create's own
+    transaction: a blocker holds ``workspace_quotas`` exclusively, the create
+    borrows a live connection and blocks on the reservation row, and that waiting
+    session is terminated server-side. An idle connection losing its server is no
+    longer this case -- the pool replaces it at borrow
+    (``tests/integration/test_pool_borrow_check_pg.py``), so pinning the mapping on
+    an idle kill would pin behaviour the pool layer now removes.
     """
     _seed(admission_database)
     db = admission_database.runtime.foundation.database
     _add_spare_host(db)
     _grant_capacity(db)
     body = _body()
+    assert admission_database.admission_role is not None
     async with AsyncClient(
         transport=ASGITransport(app=_app(admission_database)), base_url="http://test"
     ) as client:
@@ -803,17 +806,33 @@ async def test_a_killed_admission_connection_is_a_retryable_unknown_outcome(
             PREFIX, json=body, headers={"Idempotency-Key": "synthetic-connection-warm"}
         )
         assert warm.status_code == 202, warm.text
-        assert admission_database.admission_role is not None
-        killed = db.query(
-            "SELECT pg_terminate_backend(pid) AS killed FROM pg_stat_activity "
-            "WHERE usename = %s AND pid <> pg_backend_pid()",
-            (admission_database.admission_role,),
-        )
-        assert any(row["killed"] for row in killed), killed
         before = _snapshot(db)
-        failed = await client.post(
-            PREFIX, json=body, headers={"Idempotency-Key": "synthetic-connection-fault"}
-        )
+        blocker = db.blocker()
+        try:
+            blocker.cursor().execute("LOCK TABLE workspace_quotas IN ACCESS EXCLUSIVE MODE")
+            pending = asyncio.create_task(
+                client.post(
+                    PREFIX, json=body, headers={"Idempotency-Key": "synthetic-connection-fault"}
+                )
+            )
+            waiting: list[dict[str, Any]] = []
+            for _ in range(500):
+                await asyncio.sleep(0.02)
+                waiting = db.query(
+                    "SELECT pid FROM pg_stat_activity WHERE usename = %s "
+                    "AND cardinality(pg_blocking_pids(pid)) > 0",
+                    (admission_database.admission_role,),
+                )
+                if waiting:
+                    break
+            assert len(waiting) == 1, waiting
+            assert db.query(
+                "SELECT pg_terminate_backend(%s) AS killed", (waiting[0]["pid"],)
+            )[0]["killed"]
+            failed = await pending
+        finally:
+            blocker.rollback()
+            blocker.close()
         assert failed.status_code == 503, failed.text
         assert _error(failed) == ("job_outcome_unknown", "service_unavailable_error", True)
         assert _snapshot(db) == before, "a refused connection attempt must leave no trace"

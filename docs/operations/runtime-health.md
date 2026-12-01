@@ -340,6 +340,54 @@ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSucce
 - **`not_configured`**：这套部署没有接某条可选身份。要让对应检查真正跑起来，按 `facts.reason`
   里点名的那条环境变量补上授权与 DSN，再 apply 一次 Secret；不要为了变绿去改判定。
 
+### 发布记录：2026-12-01（`speechnexus-python:4e0fb74c-r1`）
+
+第五次整面发布，把三件「用户看得见但解释不清」的缺口送上集群并**在界面与边界上验收**。源提交
+`4e0fb74c`（`#1362` 合并点）。
+
+| 项 | 值 |
+| --- | --- |
+| 镜像 | `speechnexus-python:4e0fb74c-r1`（megacube 构建，`docker save` → `k3s ctr images import`） |
+| containerd 摘要 | `sha256:ee3f3f5b…`（Pod `imageID`） |
+| docker 摘要 | `sha256:1bfcaa8b…`（`docker image inspect {{.Id}}`） |
+| 两面同 tag | `versions.env`、`compute.env`、算力面 3 容器、应用面 `api`/`job-dispatch`/`workbench-api`/`admission-watch`/`artifact-retention` 与 CronJob 全为 `4e0fb74c-r1` |
+| `compute.env` 变化 | 仅 `PYTHON_IMAGE` 一行；`ENGINE_ALLOWED_ADDRESSES` 从手写追加位置回到生成器 canonical 位置（顺序归一，值不变） |
+
+**工作台文件转写从「入口在、用不了」到可用**（`#1354`），三处都要同时成立，缺一条就 4xx：
+
+1. **能力接线**：`workbench-api-env` 由 `render-config.py` 生成整组五键
+   （`SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL=http://api:8000` + 复用 speech API 的 MinIO 端点/桶/凭据），
+   `GET /v2/workbench/status` 的 `transcription` 由 `disabled` 变 `available`；
+2. **前端体积上限**：nginx 默认 `client_max_body_size 1m`，比契约允许的 4 MiB 更严，
+   一个一分钟录音会被代理直接 `413 Request Entity Too Large`（无 JSON 错误）。模板已抬到 `4112k`
+   （= 4 MiB + 16 KiB 组包余量），由 `tests/unit/backend/test_web_upload_ceiling.py` 钉住与 API cap 的关系；
+3. **跨源放行**：文件任务是「界面 → 工作台代理 → speech API」的同源调用，浏览器带来的 `Origin` 是
+   工作台来源，而资产入口白名单只有 `:8000` 两个来源 → `403 asset_origin_rejected`。现在
+   `WORKBENCH_ORIGINS` 是唯一出处，同时供工作台 CORS 与资产入口白名单使用。
+
+界面验收（Playwright 驱动真实部署，7.327 s 真实语音样例，临时隧道验收后立即关闭）：
+
+```text
+★ 从界面导航进入「文件转写」
+★ 上传并转写 → 界面提示「任务已接收，请读取原状态核对」→ 点「读取原状态」
+★ 出现「下载原始制品 artifact-b03a324fcb0c48ecb97004b3…」
+★ 下载得到 {"text":"The first paragraph describes how the system admits a job, and the
+   second paragraph explains what happens when the engine is unreachable.","duration_ms":7327}
+```
+
+注入验收（同一发布镜像，摘掉五个键 → `rollout restart`）：`transcription` 回到 `disabled`、Pod 不崩，
+日志点名五个键：`workbench: transcription reported disabled because the saved-asset zone is
+unconfigured; set all five or none: SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL, …`。恢复 Secret 后重新
+变回 `available`。
+
+上传边界（`#1346`，`purpose=asr_input`，同一发布上实测）：119 s → `201`、120 s → `201`、
+121 s → `422 asset_audio_too_long`、120 s 立体声 48 kHz（23,040,044 B）→ `413 asset_too_large`。
+相邻秒数不再给相反建议；两个上限的一致性由 `tests/unit/backend/test_asset_limits_coherence.py`
+（字节上限必须容纳时长上限下最长的 16 kHz 单声道 WAV）和边界用例（恰好放行、下 1 ms 拒绝）钉住。
+
+**本次没有 Web 代码改动**：`web`/`admin` 仍是 `4e8bb0d0`。前端 nginx 模板以 ConfigMap 挂载，改了
+体积上限这一处并 `rollout restart`，镜像不变——「同 tag」说的是 Python 面镜像，不是配置。
+
 ### 发布记录：2026-12-01（`speechnexus-python:5a92a6d8-r1`）
 
 第四次整面发布，把 B 片（引擎路径只经 Service）送上集群并**在一条运行路径上验收**：网关直拨

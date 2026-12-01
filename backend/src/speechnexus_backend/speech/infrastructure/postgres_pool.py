@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 from speechnexus_portable_sql.psycopg_driver import PortableCursor
+from speechnexus_portable_sql.psycopg_pool_driver import CHECK_BORROWED_CONNECTION
 from speechnexus_portable_sql.vendor import ConnectionPool, IsolationLevel, dict_row, psycopg
 
 type SpeechConnection = psycopg.Connection[dict[str, Any]]
@@ -45,6 +46,8 @@ def speech_pool(
             "cursor_factory": PortableCursor,
         },
         configure=configure,
+        # 池层唯一的借出前校验:失效连接在到达业务语句前被淘汰,见 CHECK_BORROWED_CONNECTION。
+        check=CHECK_BORROWED_CONNECTION,
         name=name,
         min_size=0,
         max_size=max_size,

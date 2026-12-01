@@ -488,6 +488,21 @@ test_init_env_engine_address.py` 把「versions 优先」钉住）。
 把 Pod IP 直接写进 `gateway-file-asr-endpoint.json` 或 `compute.env` 都是错的：那样每次重建都要手改
 一处易变值。端点文件读的是宿主端口 18190，不跟随 Pod IP。
 
+端点文件的 `address`/`port` 也不由人手写：`deploy/cluster/render-gateway-endpoint.py` 从同一份渲染值派生，
+`--check` 是漂移检测（退出 1 并点名文件值与声明值）：
+
+```bash
+python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
+  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json          # 写 address/port
+python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
+  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json          # 漂移检测
+```
+
+`--mode shim` 取 shim 的渲染监听对（`SPEECHNEXUS_ENGINE_SHIM_LISTEN_*`，缺省 `127.0.0.1:18190`），
+`--mode direct` 取 `ENGINE_ADDRESS`（直拨 Service）。网关启动时还要求端点地址落在
+`SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 声明的集合里；未声明时只允许回环地址——所以把 Pod IP
+写进端点文件会让网关**拒绝启动并点名该值与允许集合**，而不是悄悄换一条引擎路径。
+
 端点里的 `target.instance_generation` **不由人手填**：它是账本事实
 （`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程
 `stale_instance_generation`，而只读侧仍报 `valid`（#1291）。换代或重建后按顺序做：

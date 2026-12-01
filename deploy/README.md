@@ -1160,12 +1160,14 @@ SELECT 且拒绝任何写权限，未配置时列表返回 `503 model_binding_se
 **升级必做**：该出口现在自己核验「围栏已受理、账本未 `settled`、Job 仍 `cancelling`」，
 声明面因此新增三张关系的列级只读（`speech_jobs`、`speech_job_cancellation_fences`、
 `speech_job_cancellation_reconciliations`）；可选的取消债务探针身份同时新增
-`execution_stop_evidence` 与 `submit_intents.submit_intent_id`，账本授权现为五列
-（`job_id`、`settled_at_us`、`last_outcome`、`next_check_at_us`、`attempts`）。配置了
+`execution_stop_evidence` 与 `submit_intents.submit_intent_id`，账本授权现为六列
+（`job_id`、`settled_at_us`、`last_outcome`、`next_check_at_us`、`attempts`、`judged_at_us`）。
+配置了
 `SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL` 的环境，升级时必须以 owner 重跑
 `quarantine_release_grants`；配置了 `SPEECHNEXUS_READINESS_CANCELLATION_DSN` 的环境还必须
-重跑 `cancellation_debt_reader_grants`。停在旧四列授权上的部署**必须**重跑它：缺 `attempts`
-会让整条读面查询失败、detail 退化为 `unavailable (permission)`；这只影响读面 detail，不影响
+重跑 `cancellation_debt_reader_grants`。停在旧五列授权上的部署**必须**重跑它：缺
+`judged_at_us`（`0073` 的审计时刻，`abandoned_judgments` 要把「停在哪一刻」与 `exhausted`
+计数一起打印）或 `attempts` 都会让整条读面查询失败、detail 退化为 `unavailable (permission)`；这只影响读面 detail，不影响
 `/readyz` 的其余部分，也不影响 Job 创建。漏跑的可自查信号有四类，都**不会**让
 `/readyz` 失败（③ 与 ④ 互斥：④ 是账本授权已生效时正常的 Job 级降级）：
 
@@ -1179,7 +1181,7 @@ SELECT 且拒绝任何写权限，未配置时列表返回 `503 model_binding_se
 3. 取消债务探针身份停在旧的两列或四列账本授权：探针整体报
    `cancellation_debt: unavailable (permission)`；Job 级降级查询读同一批账本列，不会退化成
    下面第 4 类；
-4. 账本五列已授权、但该身份仍读不到租约/执行/终止证据表：这是正常的 Job 级降级，detail
+4. 账本六列已授权、但该身份仍读不到租约/执行/终止证据表：这是正常的 Job 级降级，detail
    按账本事实打印**命中的**标记（`never claimed` / `never claimable (exhausted)` /
    `due now` / `retrying on schedule`），四者按行互斥、只打印非零项；`attempts` 到
    `ATTEMPT_CEILING`（当前 64）时另有**并列**计数 `retrying at attempt ceiling`。能看到这些

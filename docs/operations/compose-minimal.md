@@ -1302,7 +1302,7 @@ gateway 的私有配置与 `SPEECHNEXUS_GATEWAY_FILE_*_CONFIG_FILE`，再把该�
    的部署不适用这一条；
 3. 取消债务探针身份停在旧的两列或四列账本授权：探针整体是
    `cancellation_debt: unavailable (permission)`，而不是 Job 级降级形态；
-4. 账本五列已授权、仍读不到租约/执行/终止证据表：这是正常的 Job 级降级，detail 按账本
+4. 账本六列已授权、仍读不到租约/执行/终止证据表：这是正常的 Job 级降级，detail 按账本
    事实打印**命中的**标记（`never claimed` / `never claimable (exhausted)` / `due now` /
    `retrying on schedule`），四者按行互斥、只打印非零项；`attempts` 到 64 时另有**并列**
    计数 `retrying at attempt ceiling`（不替代上面任何一个时刻标记）。能看到这些标记就说
@@ -2078,9 +2078,9 @@ PY
 
 可选的取消债务/派发债务探针身份不在上面的重放列表内：它没有服务启动校验，也没有独立
 端点。配置了 `SPEECHNEXUS_READINESS_CANCELLATION_DSN` 的部署要另以 owner 对该探针角色
-重跑 `cancellation_debt_reader_grants`，账本授权为五列（`job_id`、`settled_at_us`、
-`last_outcome`、`next_check_at_us`、`attempts`）；停在旧四列授权上的部署缺 `attempts`，
-读面会退化为 `unavailable (permission)`。漏跑时探针整体退化为
+重跑 `cancellation_debt_reader_grants`，账本授权为六列（`job_id`、`settled_at_us`、
+`last_outcome`、`next_check_at_us`、`attempts`、`judged_at_us`）；停在旧四列/五列授权上的部署
+缺 `attempts` 或 `judged_at_us`，读面会退化为 `unavailable (permission)`。漏跑时探针整体退化为
 `cancellation_debt: unavailable (permission)`，`/readyz` 不会因此失败，Job 创建也不受
 影响；`GRANT` 对下一次查询即生效，同一 DSN/角色的探针下一轮轮询就恢复，不需要重启
 API。降级形态、四个账本标记与并列的 `retrying at attempt ceiling` 见

@@ -395,10 +395,21 @@ http=200 耗时 0.94s（音频 7.327 s）
 
 两处如实记录：
 
-- `/v1/models` 报 `engine_ready=false, admission_state=unavailable` 是**设计如此**的静态投影
-  （catalogue 的 READABLE 授权读不到准入事实，`model_catalog_runtime.py` 写明），不是转写失败的
-  信号；同一次转写在同一个入口返回 200 与非空文本。要让这里显示实时准入需先扩权，那是
-  `#863` 的范围。
+- `/v1/models` 的 `readiness` 是**静态投影，不随运行态变化**：`engine_ready=false` 表示「本部署
+  没有为这个目录建立引擎就绪事实」，`admission_state=unavailable` 表示「没有按 workspace 的准入
+  事实」，两者都**不是**引擎故障、也不是准入被拒；同一次转写在同一个部署上返回 `200` 与非空文本。
+  原因在 `model_catalog_runtime.py`：目录的 READABLE 授权只读已发布的表，准入事实所在的表不在其中，
+  扩权会在启动时被 `_verify_role` 拒绝（`#863` 不做扩权）。判实时状态看这三处，不要看这里：
+
+  | 想问什么 | 看哪里 |
+  | --- | --- |
+  | 这个 workspace 现在能不能准入 | `GET /v1/nexus/jobs/admission-readiness?workspace_id=…` |
+  | 引擎可不可达 | 网关 `GET /engine-reachability`（`address`/`reachable`/`instance_generation`） |
+  | 刚才那次提交到底怎么着了 | `POST /v1/nexus/jobs` 的实际应答码 |
+
+  契约里 `admission_state` 已按此措辞冻结（`#941`）；`engine_ready`/`quality_qualified` 的字段说明
+  暂未扩写，因为契约正文改动会改变契约摘要，而摘要被 Web bundle 固化并在启动时比对——为一句说明
+  触发一次 Web 同版重建不成比例，理由记在 `#863`。
 - 应用面 `web`/`admin` 仍是 `4e8bb0d0`：本次没有 Web 侧改动，按「两面同 tag」只覆盖 Python 面。
 
 回滚只撤体检器，不碰业务状态：

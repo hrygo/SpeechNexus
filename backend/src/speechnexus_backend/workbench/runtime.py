@@ -746,6 +746,19 @@ def create_runtime_app(
     )
     objects = _object_zone(settings)
     client = _speech_client(settings)
+    if client is None or objects is None:
+        # `disabled` in the capability report means this *deployment* did not configure
+        # the saved-asset zone -- the code has the routes. Name the keys here so an
+        # operator reads a wiring gap, not a missing feature (#1354).
+        _log.warning(
+            "workbench: transcription reported disabled because the saved-asset zone is "
+            "unconfigured; set all five or none: "
+            "SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL, "
+            "SPEECHNEXUS_WORKBENCH_OBJECT_ENDPOINT, "
+            "SPEECHNEXUS_WORKBENCH_OBJECT_BUCKET, "
+            "SPEECHNEXUS_WORKBENCH_OBJECT_ACCESS_KEY, "
+            "SPEECHNEXUS_WORKBENCH_OBJECT_SECRET_KEY"
+        )
     # The intranet text LLM stays off until the deployment names an approved loopback or
     # private endpoint, a pinned model and the qualification it relies on. The adapter
     # checks the endpoint, so a public host fails at startup rather than at first use.

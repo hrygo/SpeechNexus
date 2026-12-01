@@ -54,8 +54,11 @@
 ### 步骤 3｜把 C 的事实接成回归证据（0.5 人日）
 
 - 网关 `engine_reachability` 事实（`#1351`）在部署后必须为 `ok`；体检器同一条目必须为 `ok`。
-- 判据：`docker stop shim` → 网关事实 10 s 内变 `unreachable`、`/readyz` 非 200、体检器
-  `engine_reachability` 变 `problem`；`docker start shim` → 一个周期内回 `ok`。
+- 判据：`docker stop shim` → 网关事实一个周期内变 `reachable=false`、体检器
+  `engine_reachability` 变 `problem`、`/readyz` **仍为 200**；`docker start shim` → 一个周期内回绿。
+  `/readyz` 保持 200 是 C 的决定（见 §四之一）：就绪讲控制面，引擎可达性是能力红灯，
+  引擎容器重启期间 abort/恢复仍须可用。本步骤初稿曾把「`/readyz` 非 200」写成判据，
+  与 C 的决定冲突，以 C 为准。
   这一条是 B 的**验收器**，不再需要人手判断「注入有没有生效」。
 
 ### 步骤 4｜每实例 Service 的显式化（1 人日）

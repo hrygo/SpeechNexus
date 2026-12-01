@@ -153,7 +153,42 @@ scope: "#1280 #1282 #1283 #1286 #1248 #1295 #1299 #1301"
 7. **`render-config.py` 的端到端渲染。** 现有守卫只读文本并检查派生关系，没有 CI 真的跑一次 `--topology in-cluster`；这是 §8 规则最明确的缺口。
 8. **漂移时长（31 小时）与部分现场时序。** 属于运行历史，仓库只保留结论与判据。
 
-## 16. 可复用的检查清单
+## 16. 授权面也是发布面：两面同 tag 是必要条件，不是充分条件
+
+**现象.** 发布 `speechnexus-python:4e8bb0d0-r1`（含 `0073`/`0074`：取消对账账本新增
+`judged_at_us`）后，两面 tag 一致、镜像都在跑、`/readyz` 全绿，`job-cancellation`
+CronJob 却从 `03:04` 起每分钟失败一次、连失 6 次，报 `Job cancellation reconciliation
+unavailable.` 退 1。查 `information_schema.column_privileges`：`sn_job_dispatch` 在新列
+`speech_job_cancellation_reconciliations.judged_at_us` 上**只有 `SELECT`**，而 worker 的
+`UPDATE … SET judged_at_us` 需要对应列的 `UPDATE`。重放 289 条声明式 GRANT
+（`provision-job-roles.py --print-statements` 管道进 owner 的 `psql`）后，`03:11:05Z` 起恢复。
+
+**代价.** 镜像与 tag 都「对」，判据全绿，坏的是**授权面**——它不在镜像里，也不在
+`versions.env` 里。这类失败的发现成本极高：现象像「worker 崩了」，日志只给 `42501`，
+不点名缺哪一列；而同一批里新建的只读诊断身份（`sn_cancellation_debt_reader`）反而因为
+`SELECT` 齐全显得正常。**「两面同 tag」只保证代码一致，不保证新代码能写它要写的列。**
+
+**规则.**
+
+1. 发布一个**加列/改列**的迁移时，同一批里核对「谁要写它」：把每个写入身份（worker、
+   api、gateway、结算、取消对账）在 `column_privileges` 上的写权限与新列对齐，缺什么就
+   重放什么；授权声明（`*_grants`）与迁移同批评审、同批发布。
+2. 授权面从声明函数派生，不手写 `GRANT`：升级路径是重放声明面，而不是按报错逐条补。
+3. 只读诊断身份要能证明它**只读**：本轮的 `abandoned_judgments` 接真身份时，同一份
+   `cancellation_debt_reader_grants` 既给出读面（含 `judged_at_us`），又给「降权即
+   `unavailable`」的注入判据（撤销 `SELECT` → 退 3，恢复 → `ok`）——读面可用与越权是两件事，
+   两边都要能被证明。
+4. 体检器要把这类事实变成红：`image_parity` 现在是双向的（跑的东西必须有声明、声明的东西
+   必须有人跑），`abandoned_judgments` 不再是 `not_configured` 的占位——**「没配」是一种
+   诚实（`not_configured`），「配了读不到」是 `unavailable`（退 3），两者不能混**。
+
+检查点：[`provision-job-roles.py`](../../scripts/dev-env/provision-job-roles.py) 与
+[`provision-roles.py`](../../deploy/cluster/provision-roles.py) 是授权面的声明入口；
+[`job_cancellation_fence_schema.py`](../../backend/src/speechnexus_backend/speech/infrastructure/job_cancellation_fence_schema.py)
+的 `cancellation_debt_reader_grants` 是取消对账读面的唯一来源；判据与四种注入见
+[运行态体检手册](../operations/runtime-health.md)。
+
+## 17. 可复用的检查清单
 
 以下句子可以直接作为 PR 检查项使用，细节与证据在上文对应小节：
 
@@ -168,4 +203,6 @@ scope: "#1280 #1282 #1283 #1286 #1248 #1295 #1299 #1301"
 9. 派生清单只有一个来源，并有摘要/列集/授权面的机器检查。
 10. 探针报告清理结果；没有留下需要人工清理的共享状态。
 11. 运行态地址与代次来自生成点或账本，有 `--check` 与告警。
+12. 加列/改列的迁移与「谁要写这一列」的授权重放同批发布（§16）；只读身份另有「降权即
+    `unavailable`」的注入判据。
 12. 交付说明分「已实现 / 已验证 / 未验证」，撤回与放弃都有替代事实。

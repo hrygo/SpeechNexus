@@ -350,6 +350,23 @@ class ImageParityCheckTests(unittest.TestCase):
         # containers; only a reason that keeps the container from starting is one.
         self.assertEqual(result.status, "ok", result.problems)
 
+    def test_a_declared_image_that_nothing_runs_is_named(self) -> None:
+        document = _healthy_host_facts()
+        document["versions_env"] += "GATEWAY_WEB_IMAGE=speechnexus-gateway-web:4e8bb0d0\n"
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        # The other direction of the same rule: a key that pins an image no unit runs is
+        # a second authority drifting from the plane -- a typo reads as "declared, fine".
+        self.assertEqual(result.status, "problem")
+        self.assertTrue(
+            any(
+                "GATEWAY_WEB_IMAGE" in problem and "speechnexus-gateway-web:4e8bb0d0" in problem
+                for problem in result.problems
+            ),
+            result.problems,
+        )
+
     def test_without_host_facts_the_check_says_so_instead_of_passing(self) -> None:
         result = runtime_check.check_image_parity(runtime_check.HostFacts(), repo_root=ROOT)
         self.assertEqual(result.status, "host_only")
@@ -483,7 +500,10 @@ class MainTests(unittest.TestCase):
     def test_a_problem_makes_the_exit_non_zero_and_names_the_check(self) -> None:
         document = _healthy_host_facts()
         document["compute_containers"] = [
-            {"Names": "gateway", "Image": "speechnexus-python:old-tag-r1"}
+            {"Names": "gateway", "Image": "speechnexus-python:old-tag-r1"},
+            # The controller stays observed: this case injects exactly one defect (a
+            # tag mismatch) and a second finding would hide which one the exit code means.
+            {"Names": "controller", "Image": "speechnexus-node-controller:72986f61"},
         ]
         code, payload = self._run(document)
         self.assertEqual(code, 1, payload)

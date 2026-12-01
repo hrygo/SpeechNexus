@@ -329,9 +329,11 @@ def check_image_parity(
             )
     declared = _declared_images(versions)
     for key, image in expected_versions.items():
-        declared[_repository(image)] = rendered.get(key, image) if rendered else image
+        resolved = rendered.get(key, image) if rendered else image
+        declared[_repository(resolved)] = (key, resolved)
     problems.extend(_app_pod_problems(facts.app_pods, declared))
     problems.extend(_compute_container_problems(facts.compute_containers, expected_versions))
+    problems.extend(_declared_unobserved(declared, facts.app_pods, facts.compute_containers))
     return _verdict(
         "image_parity",
         problems,
@@ -359,7 +361,7 @@ def _repository(image: str) -> str:
     return name
 
 
-def _declared_images(versions: Mapping[str, str]) -> dict[str, str]:
+def _declared_images(versions: Mapping[str, str]) -> dict[str, tuple[str, str]]:
     """Every ``*_IMAGE`` versions.env declares, keyed by repository.
 
     The key set comes from the file, not from a second list here: a front end joins
@@ -368,17 +370,19 @@ def _declared_images(versions: Mapping[str, str]) -> dict[str, str]:
     ``image_parity`` used to compare only the Python image, so both Web Deployments
     sat in ``ImagePullBackOff`` for a day with the check still green.
     """
-    declared: dict[str, str] = {}
+    declared: dict[str, tuple[str, str]] = {}
     for key, value in versions.items():
         if not key.endswith("_IMAGE"):
             continue
         image = (value or "").strip()
         if image:
-            declared[_repository(image)] = image
+            declared[_repository(image)] = (key, image)
     return declared
 
 
-def _app_pod_problems(pods: Mapping[str, Any] | None, declared: Mapping[str, str]) -> list[str]:
+def _app_pod_problems(
+    pods: Mapping[str, Any] | None, declared: Mapping[str, tuple[str, str]]
+) -> list[str]:
     if pods is None or not declared:
         return []
     problems: list[str] = []
@@ -392,7 +396,8 @@ def _app_pod_problems(pods: Mapping[str, Any] | None, declared: Mapping[str, str
             continue
         for container in item.get("spec", {}).get("containers") or ():
             image = str(container.get("image", ""))
-            expected = declared.get(_repository(image))
+            entry = declared.get(_repository(image))
+            expected = entry[1] if entry is not None else None
             if expected is not None and image != expected:
                 problems.append(
                     f"app-plane Pod {name} runs {container.get('name')} on {image}, but "
@@ -443,6 +448,50 @@ def _compute_container_problems(
                 f"{expected.get('CONTROLLER_IMAGE')}"
             )
     return problems
+
+
+def _observed_repositories(
+    pods: Mapping[str, Any] | None, containers: Sequence[Mapping[str, Any]] | None
+) -> set[str]:
+    """Every repository some Pod spec or compute container names, whatever its phase.
+
+    Terminal Pods count: the image exists and did run, so a declaration it backs is not
+    dangling. The point of the set is "does anything reference this declaration at all".
+    """
+    observed: set[str] = set()
+    for item in (pods or {}).get("items") or ():
+        for container in item.get("spec", {}).get("containers") or ():
+            image = str(container.get("image", "")).strip()
+            if image:
+                observed.add(_repository(image))
+    for container in containers or ():
+        image = str(container.get("Image") or container.get("image") or "").strip()
+        if image:
+            observed.add(_repository(image))
+    return observed
+
+
+def _declared_unobserved(
+    declared: Mapping[str, tuple[str, str]],
+    pods: Mapping[str, Any] | None,
+    containers: Sequence[Mapping[str, Any]] | None,
+) -> list[str]:
+    """A declaration nothing runs is a second authority drifting from the plane.
+
+    The forward walk catches a Pod on a tag nothing declared; this one catches the
+    other direction, so ``versions.env`` cannot grow an ``*_IMAGE`` that belongs to no
+    Deployment, container or Job. Without it a typo in a key name reads as "declared and
+    fine" while the unit it was meant to pin runs on whatever the manifest hard-codes.
+    """
+    if pods is None:
+        return []
+    observed = _observed_repositories(pods, containers)
+    return [
+        f"versions.env declares {key}={image} but no Pod or compute container runs it; "
+        f"either the unit is missing from the manifests or the key is dead"
+        for repository, (key, image) in sorted(declared.items())
+        if repository not in observed
+    ]
 
 
 def _pod_count(pods: Mapping[str, Any] | None) -> int:

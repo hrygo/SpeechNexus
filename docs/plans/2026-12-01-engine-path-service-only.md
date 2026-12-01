@@ -27,7 +27,7 @@
 
 | # | 决策 | 选项 | 建议 |
 | --- | --- | --- | --- |
-| D1 | 网关端点文件里的 `address` 取什么 | (a) 保留 `127.0.0.1` + 强制 shim；(b) 直接写 `engine-asr-1`（Service 名）；(c) 写 ClusterIP | **(b)**：Service 名是唯一稳定形态，Pod IP 与 ClusterIP 都会换代；但它要求网关能解析集群 DNS |
+| D1 | 网关端点文件里的 `address` 取什么 | (a) 保留 `127.0.0.1` + 强制 shim；(b) 直接写 `engine-asr-1`（Service 名）；(c) 写 ClusterIP | **定案 (c)**（2026-12-01 改判，见下）：网关在宿主网络，宿主与宿主网络容器都没有集群 DNS——`getent hosts engine-asr-1` 与容器内解析同一失败，而 `http://<ClusterIP>:18190/health` 返回 200。(b) 需要给宿主侧新增解析（CoreDNS 上游 / hostAliases / stub）来解决渲染器已能解决的问题，且 hostNetwork 下改 `/etc/hosts` 是动宿主共享文件。ClusterIP 换代由渲染器负责：唯一生成点 + `render-gateway-endpoint.py --check` 报漂移 |
 | D2 | shim 的去留 | (a) 保留且强制；(b) 简化成纯转发、去掉额外语义；(c) 删除，网关直拨 Service | 建议 **先 (a) 到 (b)**，(c) 单独一片：删除要先把「集群 DNS 对 host 网络容器可用」验证清楚 |
 | D3 | 每实例 Service 的命名 | 现有 `engine-asr-1`；多实例时 `engine-<pool>-<n>` | 沿用现有命名，渲染器已按实例渲染 |
 | D4 | 校验发生在哪 | (a) 网关启动即校验「端点解析到 Service」；(b) 部署脚本校验；(c) 两者 | **(a) + (b)**：启动校验给出拒绝，脚本校验在 apply 前拦住 |
@@ -41,8 +41,8 @@
 - 渲染器把 `controlled_endpoint_file` 的 `address` 从「宿主回环」改成可配置项，默认取
   `render-config.py` 里已有的引擎地址常量（`ENGINE_SERVICE_HEALTH_URL` 的 host 部分），不再
   手写。
-- 网关加载端点时校验：`address` 必须属于「部署允许的引擎地址集合」（Service 名或主机名，
-  由同一处配置给出），否则拒绝启动并点名值。
+- 网关加载端点时校验：`address` 必须属于「部署允许的引擎地址集合」（`SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES`，
+  未声明时只允许回环），否则拒绝启动并点名值与允许集合；越界的出口写在拒绝消息里，不依赖该服务。
 - 判据：把端点文件改成任意 Pod IP → 网关启动失败并打印该值与允许集合；恢复即启动。
 
 ### 步骤 2｜shim 语义收窄（0.5 人日）
@@ -100,14 +100,21 @@
 ## 四之一、B 完成的硬条件（2026-12-01 追加）
 
 B 的验收器是 C 的事实，所以完成判定加一条：**C 的 `engine_reachability` 必须能从「直拨 Service」
-路径上取到事实**。具体地——把 shim 摘出链路后（D2 的删除态或临时旁路），网关仍要能按 D1 的
-Service 名解析并探到 `/health`，`GET /engine-reachability` 返回 `observed/reachable=true`，
+路径上取到事实**。具体地——把 shim 摘出链路后（D2 的删除态或临时旁路），网关按 D1 的 ClusterIP
+探到 `/health`，`GET /engine-reachability` 返回 `observed/reachable=true`（`address` 为 ClusterIP），
 体检器的同名条目同为 `ok`；只证明「经 shim 时能探测」不算 B 完成，那样 B 等于没验收。
 
 ## 五、风险与不做的事
 
-- **不删除 shim 就宣布 B 完成**：删除 `shim` 需先证明 host 网络容器能解析集群 DNS；若不能，
-  保留 shim 并把它的目标写死成 Service 名，同样满足「唯一路径」。
+- **D1 取 ClusterIP 的取舍（2026-12-01 定案）**：网关跑在宿主网络，宿主与宿主网络容器都没有集群 DNS
+  （`getent hosts engine-asr-1` 失败、容器内同失败），所以 (b)「写 Service 名」在当前拓扑上不可实施；
+  ClusterIP 一跳实测可达（`/health` 200）。代价只有一个：`svc/engine-asr-*` 重建会换 ClusterIP，
+  因此重建后必须重跑渲染 + `--check` + 重启网关，流程写在
+  [deploy/cluster/README.md](../../deploy/cluster/README.md)「引擎地址链」。
+  **若网关将来移入集群内（Pod 网络），D1 应改回 Service 名**：(b) 的 DNS 前提那时自动成立，
+  它的成本也随之消失。这不是对 (b) 的永久否决。
+- **不删除 shim 就宣布 B 完成**：删除 `shim` 仍需一次「摘掉直拨」的完整演练（硬条件见 §四之一）；
+  若届时仍不能直拨，保留 shim 并把目标写成渲染出的地址，同样满足「唯一路径」。
 - **不改引擎 Pod 的生命周期**：全程不重启引擎（bare Pod，`restartPolicy: Never`）。
 - **不动 NetworkPolicy 作为主手段**：它在 `speechnexus` 命名空间当前不生效（实测 deny-all 后
   pod→pod `/health` 仍 200），B 的判据不依赖它。
@@ -123,3 +130,6 @@ Service 名解析并探到 `/health`，`GET /engine-reachability` 返回 `observ
 4. 延迟采样落盘，中位数/p95 可复现（步骤 5）。
 5. 回退演练一次成功且记录耗时（步骤 6）。
 6. 文档同批更新，`check-doc-refs.py` 通过（步骤 7）。
+7. 端点文件的 ClusterIP 只来自渲染值：把地址改一个字节 → `--check` 红并退出 1（D1 定案的注入）。
+8. Service 重建后的流程可照做：重跑渲染 → `--check` → 重启网关，并用 `GET /engine-reachability`
+   确认网关手上的地址（D1 定案的运行成本）。

@@ -22,11 +22,13 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import re
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+from collections.abc import Iterator
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -146,6 +148,39 @@ class RenderGatewayEndpointTests(unittest.TestCase):
                 self.assertEqual(self.document.read_text(encoding="utf-8"), before)
                 self.assertIn("declared", result.stderr)
 
+    def test_a_stale_cluster_ip_is_red_after_the_service_is_rebuilt(self) -> None:
+        """The Service rebuild path: one byte of the rendered address moves.
+
+        `svc/engine-asr-*` recreation changes the ClusterIP, so the endpoint file can be
+        one byte away from the deployment's fact while everything else looks normal.
+        `--check` must exit 1 and name both values -- that is the only mechanism that
+        keeps an operator from shipping the old address (D1 定案 (c)).
+        """
+        rendered = json.loads(json.dumps(DOCUMENT))
+        rendered["address"] = "10.43.25.107"
+        self.document.write_text(json.dumps(rendered), encoding="utf-8")
+        self._run("--mode", "direct", "--file", str(self.document), "--values", str(self.values))
+        # A rebuilt Service hands out 10.43.25.108: the file is now one byte stale.
+        stale = json.loads(self.document.read_text(encoding="utf-8"))
+        stale["address"] = "10.43.25.108"
+        self.document.write_text(json.dumps(stale), encoding="utf-8")
+        before = self.document.read_text(encoding="utf-8")
+
+        result = self._run(
+            "--mode",
+            "direct",
+            "--check",
+            "--file",
+            str(self.document),
+            "--values",
+            str(self.values),
+        )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("10.43.25.108", result.stderr)
+        self.assertIn("10.43.25.107", result.stderr)
+        self.assertEqual(self.document.read_text(encoding="utf-8"), before)
+
     def test_check_agrees_after_rendering(self) -> None:
         self._run("--mode", "shim", "--file", str(self.document), "--values", str(self.values))
 
@@ -155,6 +190,67 @@ class RenderGatewayEndpointTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0)
         self.assertIn("matches", result.stdout)
+
+
+class NoHandWrittenEngineAddressTests(unittest.TestCase):
+    """The engine hop address has one source: the rendered values.
+
+    A ClusterIP typed into a manifest or script survives a Service rebuild and re-creates
+    exactly the drift `--check` exists to catch, so the declaration forms are checked
+    directly: an ``address`` field in a shipendpoint document and an ``ENGINE_ADDRESS``
+    assignment may name the loopback hop (a deployment that dials the Service directly
+    declares it at run time, from the rendered values), never a literal ClusterIP.
+    Documents may quote an observed address as evidence, and `.example.json` files hold
+    placeholders that the assembly checker requires an operator to replace.
+    """
+
+    ROOTS: tuple[str, ...] = ("deploy", "scripts/dev-env")
+    SUFFIXES: frozenset[str] = frozenset({".json", ".yaml", ".yml", ".py", ".sh", ".env"})
+    ADDRESS_FIELD = re.compile(r'"address"\s*:\s*"([0-9.]+)"')
+    ENGINE_ADDRESS = re.compile(r"ENGINE_ADDRESS=([0-9.]+)")
+    LOOPBACK: frozenset[str] = frozenset({"127.0.0.1"})
+
+    def _documents(self) -> Iterator[Path]:
+        for root in self.ROOTS:
+            for path in sorted((ROOT / root).rglob("*")):
+                if path.suffix not in self.SUFFIXES or "example" in path.name:
+                    continue
+                if "runtime" in path.parts:
+                    continue
+                if not path.is_file():
+                    continue
+                yield path
+
+    def test_no_shipendpoint_document_carries_a_cluster_ip(self) -> None:
+        offenders: list[str] = []
+        for path in self._documents():
+            text = path.read_text(encoding="utf-8", errors="replace")
+            patterns = [self.ADDRESS_FIELD]
+            # `versions.env` *is* the single declaration point (gitignored, one line per
+            # install fact), so the address is expected there and nowhere else.
+            if path.name != "versions.env":
+                patterns.append(self.ENGINE_ADDRESS)
+            for pattern in patterns:
+                for match in pattern.finditer(text):
+                    if match.group(1) not in self.LOOPBACK:
+                        offenders.append(f"{path.relative_to(ROOT)}: {match.group(0)}")
+        self.assertEqual(offenders, [], "\n".join(offenders))
+
+    def test_the_renderer_is_the_only_writer_of_the_address_pair(self) -> None:
+        """Only the renderer may write the endpoint file's address pair.
+
+        Any other writer would bypass the single declaration point, so the check looks
+        for the field names in the code that touches endpoint documents.
+        """
+
+        writers = [
+            path.relative_to(ROOT).as_posix()
+            for path in self._documents()
+            if path.name != "render-gateway-endpoint.py"
+            and "render-gateway-endpoint" in path.read_text(encoding="utf-8", errors="replace")
+            and '["address"] =' in path.read_text(encoding="utf-8", errors="replace")
+        ]
+        self.assertEqual(writers, [], "\n".join(writers))
 
 
 class ShimTargetTests(unittest.TestCase):

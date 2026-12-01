@@ -503,6 +503,33 @@ python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 声明的集合里；未声明时只允许回环地址——所以把 Pod IP
 写进端点文件会让网关**拒绝启动并点名该值与允许集合**，而不是悄悄换一条引擎路径。
 
+### Service 重建后的必做步骤
+
+网关按 ClusterIP 找引擎（网关在宿主网络，宿主与宿主网络容器都没有集群 DNS，`engine-asr-1` 这类
+Service 名解析不了），所以 `svc/engine-asr-*` 一经重建就换地址，而**网关在启动时校验并缓存目标**。
+重建后按这三步收尾，缺任一步都是「文档说新地址、运行态还在老地址」：
+
+```bash
+# 1. 重渲染端点文件（唯一生成点：versions.env 的 ENGINE_ADDRESS）
+python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
+  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
+# 2. 漂移检测（退出 1 = 文件仍指旧地址，别跳过）
+python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
+  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
+# 3. 重启网关让新高照生效（引擎 Pod 不动）
+cd .runtime/cluster && docker compose -p speechnexus-cluster-compute \
+  --env-file compute.env -f compute/compose.yaml up -d --force-recreate --no-deps gateway
+```
+
+确认网关手上是哪一个地址（一条命令，`address`/`port` 即当前配置，`last_error` 会点名旧地址）：
+
+```bash
+curl -s http://127.0.0.1:8010/engine-reachability
+```
+
+直拨 Service 的形态（`--mode direct`）只在从端点文件里去掉 shim 一跳时使用；`--check` 同一条命令
+在两种模式下都工作，所以切换形态不换判据。
+
 端点里的 `target.instance_generation` **不由人手填**：它是账本事实
 （`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程
 `stale_instance_generation`，而只读侧仍报 `valid`（#1291）。换代或重建后按顺序做：

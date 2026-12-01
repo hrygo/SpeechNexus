@@ -397,9 +397,11 @@ Job 已是 `cancelled` 是另一条分支，判定它的是**容量结论而不�
    `cancellation_debt: unavailable (not configured)`，其余一切照常。四路读取（含 Job 级
    降级形态）都只读 `cancellation_debt_reader_grants` 声明的列：迁移 `0060`、`0061` 与
    `0062` 只新增或替换索引（DDL），不新增表权限，也不会顺手给 `sn_api` 加表权限。该函数
-   授予的账本列是五列：`job_id`、`settled_at_us`、`last_outcome`、`next_check_at_us` 与
-   `attempts`——最后两列是「下一次领取在何时」与「已经重试过几次」，属于调度与重试记账，
-   不含请求内容。**升级后必须重跑该函数**：旧的四列授权读不到 `attempts`，探针会退化为
+   授予的账本列是六列：`job_id`、`settled_at_us`、`last_outcome`、`next_check_at_us`、
+   `attempts` 与 `judged_at_us`——前三列是「已经重试过几次」与「停在哪一刻」这类调度与重试
+   记账（`judged_at_us` 是 `0073` 加的审计时刻，`abandoned_judgments` 用它报 `exhausted` 的
+   判定时间），不含请求内容。**升级后必须重跑该函数**：旧的四列/五列授权读不到
+   `attempts` 或 `judged_at_us`，探针会退化为
    `unavailable (permission)`（与其它漏授权形态相同，不影响 `/readyz`）。
 
    detail 的形态对应探针能读到多少：

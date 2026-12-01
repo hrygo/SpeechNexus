@@ -318,6 +318,6 @@ def test_the_debt_reader_is_granted_the_counter_it_compares() -> None:
     grants = " ".join(
         fence_schema.cancellation_debt_reader_grants("speech", "cancellation_debt_reader")
     )
-    assert "settled_at_us, last_outcome, next_check_at_us, attempts" in grants, (
+    assert "settled_at_us, last_outcome, next_check_at_us, attempts, judged_at_us" in grants, (
         "the read face compares attempts against the ceiling, so the reader needs it"
     )

@@ -177,8 +177,12 @@ def cancellation_debt_reader_grants(schema: str, role: str) -> tuple[str, ...]:
     return (
         f'GRANT USAGE ON SCHEMA "{schema}" TO "{role}"',
         f'GRANT SELECT (job_id, accepted_at_us) ON "{schema}".{TABLE} TO "{role}"',
-        f"GRANT SELECT (job_id, settled_at_us, last_outcome, next_check_at_us, attempts) "
-        f'ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
+        # ``judged_at_us`` is the instant an ``exhausted`` row stopped being claimable
+        # (#1323): the readiness report prints it beside the count, so the reader has
+        # to see the column or the detail degrades to "unavailable" on a permission
+        # error. Still read-only: no reconciliation column here is writable.
+        f"GRANT SELECT (job_id, settled_at_us, last_outcome, next_check_at_us, attempts, "
+        f'judged_at_us) ON "{schema}".{RECONCILIATION_TABLE} TO "{role}"',
         f'GRANT SELECT (job_id, state, updated_at_us) ON "{schema}".speech_jobs TO "{role}"',
         f"GRANT SELECT (lease_id, operation_id, lease_state) "
         f'ON "{schema}".admission_leases TO "{role}"',

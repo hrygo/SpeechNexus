@@ -37,7 +37,7 @@ TARGET = ROOT / ".runtime/cluster/compose.env"
 COMPUTE = ROOT / ".runtime/cluster/compute.env"
 LITERAL = re.compile(r"change-me[-a-z0-9]*")
 
-DISABLE_ROLES = {
+PROVISIONED_ROLES = {
     "SPEECHNEXUS_DISABLE_SCAN_ROLE_PASSWORD": (
         "SPEECHNEXUS_DISABLE_DATABASE_URL",
         "sn_disable_scan",
@@ -45,6 +45,14 @@ DISABLE_ROLES = {
     "SPEECHNEXUS_DISABLE_SETTLE_ROLE_PASSWORD": (
         "SPEECHNEXUS_DISABLE_SETTLEMENT_DATABASE_URL",
         "sn_disable_settle",
+    ),
+    # The readiness checker's cancellation-debt detail (abandoned_judgments). Optional
+    # by design: an installation that leaves the key unset reports `not_configured`,
+    # which is honest; this script provides the password and DSN once so an
+    # installation that wants the detail does not hand-edit a credential.
+    "SPEECHNEXUS_CANCELLATION_DEBT_READER_ROLE_PASSWORD": (
+        "SPEECHNEXUS_READINESS_CANCELLATION_DSN",
+        "sn_cancellation_debt_reader",
     ),
 }
 
@@ -60,11 +68,17 @@ def parse(text: str) -> dict[str, str]:
     return values
 
 
-def ensure_disable_roles(text: str) -> str:
-    """Give the two binding-disable roles a password and a DSN, once."""
+def ensure_provisioned_roles(text: str) -> str:
+    """Give every role outside the example file a password and a DSN, once.
+
+    The binding-disable workers and the readiness checker's cancellation-debt
+    detail are not in the reference example, so this script supplies them: one
+    random password per role, the DSN that inlines it, and no comment marker an
+    operator has to remember to remove.
+    """
     values = parse(text)
     lines = text.splitlines()
-    for password_key, (dsn_key, role) in DISABLE_ROLES.items():
+    for password_key, (dsn_key, role) in PROVISIONED_ROLES.items():
         password = values.get(password_key)
         if not password:
             password = secrets.token_urlsafe(32)
@@ -202,7 +216,7 @@ def main() -> int:
     COMPUTE.parent.mkdir(parents=True, exist_ok=True)
 
     if TARGET.exists():
-        text = ensure_disable_roles(TARGET.read_text())
+        text = ensure_provisioned_roles(TARGET.read_text())
         unchanged = text == TARGET.read_text()
         TARGET.write_text(text)
         TARGET.chmod(0o600)
@@ -216,7 +230,7 @@ def main() -> int:
         leftover = LITERAL.findall(text)
         if leftover:
             raise SystemExit(f"unreplaced placeholders remain: {sorted(set(leftover))}")
-        text = ensure_disable_roles(text)
+        text = ensure_provisioned_roles(text)
         TARGET.write_text(text)
         TARGET.chmod(0o600)
         print(f"wrote {TARGET} with {len(replacements)} generated secrets")

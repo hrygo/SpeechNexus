@@ -16,7 +16,7 @@ This module replays that shape on a real PostgreSQL at the shipped migration hea
 2. assert the symptom with the **production face**, not a copy of it: the probe's
    `attempts`-reading statements fail with `SQLSTATE 42501`, and `/readyz`'s
    `cancellation_debt` detail is `unavailable (permission)`; the identity then issues the
-   same five columns directly, which is what reproduces the error text the page cites;
+   same six columns directly, which is what reproduces the error text the page cites;
 3. assert that it is **still** broken before the re-run -- without this line the module
    would pass in a world where the re-run was never needed, which is the whole risk
    #1058 names;
@@ -83,17 +83,20 @@ pytestmark = [pytest.mark.integration]
 ROOT = Path(__file__).resolve().parents[2]
 CHECKLIST = ROOT / "docs/releases/unreleased.md"
 ITEM_2 = "### 2. "
-#: What `/readyz` says when the probe identity cannot read the ledger's fifth column.
+#: What `/readyz` says when the probe identity cannot read the ledger's schedule columns.
 UNREADABLE = "cancellation_debt: unavailable (permission)"
-#: The columns `v0.1.0`'s grant covered; `attempts` is the fifth this slice adds.
+#: The columns `v0.1.0`'s grant covered. Two came later: ``attempts`` (the retry ceiling
+#: behind "retrying at attempt ceiling") and ``judged_at_us`` (the instant an exhausted row
+#: stopped being claimable, which the abandoned-judgments detail prints beside its count).
 V010_COLUMNS = ("job_id", "settled_at_us", "last_outcome", "next_check_at_us")
+V010_MISSING = ("attempts", "judged_at_us")
 #: A claim time in the past keeps the seeded row ``due now``, so the recovered sentence
 #: carries no wall-clock arithmetic and two reads of the same row are equal.
 DUE_US = 1_000_000
 #: ``attempts`` at the storage bound: the recovered sentence then prints the counter fact
 #: (``retrying at attempt ceiling``), which is the value the missing grant hid. A mid-range
 #: count would still be read and still fail under the old ACL, but it would not appear in
-#: the detail, so the assertion could not show the fifth column arriving.
+#: the detail, so the assertion could not show the schedule columns arriving.
 ATTEMPTS = 64
 SHELL_TIMEOUT_SECONDS = 300
 
@@ -178,11 +181,14 @@ def _readable_columns(box: CancelSandbox) -> set[str]:
 def _downgrade_to_v010(box: CancelSandbox) -> None:
     """Leave exactly the four ledger columns `v0.1.0` provisioned.
 
-    The grant is column-level, so the whole difference between the two releases is one
-    column: revoking ``attempts`` restores the ACL an upgraded deployment still holds.
+    The grant is column-level, so the whole difference between the two releases is the two
+    columns later slices added: revoking ``attempts`` and ``judged_at_us`` restores the ACL
+    an upgraded deployment still holds. Revoking only one of them would leave a readable
+    column that no release of that vintage granted, and the detail would look configured.
     """
     box.execute(
-        f'REVOKE SELECT (attempts) ON "{box.schema}".{RECONCILIATION_TABLE} FROM "{box.role}"'
+        f"REVOKE SELECT ({', '.join(V010_MISSING)}) "
+        f'ON "{box.schema}".{RECONCILIATION_TABLE} FROM "{box.role}"'
     )
     assert _readable_columns(box) == set(V010_COLUMNS), _readable_columns(box)
 
@@ -221,7 +227,7 @@ def _readyz_detail(box: CancelSandbox) -> ProbeResult:
 
 
 def _denied_statement(box: CancelSandbox) -> str:
-    """The five columns the probe reads, issued directly by the probe identity.
+    """The six columns the probe reads, issued directly by the probe identity.
 
     Shaped like the probe instead of being its statement: the probe's whole sentence is
     ``_DEBT``, while this is the ledger slice of it. It exists to reproduce the error text
@@ -232,7 +238,7 @@ def _denied_statement(box: CancelSandbox) -> str:
         connection.execute(f'SET search_path TO "{box.schema}", pg_catalog')
         with pytest.raises(psycopg.errors.InsufficientPrivilege) as denied:
             connection.execute(
-                f"SELECT {', '.join(V010_COLUMNS)}, attempts "
+                f"SELECT {', '.join(V010_COLUMNS)}, {', '.join(V010_MISSING)} "
                 f'FROM "{box.schema}".{RECONCILIATION_TABLE}'
             )
     assert denied.value.sqlstate == "42501", denied.value.sqlstate

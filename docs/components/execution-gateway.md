@@ -391,9 +391,16 @@ custom 命令缺少 `voice_material` 或 `reference_text`、参数形状不符�
 | `lease_not_active` | 本地截止时间已过，worker 未外发 | `failed` | `not_required` | NULL | 否 | 否 |
 | `policy_or_resource_disabled` | worker 未接受或队列已满；本地 guard 评估故障；本地命令文档读取失败 | `failed` | `not_required` | NULL | 否 | 否 |
 | `gateway_barrier_fenced` | 入口屏障拒绝，未外发 | `failed` | `not_required` | NULL | 否 | 否 |
+| `engine_unreachable` | 自身配置的引擎端点已被周期探针判为不可达，外发前即拒绝（什么都没发出） | `failed` | `not_required` | NULL | 否 | 否 |
 | `engine_transport_unknown` | 外发后响应丢失；外发后本地异常；阶段运行期存储/网络故障（无法证明引擎前） | `unknown_quarantined` | `quarantined` | 外发时非空；崩溃窗口可为空 | 是 | 是 |
 | `cancellation_unconfirmed` | 中止请求无法确认停止 | `unknown_quarantined` | `quarantined` | 同上 | 是 | 是 |
 | `execution_cleanup_pending` | 引擎明确 4xx 拒绝；成功结果缺少可信停止证据 | `unknown_quarantined` | `quarantined` | 同上 | 是 | 是 |
+
+`engine_unreachable` 只由「已落定的否定事实」触发：网关自己的周期探针（`GET /engine-reachability`
+读的就是同一份事实）报 `reachable=false` 时，提交路径在**外发前**拒绝，执行以
+`failed`/`not_required`、`dispatched_at=NULL`、零容量闭合，读者无需协调、可在事实转绿后重试。
+事实缺失（探针未跑冷启动、读数为空）不是拒绝：那一刻没有反证，仍由真实调用给出终态。
+这一条区分必须写死——「拿不到事实」与「拿到相反事实」在 `_unreachable_engine_fact()` 里是两个分支。
 
 `engine_transport_unknown` 只属于“可能已外发且结果未知”的桶，不再承接任何本地未外发失败；
 `invalid_execution_request` 只属于“确定未外发且容量已释放”的桶，不再用于已外发后的引擎拒绝。

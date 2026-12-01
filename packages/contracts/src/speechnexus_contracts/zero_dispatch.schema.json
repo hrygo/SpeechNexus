@@ -903,6 +903,7 @@
     },
     "External_internal_execution_control_openapi_yaml_ExecutionErrorCode": {
       "type": "string",
+      "description": "Closed vocabulary of refusal and terminal reasons. `engine_unreachable` is a\nrefusal-only code: the gateway proved, before sending anything, that its own\nconfigured engine endpoint does not answer. It never describes an execution\nwhose engine request may exist, so readers may treat it as unsent (no\ncapacity held, no reconciliation) and retry once the fact turns reachable.\n",
       "enum": [
         "stale_fencing_token",
         "gateway_barrier_fenced",
@@ -911,6 +912,7 @@
         "instance_draining",
         "lease_not_active",
         "policy_or_resource_disabled",
+        "engine_unreachable",
         "engine_transport_unknown",
         "cancellation_unconfirmed",
         "execution_cleanup_pending",

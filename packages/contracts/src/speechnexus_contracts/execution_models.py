@@ -117,6 +117,7 @@ type ExecutionErrorCode = Literal[
     "instance_draining",
     "lease_not_active",
     "policy_or_resource_disabled",
+    "engine_unreachable",
     "engine_transport_unknown",
     "cancellation_unconfirmed",
     "execution_cleanup_pending",

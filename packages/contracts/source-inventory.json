@@ -36,7 +36,7 @@
     "version": null
   },
   "internal/execution-control.openapi.yaml": {
-    "sha256": "ac5a81048e75045cd86a01197873da5daded8d0f4b8fcdf21f7a8dbcea5d1f96",
+    "sha256": "8352c2a5579a518ff5a0b14c3950032c283514da68a111b652c22c7cd7b8be9f",
     "version": "0.4.0.dev1"
   },
   "internal/execution-stream.schema.json": {

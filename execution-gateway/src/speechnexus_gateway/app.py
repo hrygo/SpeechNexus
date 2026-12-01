@@ -369,6 +369,13 @@ def create_app(
                     ),
                     observation=runtime,
                     committed_execution=runtime,
+                    # The same fact operators read at `/engine-reachability` also
+                    # refuses a submission before it is sent: no dispatch, no budget.
+                    reachability=(
+                        app.state.engine_reachability.snapshot
+                        if app.state.engine_reachability is not None
+                        else None
+                    ),
                 )
                 if speech_configuration is not None and speech_configuration.tts is not None:
                     tts = speech_configuration.tts

@@ -1188,15 +1188,30 @@
         "docs/architecture/technical-blueprint.md",
         "docs/architecture/data-deletion.md"
       ],
-      "implementation": "已有工作台页面和契约消费者；当前完整覆盖和证据目录尚需核对；浏览器全矩阵及目标物理部署资格未核验。",
-      "integration": "盘点以正式构建和当期部署为准；旧记录保留在 Git/GitHub；已核对静态工厂或配置；运行时与端到端接线未实测。",
-      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
-      "gap": "盘点以正式构建和当期部署为准；旧记录保留在 Git/GitHub；已核对静态工厂或配置；运行时与端到端接线未实测。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
+      "implementation": "工作台页面与公开语音协议消费者已接线：公开入口 `/v1/audio/transcriptions` 在目标部署上返回非空文本（2026-12-01 实测，`model-asr-minimal`，7.327 s 音频 0.94 s 返回；发布 `speechnexus-python:5a92a6d8-r1`）。工作台自身仍缺音频转写入口（#1354，`transcription` 自报 disabled）；`/v1/models` 的 `engine_ready`/`admission_state` 是**静态投影**（READABLE 授权读不到准入事实，#863），不是实时准入结论。",
+      "integration": "引擎路径已由渲染产物与启动校验保证：网关经 `engine-asr-1` 的 ClusterIP 直拨（`GET /engine-reachability` → `address=10.43.25.107`、`reachable=true`），`engine-shim` 保留但不在路径上；停掉 shim 后同一条事实仍绿、三段演练`check-engine-path.py` 通过（up → down 4.1 s → back 10.1 s，`/readyz=200`），Service 实际选中的代次等于账本代次（`check-engine-service.py`）。2026-12-01 发布实测。",
+      "verification": "直拨形态三件证据齐备：① `check-engine-path.py` 三段（注入用 Service selector 指向不存在实例）；② 一次公开入口真实转写返回非空文本；③ 体检器自跑`engine_reachability status=ok elapsed=44.9 ms` 且 `problems=[]`，CronJob `lastSuccessfulTime=2026-12-01T14:18:52Z`。镜像摘要两口径核对 `verify-image-inventory.py --live` → `ok: 10 approved digest(s) match`。浏览器全矩阵与 `web`/`admin` 面未参与本次发布（无 Web 改动，同 tag 只覆盖 Python 面）。",
+      "gap": "剩余缺口在用户可见侧而不是运行侧：工作台无转写入口（#1354）、上传 120 s 边界码不一致（#1346）、`/v1/models` 显示 `engine_ready=false` 易被误读为故障（#863）；容量策略的隔离占用只在 429 里可见、单槽平台遇未知结果即停机（#1322）。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/backend/src/speechnexus_backend/workbench/runtime.py",
           "label": "runtime.py",
           "note": "固定基线源码"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1359",
+          "label": "#1359",
+          "note": "B 步骤 1–7：端点地址只认渲染值、shim 收窄、事实接成回归、Service 代次可判、回退演练与文档同批"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1360",
+          "label": "#1360",
+          "note": "发布 5a92a6d8-r1 + 直拨验收三件证据 + 镜像摘要两口径"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/blob/8781bb1a/docs/operations/runtime-health.md",
+          "label": "发布记录 5a92a6d8-r1",
+          "note": "发布判据、部署目录漂移事故与静态度量的如实记录"
         }
       ],
       "issues": []

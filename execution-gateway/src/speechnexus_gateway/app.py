@@ -13,6 +13,7 @@ from speechnexus_gateway import __version__
 from speechnexus_gateway.application.abort_execution import ExecutionAbortService
 from speechnexus_gateway.application.barrier_control import GatewayBarrierService
 from speechnexus_gateway.application.command_dispatch import OriginalCommandDispatch
+from speechnexus_gateway.application.engine_reachability import EngineReachabilityMonitor
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.instance_drain import InstanceDrainService
 from speechnexus_gateway.application.query_execution import ExecutionQueryService
@@ -44,6 +45,9 @@ from speechnexus_gateway.infrastructure.submit_postgres import PostgresSubmissio
 from speechnexus_gateway.interfaces.http.barrier_control import create_barrier_router
 from speechnexus_gateway.interfaces.http.control_errors import install_control_error_handlers
 from speechnexus_gateway.interfaces.http.control_security import ComponentCredential
+from speechnexus_gateway.interfaces.http.engine_reachability import (
+    create_engine_reachability_router,
+)
 from speechnexus_gateway.interfaces.http.execution_query import create_execution_query_router
 from speechnexus_gateway.interfaces.http.execution_submit import (
     create_execution_submit_router,
@@ -101,6 +105,26 @@ def _build_readiness(
                 )
             )
         probes.append(_ControlReadinessProbe(app))
+    if speech_configuration is not None and speech_configuration.asr is not None:
+        # The file-ASR lane dials exactly one configured endpoint. Whether that
+        # endpoint answers is a fact the gateway observes on its own, not something a
+        # failed job has to teach it: the probe owns the schedule and
+        # /engine-reachability reports the settled verdict.
+        #
+        # Deliberately not a /readyz probe: readiness states "this gateway can serve
+        # its control plane" (abort, recovery, recorded status), and an engine that is
+        # restarting must not make those paths look dead. The engine hop owns its own
+        # red sentinel -- the checker's ``engine_reachability`` fact.
+        asr = speech_configuration.asr
+        target = asr.endpoint.execution_target
+        monitor = EngineReachabilityMonitor(
+            asr.endpoint,
+            instance_id=None if target is None else target.instance_id,
+            instance_generation=None if target is None else target.instance_generation,
+            gateway_id=None if target is None else target.gateway_id,
+            host_node_id=None if target is None else target.host_node_id,
+        )
+        app.state.engine_reachability = monitor
     if speech_configuration is not None and speech_configuration.voice_design is not None:
         # An HTTP health answer is not readiness: only a completed warmup
         # synthesis can prove this gateway may accept a design request. The probe
@@ -372,12 +396,17 @@ def create_app(
                 warmup_probe = getattr(app.state, name)
                 if warmup_probe is not None:
                     warmup_probe.warm()
+            if app.state.engine_reachability is not None:
+                app.state.engine_reachability.start()
             yield
         finally:
             for name in _WARMUP_STATES:
                 warmup_probe = getattr(app.state, name)
                 if warmup_probe is not None:
                     await warmup_probe.aclose()
+            if app.state.engine_reachability is not None:
+                await app.state.engine_reachability.aclose()
+                app.state.engine_reachability = None
             app.state.tts_configuration_evidence = None
             try:
                 await _finish_control(worker, pool, ownership, file_execution)
@@ -414,6 +443,7 @@ def create_app(
     app.state.tts_configuration_evidence = None
     app.state.voice_design_warmup = None
     app.state.voice_clone_warmup = None
+    app.state.engine_reachability = None
     resolved_readiness = readiness or _build_readiness(resolved_settings, app, speech_configuration)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(
@@ -423,6 +453,10 @@ def create_app(
             readiness=resolved_readiness,
         )
     )
+    if speech_configuration is not None and speech_configuration.asr is not None:
+        app.include_router(
+            create_engine_reachability_router(monitor=lambda: app.state.engine_reachability)
+        )
     if resolved_settings.component_token is not None:
         credential = ComponentCredential(resolved_settings.component_token)
         install_control_error_handlers(app)

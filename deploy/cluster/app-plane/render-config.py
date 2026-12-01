@@ -167,6 +167,10 @@ def runtime_check_env(
             "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL"
         ],
         "SPEECHNEXUS_DATABASE_URL": readiness["SPEECHNEXUS_DATABASE_URL"],
+        # The engine hop is the one fact this unit judges from its own network
+        # position, so it reads the same URL the readiness units already point at
+        # (`readiness_env` owns the topology switch; this is not a second copy).
+        "SPEECHNEXUS_ENGINE_HEALTH_URL": readiness["SPEECHNEXUS_ENGINE_HEALTH_URL"],
     }
     cancellation = env.get("SPEECHNEXUS_READINESS_CANCELLATION_DSN", "").strip()
     if cancellation:

@@ -29,7 +29,7 @@ Exit codes: ``0`` every evaluated check is clean, ``1`` at least one problem, ``
 dependency this deployment wires was unreadable (the failed Job is the alarm), ``4``
 usage.
 
-Six checks, and the judgement each one delegates to:
+Seven checks, and the judgement each one delegates to:
 
 ``quarantine``           ``quarantined_leases`` + ``quarantined_attempt_count``
 ``unsettled_leases``     ``lease_reconciliation_sql.candidate_rows``
@@ -38,6 +38,7 @@ Six checks, and the judgement each one delegates to:
 ``generation_agreement`` ``readiness.generation_agreement_rows`` +
                           ``controller_head.generation_disagreement``
 ``live_inventory``       ``verify-image-inventory.verify`` over live observations
+``engine_reachability``  one bounded ``GET`` of ``SPEECHNEXUS_ENGINE_HEALTH_URL``
 
 Host-only facts (``image_parity``, ``live_inventory``) are captured by
 ``--capture-host-facts`` on the operator host and read back with ``--host-facts``; the
@@ -52,6 +53,7 @@ import importlib.util
 import json
 import os
 import sys
+import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
@@ -98,6 +100,10 @@ RELEASE_DSN_VARIABLE: Final = "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL"
 READINESS_DSN_VARIABLE: Final = "SPEECHNEXUS_DATABASE_URL"
 #: The optional read-only cancellation identity holds SELECT on the ledger.
 CANCELLATION_DSN_VARIABLE: Final = "SPEECHNEXUS_READINESS_CANCELLATION_DSN"
+#: The engine's own health URL, as rendered into every app-plane workload.
+ENGINE_HEALTH_VARIABLE: Final = "SPEECHNEXUS_ENGINE_HEALTH_URL"
+#: A health answer is bounded: an unreachable engine must fail this check quickly.
+DEFAULT_ENGINE_TIMEOUT_SECONDS: Final = 5.0
 
 CHECK_NAMES: Final = (
     "quarantine",
@@ -106,6 +112,7 @@ CHECK_NAMES: Final = (
     "image_parity",
     "generation_agreement",
     "live_inventory",
+    "engine_reachability",
 )
 
 HOST_ONLY_REASON: Final = (
@@ -293,6 +300,66 @@ def _optional_sequence(value: object) -> Sequence[Mapping[str, Any]] | None:
     if not isinstance(value, list):
         return None
     return tuple(item for item in value if isinstance(item, dict))
+
+
+def check_engine_reachability(
+    url: str,
+    *,
+    timeout_seconds: float = DEFAULT_ENGINE_TIMEOUT_SECONDS,
+    opener: Callable[[str, float], int] | None = None,
+) -> CheckResult:
+    """The file-ASR engine answers its own health URL from *this* network position.
+
+    The fact boundary is deliberate and narrow: this process dials the engine and
+    reports what it saw. It is not the gateway's view (the gateway probes its own
+    configured endpoint into ``/engine-reachability``); it is the cluster's view, and
+    the two are different hops. A deployment that sets no URL has no fact source at
+    all -- that is ``unavailable``, never a silent pass, so removing the wire turns
+    this check red instead of green.
+    """
+    if not url:
+        return _verdict(
+            "engine_reachability",
+            (),
+            {"reason": f"this deployment does not set {ENGINE_HEALTH_VARIABLE}"},
+            status="unavailable",
+        )
+    started = time.monotonic()
+    try:
+        status_code = (opener or _http_health_status)(url, timeout_seconds)
+    except Exception as error:
+        elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+        return _verdict(
+            "engine_reachability",
+            (
+                f"the engine at {url} did not answer within {timeout_seconds:g}s "
+                f"({type(error).__name__}, {elapsed_ms:.0f}ms)",
+            ),
+            {"url": url, "elapsed_ms": elapsed_ms, "error": type(error).__name__},
+        )
+    elapsed_ms = round((time.monotonic() - started) * 1000, 1)
+    facts: dict[str, Any] = {"url": url, "status_code": status_code, "elapsed_ms": elapsed_ms}
+    if status_code != 200:
+        return _verdict(
+            "engine_reachability",
+            (f"the engine at {url} answered HTTP {status_code}, not 200",),
+            facts,
+        )
+    return _verdict("engine_reachability", (), facts)
+
+
+def _http_health_status(url: str, timeout_seconds: float) -> int:
+    """One bounded GET; the URL is deployment configuration, never request input."""
+
+    import urllib.error
+    import urllib.request
+
+    request = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(request, timeout=timeout_seconds) as answer:
+            return int(answer.status)
+    except urllib.error.HTTPError as error:
+        return int(error.code)
 
 
 def check_image_parity(
@@ -720,6 +787,10 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--database-url", default=None, help=f"{RELEASE_DSN_VARIABLE}")
     parser.add_argument("--readiness-database-url", default=None, help=f"{READINESS_DSN_VARIABLE}")
     parser.add_argument("--cancellation-dsn", default=None, help=f"{CANCELLATION_DSN_VARIABLE}")
+    parser.add_argument("--engine-health-url", default=None, help=f"{ENGINE_HEALTH_VARIABLE}")
+    parser.add_argument(
+        "--engine-timeout-seconds", type=float, default=DEFAULT_ENGINE_TIMEOUT_SECONDS
+    )
     parser.add_argument("--database-schema", default=DEFAULT_SCHEMA_NAME)
     parser.add_argument("--lease-limit", type=int, default=DEFAULT_LEASE_LIMIT)
     parser.add_argument("--warn-within-seconds", type=int, default=DEFAULT_WARNING_SECONDS)
@@ -849,6 +920,14 @@ def _evaluate(
                         status="unavailable",
                     )
                 )
+
+    if "engine_reachability" in wanted:
+        add(
+            check_engine_reachability(
+                (options.engine_health_url or os.environ.get(ENGINE_HEALTH_VARIABLE) or "").strip(),
+                timeout_seconds=options.engine_timeout_seconds,
+            )
+        )
 
     if "image_parity" in wanted:
         add(check_image_parity(host_facts or HostFacts(), repo_root=repo_root))

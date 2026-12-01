@@ -1362,7 +1362,7 @@ def inspect_sources(
                                 detected = []
                             elif (
                                 shared_problem := kernel.reviewed_shared_vocabulary_admission(
-                                    _ROOT, resolved
+                                    _ROOT, resolved, detected
                                 )
                             ) is None:
                                 # The fifth whole-diff proof covers a reviewed value added

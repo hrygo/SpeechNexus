@@ -248,7 +248,10 @@ the gate approves it through a fifth whole-diff proof,
   cannot carry an unrelated change.
 
 A baseline that already carries the value produces no diff at all, so the proof stays
-silent rather than pretending to approve something. The registry is
+silent rather than pretending to approve something; when the document did change, it
+still explains only the findings this change can produce (the enum addition and the
+`oneOf` / composed-constraint findings raised where another contract references the
+enum), and any other finding keeps both itself and the approval withdrawn. The registry is
 `_REVIEWED_SHARED_VOCABULARY_ADDITIONS`; each approval is printed as
 `shared-vocabulary admission` and listed in `approved_reviewed_shared_vocabulary` in
 JSON mode, with the reason reported in `reviewed_shared_vocabulary_problem` when the

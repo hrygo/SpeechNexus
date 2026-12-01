@@ -1443,6 +1443,14 @@ class _ReviewedSharedVocabularyAddition(NamedTuple):
 # A settled "the engine this gateway dials does not answer" is a refusal the gateway
 # proves before sending anything. It has to be *named* on the wire, and the only place
 # a refusal code may be declared is the shared execution-error vocabulary (#1355).
+#: The finding kinds a shared-enum addition can produce: the enum itself, and the
+#: `oneOf` / composed-constraint findings raised where another contract references it.
+_SHARED_VOCABULARY_FINDING_KINDS = (
+    "enum values added:",
+    "exclusive variants changed",
+    "conditional or composed constraint changed",
+)
+
 _REVIEWED_SHARED_VOCABULARY_ADDITIONS: tuple[_ReviewedSharedVocabularyAddition, ...] = (
     _ReviewedSharedVocabularyAddition(
         "contracts/internal/execution-control.openapi.yaml",
@@ -1456,7 +1464,9 @@ _REVIEWED_SHARED_VOCABULARY_ADDITIONS: tuple[_ReviewedSharedVocabularyAddition, 
 )
 
 
-def reviewed_shared_vocabulary_admission(root: Path, reference: str) -> str | None:
+def reviewed_shared_vocabulary_admission(
+    root: Path, reference: str, findings: list[str] | None = None
+) -> str | None:
     """Prove the contracts diff is exactly one reviewed value on a shared enum.
 
     Same whole-diff discipline as the other reviewed movements: only the reviewed file
@@ -1466,6 +1476,17 @@ def reviewed_shared_vocabulary_admission(root: Path, reference: str) -> str | No
     edit keeps the gate's findings.
     """
 
+    unexplained = [
+        finding
+        for finding in findings or []
+        if not any(kind in finding for kind in _SHARED_VOCABULARY_FINDING_KINDS)
+    ]
+    if unexplained:
+        # The proof may only explain findings this change can produce: the enum itself,
+        # and the `oneOf`/`then` constraints that reference it on another surface. An
+        # unprovable reference or an unrelated constraint edit keeps its finding, even
+        # when the diff happens to be empty.
+        return f"this finding is not a shared-vocabulary finding: {unexplained[0]}"
     expected = {entry.path for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}
     for path in sorted(_changed_contract_paths(root, reference) - expected):
         base = _contract_document(root, reference, path)
@@ -1529,7 +1550,7 @@ def apply_reviewed_shared_vocabulary_admission(
     findings = report.get("findings")
     if not findings:
         return
-    problem = reviewed_shared_vocabulary_admission(root, resolved)
+    problem = reviewed_shared_vocabulary_admission(root, resolved, findings)
     if problem is None:
         report["approved_reviewed_shared_vocabulary"] = [
             reviewed_shared_vocabulary_admission_line(len(findings))

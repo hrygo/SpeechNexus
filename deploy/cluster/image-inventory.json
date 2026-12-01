@@ -22,21 +22,21 @@
     },
     {
       "unit": "api / job-dispatch / cancellation / workers（k3s Pod）",
-      "reference": "speechnexus-python:4e8bb0d0-r1",
+      "reference": "speechnexus-python:e47c1895-r1",
       "runtime": "containerd",
       "digest_kind": "containerd_manifest",
-      "digest": "sha256:d6942251caafff9b40b83b2fa03fb12ecfc7eb3518cdefb3db1d29daeeba0f03",
-      "observed_from": "pod/api-548f498c9c-v4xs6 status.containerStatuses[0].imageID",
-      "observed_at": "2026-11-30T03:12:00Z"
+      "digest": "sha256:921eec907c7c84294fb2dde2601aa231e60923323677fc339998074e23331ca4",
+      "observed_from": "pod/api status.containerStatuses[0].imageID（2026-12-01，release e47c1895）",
+      "observed_at": "2026-12-01T11:15:00Z"
     },
     {
       "unit": "算力面 gateway / engine-shim / binding-disable-worker（docker compose）",
-      "reference": "speechnexus-python:4e8bb0d0-r1",
+      "reference": "speechnexus-python:e47c1895-r1",
       "runtime": "docker",
       "digest_kind": "docker_config",
-      "digest": "sha256:f9e327a4e43a8d04bb6f0002db06e0f830eaf89d58af1c8832f2a08085cce780",
-      "observed_from": "docker image inspect --format {{.Id}} speechnexus-python:4e8bb0d0-r1",
-      "observed_at": "2026-11-30T03:12:00Z"
+      "digest": "sha256:6dd3d8d10db0c3f9993f10758fc7cf7f3ca0493f4516817f89bd43f55866ee6d",
+      "observed_from": "docker image inspect --format {{.Id}} speechnexus-python:e47c1895-r1（2026-12-01，在 megacube 构建机上取）",
+      "observed_at": "2026-12-01T11:15:00Z"
     },
     {
       "unit": "node-controller（k3s Pod）",

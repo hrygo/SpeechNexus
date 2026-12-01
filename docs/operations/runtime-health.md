@@ -348,6 +348,71 @@ kubectl -n speechnexus delete job -l job-name=runtime-check
 `cancellation` 账本列（`0073`/`0074`）是加列与数据回填，旧镜像不认识它们也不受影响（旧代码不读
 `judged_at_us`）。
 
+### 发布记录：2026-12-01（`speechnexus-python:e47c1895-r1`）
+
+第三次整面发布，把两笔「代码里对、现场没生效」的修复送上集群：`#1345` 池层淘汰失效连接、`#1351`
+引擎可达性事实（网关周期探针 + `/engine-reachability` + 体检器 `engine_reachability` 条目）。
+
+| 项 | 值 |
+| --- | --- |
+| 源提交 | `e47c1895`（主干 `#1351` 合并点，`versions.env` 的 `REPO_SHA` 同批改为 `e47c1895`） |
+| 镜像 | `speechnexus-python:e47c1895-r1`（在 megacube 构建，`docker build -f deploy/images/python.Dockerfile`，uv 缓存命中约 2 分钟） |
+| containerd 摘要 | `sha256:921eec90…`（`pod/api` 的 `imageID`，`image-inventory.json` 的 containerd 行） |
+| docker 摘要 | `sha256:6dd3d8d1…`（`docker image inspect {{.Id}}`，同一份字节的另一个口径，#1244） |
+| 两面同 tag | `deploy/cluster/versions.env` 与 `.runtime/cluster/compute.env`、算力面 3 个容器、应用面 18 个 Python Pod 全为 `e47c1895-r1` |
+| 镜像清单核对 | `python3 deploy/images/verify-image-inventory.py --live --expect-context default` → `ok: 10 approved digest(s) match` |
+
+发布动作：`init-env.py` 重算 `.runtime/cluster/compute.env`（仅 `PYTHON_IMAGE` 一行变化，其余 15 个键逐键比对相同）
+→ `render-config.py --topology in-cluster` → `render-manifests.py` → 应用面 apply
+`runtime-check-env`/`api`/`workers`/`workbench` → 算力面 `docker compose up -d gateway engine-shim
+binding-disable-worker`（`compute.env` 先备份为 `compute.env.bak-4e8bb0d0`，回退即换回并重跑一次 compose）。
+
+发布后现场判据（全部实测）：
+
+```console
+# ① 网关自己报的引擎事实（新代码第一次在集群里说话）
+$ curl -s http://127.0.0.1:8010/engine-reachability
+{"status":"observed","reachable":true,"address":"127.0.0.1","port":18190,"observed_at_us":1796123343766135,
+ "consecutive_failures":0,"instance_id":"instance-asr-1","instance_generation":11,
+ "gateway_id":"gateway-megacube-1","host_node_id":"node-megacube-1","last_error":null}
+
+# ② 体检器（新镜像、runtime-check-env）自跑：五项全 ok，engine_reachability 带延迟
+$ kubectl -n speechnexus create job --from=cronjob/runtime-check …   # 记录为 runtime-check-proof-1314
+{"check":"engine_reachability","facts":{"elapsed_ms":18.0,"status_code":200,
+ "url":"http://engine-asr-1:18190/health"},"problems":[],"status":"ok"}
+# 注入：把 SPEECHNEXUS_ENGINE_HEALTH_URL 改成死端口 → status problem、Job Failed(1)
+"problems":["the engine at http://127.0.0.1:59999/health did not answer within 5s (URLError, 17ms)"]
+
+# ③ #1345 的池层修复：删 postgres-0 → 新 Pod 8 s 就绪 → 恢复后的第一笔写返回 202（不是 503）
+old_uid=1f17b45d… deleted_at=2026-12-01T11:14:53Z
+new_uid=2bbac4a5… ready=true postgres_ready_at=2026-12-01T11:15:02Z waited=8s
+first_write status=202 job-56baac525c154b228278620f976620a7 ms=2183
+
+# ④ 真实转写：同一作业 succeeded，制品文本非空（与合成语音源句逐字一致）
+artifact transcript 200 167 {"text":"The first paragraph describes how the system admits a job, and the
+second paragraph explains what happens when the engine is unreachable.","duration_ms":7327}
+
+# ⑤ 四投影归零、工作台 schema 与代码一致、授权面在新镜像上可跑
+unreleased_leases|0  held_slots|0  quarantined_slots|0  held_attempts|0
+workbench_revision|12   # == workbench SCHEMA_REVISION
+job_cancellation_pass {"blocked":0,"claimed":0,"exhausted":0,"retried":0,"settled":0,"unavailable":0}
+runtime-check CronJob lastSuccessfulTime=2026-12-01T11:14:03Z（镜像已是 e47c1895-r1）
+```
+
+两点如实记录：
+
+- **删 `postgres-0` 期间的写请求仍然会 503**（实测一次 `job_outcome_unknown`，3 s 超时）：数据库真的不在时，
+  「结果未知」是诚实答案，不是池层缺陷。`#1345` 的判据是**恢复后的第一笔写**不再吃池里的死连接——③ 证明成立。
+  同一窗口的 `429 job_capacity_exhausted` 是探针连打把工作区配额用尽，随后 `held_attempts` 回到 0。
+- **体检器的 `host_facts` 模式没法在这个部署里跑**：它需要宿主侧 `kubectl` 与 `docker`，而镜像内没有 `kubectl`
+  （`cannot run the check: No such file or directory: 'kubectl'`），宿主也没有装 `speechnexus-runtime-check` 的
+  Python 环境。宿主侧两项本轮改用 `verify-image-inventory.py --live`（10 行摘要全对）与显式 tag 对照判定，
+  这个缺口记在这里而不是假装跑过。
+
+回退：镜像按第 2–5 步用 `4e8bb0d0-r1` 反向走一遍（`versions.env` 是唯一取值点，两面一起退）；
+`workbench-migrate`/`migrate` 都是幂等重放（本次输出 `already at revision 12`）。前端两个镜像仍是
+`4e8bb0d0`（未被本次发布改动，`image_parity` 按声明面核对通过）。
+
 ### 发布记录：2026-11-30（`speechnexus-python:4e8bb0d0-r1`）
 
 两面同 tag 的实测（发布后）：

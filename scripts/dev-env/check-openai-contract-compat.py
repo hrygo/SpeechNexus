@@ -1422,6 +1422,123 @@ _REVIEWED_STOP_VOCABULARY_ADMISSIONS: tuple[_ReviewedStopVocabularyAdmission, ..
 )
 
 
+class _ReviewedSharedVocabularyAddition(NamedTuple):
+    """One reviewed value added to a *shared* enum that every response references.
+
+    ``engine_unreachable`` is not an operation-specific code: ``ExecutionErrorCode`` is
+    referenced by nine paths, so a single addition widens every response that
+    enumerates it. There is no branch to move and no response split to admit, which
+    means the split-style proof cannot cover it. This entry names the shared pointer
+    and the value, and the proof below compares the whole ``contracts/`` diff after
+    normalizing exactly that one addition away.
+    """
+
+    path: str
+    vocabulary: tuple[str | int, ...]
+    code: str
+    issue: str
+    reason: str
+
+
+# A settled "the engine this gateway dials does not answer" is a refusal the gateway
+# proves before sending anything. It has to be *named* on the wire, and the only place
+# a refusal code may be declared is the shared execution-error vocabulary (#1355).
+_REVIEWED_SHARED_VOCABULARY_ADDITIONS: tuple[_ReviewedSharedVocabularyAddition, ...] = (
+    _ReviewedSharedVocabularyAddition(
+        "contracts/internal/execution-control.openapi.yaml",
+        ("components", "schemas", "ExecutionErrorCode", "enum"),
+        "engine_unreachable",
+        "#1355",
+        "the gateway's own periodic probe settled reachable=false, so the submission is "
+        "refused before any engine request exists; the code carries the unsent shape (no "
+        "capacity held, no reconciliation) and lets a refusal stop being a generic 503",
+    ),
+)
+
+
+def reviewed_shared_vocabulary_admission(root: Path, reference: str) -> str | None:
+    """Prove the contracts diff is exactly one reviewed value on a shared enum.
+
+    Same whole-diff discipline as the other reviewed movements: only the reviewed file
+    may change, the enum grows by exactly the registered value and loses none, and with
+    that addition normalized away both documents are identical once annotations are
+    removed. A second value, a removed value, a reordered vocabulary or any sibling
+    edit keeps the gate's findings.
+    """
+
+    expected = {entry.path for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}
+    for path in sorted(_changed_contract_paths(root, reference) - expected):
+        base = _contract_document(root, reference, path)
+        current = _contract_document(root, None, path)
+        if not _same_json_tree(_annotation_free(base), _annotation_free(current)):
+            return (
+                "the reviewed shared vocabulary may explain only its own file, but "
+                f"contracts/ also changed in {path}"
+            )
+    for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS:
+        base = _contract_document(root, reference, entry.path)
+        current = _contract_document(root, None, entry.path)
+        before = _pointer_value(base, entry.vocabulary)
+        after = _pointer_value(current, entry.vocabulary)
+        if not isinstance(before, list) or not isinstance(after, list):
+            return f"{entry.path}: {entry.code} is not an enum in both versions"
+        added = [value for value in after if value not in before]
+        removed = [value for value in before if value not in after]
+        if not added and not removed:
+            # Nothing grew at the reviewed pointer. Silence is correct only when the
+            # whole document is unchanged: an approval that fired here would explain
+            # *any* diff in this file, including one the gate must keep rejecting.
+            if _same_json_tree(_annotation_free(base), _annotation_free(current)):
+                return None
+            return (
+                f"{entry.path}: the reviewed vocabulary did not grow, but the document "
+                "changed; this proof explains only the reviewed addition"
+            )
+        if added != [entry.code] or removed:
+            return (
+                f"{entry.path}: the vocabulary adds {added!r} and removes {removed!r}, "
+                f"not exactly the reviewed {entry.code!r}"
+            )
+        normalized = _with_pointer_value(copy.deepcopy(current), entry.vocabulary, before)
+        if not _same_json_tree(_annotation_free(base), _annotation_free(normalized)):
+            return (
+                f"{entry.path}: another semantic change exists beside the reviewed "
+                "shared vocabulary addition"
+            )
+    return None
+
+
+def reviewed_shared_vocabulary_admission_line(explained: int) -> str:
+    """One review line for a shared-vocabulary addition the proof showed explains every finding."""
+
+    codes = ", ".join(sorted({entry.code for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}))
+    files = ", ".join(sorted({entry.path for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}))
+    issues = ", ".join(sorted({entry.issue for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}))
+    reasons = "; ".join(entry.reason for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS)
+    return (
+        f"{files}: shared-vocabulary admission {codes} explains {explained} finding(s) "
+        f"[{issues}: {reasons}]"
+    )
+
+
+def apply_reviewed_shared_vocabulary_admission(
+    report: dict[str, Any], root: Path, resolved: str
+) -> None:
+    """Fold a gate's findings into one approval when the whole diff is the admission."""
+
+    findings = report.get("findings")
+    if not findings:
+        return
+    problem = reviewed_shared_vocabulary_admission(root, resolved)
+    if problem is None:
+        report["approved_reviewed_shared_vocabulary"] = [
+            reviewed_shared_vocabulary_admission_line(len(findings))
+        ]
+        report["findings"] = []
+    else:
+        report["reviewed_shared_vocabulary_problem"] = problem
+
+
 def reviewed_stop_vocabulary_admission(root: Path, reference: str) -> str | None:
     """Prove the contracts diff is exactly the reviewed stop-evidence admission.
 

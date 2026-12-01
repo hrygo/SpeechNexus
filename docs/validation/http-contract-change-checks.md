@@ -231,6 +231,32 @@ negative cases in
 [`tests/contract/test_approved_http_response_vocabulary_changes.py`](../../tests/contract/test_approved_http_response_vocabulary_changes.py),
 which also proves every entry still matches a finding of the real comparison.
 
+## Approved shared-vocabulary additions
+
+A value added to a **shared** enum widens every response that enumerates it, and
+neither proof above can cover that shape: there is no operation split to admit and no
+conditional branch to move. `#1355` adds `engine_unreachable` to `ExecutionErrorCode`,
+which nine paths of `contracts/internal/execution-control.openapi.yaml` reference, and
+the gate approves it through a fifth whole-diff proof,
+`reviewed_shared_vocabulary_admission()`:
+
+- only the reviewed file may change; every other changed file must be semantically
+  identical to the baseline once annotations are removed;
+- the reviewed pointer grows by exactly the registered value and removes none — a
+  second value, a dropped value, or a sibling edit beside it keeps the findings;
+- with that one addition normalized away the documents are identical, so the approval
+  cannot carry an unrelated change.
+
+A baseline that already carries the value produces no diff at all, so the proof stays
+silent rather than pretending to approve something. The registry is
+`_REVIEWED_SHARED_VOCABULARY_ADDITIONS`; each approval is printed as
+`shared-vocabulary admission` and listed in `approved_reviewed_shared_vocabulary` in
+JSON mode, with the reason reported in `reviewed_shared_vocabulary_problem` when the
+proof fails. New entries must add matching cases in
+[`tests/contract/test_approved_shared_vocabulary_admission.py`](../../tests/contract/test_approved_shared_vocabulary_admission.py),
+which proves that a second value, a removed value, a sibling semantic edit and a change
+in another contract all still reject.
+
 ## Approved caller-chosen bound movements
 
 A bound the caller may raise reappears wherever the contract restates the caller's

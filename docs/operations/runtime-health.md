@@ -403,13 +403,36 @@ $ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.sta
 | --- | --- | --- |
 | `quarantine` | 判过（`ok`，0 个隔离） | 真实库、真实身份 |
 | `unsettled_leases` | 判过（`ok`，0 条超期 `reserved`） | 真实库、真实身份 |
-| `abandoned_judgments` | **没判过**：`not_configured` | 这套部署没接取消债务读身份（`SPEECHNEXUS_READINESS_CANCELLATION_DSN`）。接上后本项才真正开始看账本；在此之前它不假装干净 |
+| `abandoned_judgments` | 判过（`ok`：`exhausted: 8`、`latest_judged_at_us` 可读、`missing_judged_at_us: 0`） | 真实库、真实只读身份 `sn_cancellation_debt_reader`（逐列 `SELECT`，无 `UPDATE`）；四种注入见下节 |
 | `generation_agreement` | 判过（`ok`，1 个 ready 实例、0 分歧） | 真实库 + 节点代次 |
 | `image_parity` | 集群内 `host_only`；**宿主侧判过**（`ok`） | 事实在宿主：`versions.env`/`compute.env`/Pod/容器 |
-| `live_inventory` | 集群内 `host_only`；**宿主侧判过**（`ok`，6 个摘要） | 事实在宿主：kubeconfig + docker + 批准摘要 |
+| `live_inventory` | 集群内 `host_only`；**宿主侧判过**（`ok`，10 个摘要，含两个前端） | 事实在宿主：kubeconfig + docker + 批准摘要 |
 
-另外两件事不在体检器覆盖内，别指望它替你发现：① 隔离释放的真集群演练（见四.①，只在真实隔离发生时按手册处置）；
-「取消对账的授权是否补齐」这类**发布期**前提（见下）。
+### 三件运行态工具各自的边界
+
+| 工具 | 位置与频率 | 覆盖 | 不覆盖 |
+| --- | --- | --- | --- |
+| 运行态体检器 `speechnexus-runtime-check` | 宿主手工跑；`--host-facts` 采样本机 kubeconfig/docker/`.runtime` | 六项检查；宿主侧能拿到 `image_parity`/`live_inventory` 的事实 | 不在集群内跑时 `image_parity`/`live_inventory` 只报 `host_only`；不含真集群演练 |
+| `runtime-check` CronJob | 集群内 `*/7`，用发布镜像，`envFrom: runtime-check-env` | 四项库面检查（`quarantine`/`unsettled_leases`/`abandoned_judgments`/`generation_agreement`）；任一项 `unavailable` 或 `problem` 即退 3/1，Job 变 `Error` | 无 kubeconfig 与 docker，`image_parity`/`live_inventory` 恒 `host_only`；不测浏览器与端口转发 |
+| `deploy/cluster/image-inventory.json` + `verify-image-inventory.py --live` | 宿主手工跑；每行 = 一个（引用 × 运行时） | 批准摘要与运行态一致（containerd 取 Pod `imageID`，docker 取 `.Id`） | 不判断镜像是否**该**存在（该问题归 `image_parity`）；新增镜像要人工加行 |
+
+### 取消对账读身份：四条注入
+
+`abandoned_judgments` 的读身份（`sn_cancellation_debt_reader`）按「没配 / 配了读不到 / 配好 /
+被降权」四种形态各自注入过一次，判据是退出码与状态一起看——「不可用」是诚实，「假装干净」不是：
+
+| 注入 | 状态 | 退出码 |
+| --- | --- | --- |
+| `SPEECHNEXUS_READINESS_CANCELLATION_DSN` 没配 | `not_configured` | 0 |
+| 配了但身份不存在（`password authentication failed`） | `unavailable` | 3 |
+| 身份 + 声明面（`cancellation_debt_reader_grants`）就位 | `ok`，`exhausted` 计数与 `latest_judged_at_us` 可读 | 0 |
+| `REVOKE SELECT` 账本列 | `unavailable`（`permission denied for table …`） | 3 |
+
+只读身份要能证明自己只读：同一份 `cancellation_debt_reader_grants` 既给出读面，也要能在被降权时
+如实退 3；恢复走声明面重放（`provision-roles.py --grants-only`），不是手写 `GRANT`。
+
+另外两件事不在这些工具覆盖内，别指望它们替你发现：① 隔离释放的真集群演练（见四.①，只在真实隔离发生
+时按手册处置）；② 授权面是否与本次迁移同批补齐（见下节「升级必做」）。
 
 ### 升级必做：新列/新表的授权要重放
 

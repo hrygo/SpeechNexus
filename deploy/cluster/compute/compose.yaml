@@ -131,25 +131,6 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
 
-  # The controller does not publish engine ports, so an engine it prepares is only
-  # reachable on its Docker network. The binding endpoint and the bridge tunnel
-  # address 127.0.0.1:18190, so this forwards that loopback port to the container.
-  # Development adapter for a real gap; see docs/plans/2026-11-21-environment-isomorphism.md.
-  engine-shim:
-    image: ${PYTHON_IMAGE}
-    network_mode: host
-    command: ["python", "/opt/engine-port-shim.py"]
-    environment:
-      SPEECHNEXUS_ENGINE_SHIM_TARGET: ${ENGINE_ADDRESS:?set ENGINE_ADDRESS to the engine container address after prepare}
-      SPEECHNEXUS_ENGINE_SHIM_LISTEN_PORT: "18190"
-    volumes:
-      - ./engine-port-shim.py:/opt/engine-port-shim.py:ro
-    read_only: true
-    tmpfs: ["/tmp:size=16m"]
-    cap_drop: ["ALL"]
-    security_opt: ["no-new-privileges:true"]
-    restart: unless-stopped
-
 volumes:
   gateway-config:
   gateway-spool:

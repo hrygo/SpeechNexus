@@ -9,19 +9,18 @@
 仓库里声明的是「没有任何一跳依赖 Pod IP」（`deploy/cluster/README.md`「引擎地址链」）：
 
 ```text
-算力面网关（host 网络）──> engine-shim（host 网络）──> ENGINE_ADDRESS=<引擎 Service ClusterIP>:18190
-                                                            └──> Service engine-asr-1 ──> 当前代次 Pod
+算力面网关（host 网络）──> ENGINE_ADDRESS=<引擎 Service ClusterIP>:18190
+                              └──> Service engine-asr-1 ──> 当前代次 Pod
 应用面就绪续租/小时报（集群内 Pod）──> http://engine-asr-1:18190/health
 ```
 
-集群上渲染出来的事实与这条链一致（2026-12-01 实测）：
+集群上渲染出来的事实与这条链一致（2026-12-01 实测；跳板删除后于 2026-12-02 复核）：
 
 | 事实 | 值 |
 | --- | --- |
-| 网关读取的受控端点文件 `address`/`port` | `127.0.0.1` / `18190` |
-| 宿主 `127.0.0.1:18190` 的监听者 | `engine-shim`（Compose 服务，host 网络） |
-| shim 的转发目标 | `10.43.25.107:18190` = `engine-asr-1` 的 ClusterIP |
-| `engine-asr-1` 的端点 | `10.42.0.117:18190`（引擎 Pod） |
+| 网关读取的受控端点文件 `address`/`port` | `10.43.25.107` / `18190`（= `engine-asr-1` 的 ClusterIP） |
+| 宿主 `127.0.0.1:18190` 的监听者 | **没有**（端口转发跳板 `engine-shim` 已删除） |
+| `engine-asr-1` 的端点 | 当前代次的引擎 Pod，`10.42.0.x:18190` |
 
 端点文件同时携带 `target`：`host_node_id`、`gateway_id`、`pool_id`、`instance_id`、
 `instance_generation`、`binding_revision_id`。网关启动时校验它与自己所在的节点/网关一致，
@@ -87,13 +86,16 @@
 
 ## 4. 决定（2026-12-01）
 
-**C 已落地，B 已按 A→(c) 收口：网关经 ClusterIP 直拨引擎 Service，shim 保留但不在路径上。**
+**C 已落地，B 已按 A→(c) 收口并完成删除：网关经 ClusterIP 直拨引擎 Service，端口转发跳板已不存在。**
 
 - **D1 = ClusterIP**。网关跑在宿主网络，宿主与宿主网络容器都没有集群 DNS（`engine-asr-1`
   解析失败、`<ClusterIP>:18190/health` 200），所以「写 Service 名」不可实施；ClusterIP 换代由
   渲染器承担（唯一生成点 + `--check` 漂移红）。若网关将来移入 Pod 网络，D1 应改回 Service 名。
-- **D2 = 先收窄后删除**。本轮 shim 只做单跳转发且不在路径上；删除它是下一步（需要一次
-  「无 shim 也能自愈」的确认，本轮已通过停 shim 的验收）。
+- **D2 = 已删除**（2026-12-02）。跳板先收窄到「只做单跳转发、不在路径上」，停掉它整条链仍绿之后
+  才删除：`deploy/cluster/compute/engine-port-shim.py`、compose 服务、`render-gateway-endpoint.py`
+  的 `--mode shim`、就绪单元里指向宿主回环的引擎健康地址、bridge 的 18190 转发一并移除；
+  `--mode shim` 现在以退出码 2 拒绝并说明跳板已删。删除后 `check-engine-path.py` 三段验收、
+  真实转写、体检器自跑与网关重启全部复验通过。
 - **判据不是文档而是可执行检查**：`GET /engine-reachability`（网关自报，含 address 与代次）、
   体检器 `engine_reachability` 条目、`scripts/dev-env/check-engine-path.py`（三段演练）、
   `scripts/dev-env/check-engine-service.py`（Service 实际选中的代次 == 账本代次）、
@@ -108,5 +110,6 @@ A 仍然是过渡期的演练手段（停 shim / 改 selector + 观测），但�
    演练不算引擎演练」（合成正弦音会被 VAD 判成无语音，见
    [运行手册 §四](../operations/runtime-health.md)）。
 2. C：网关探针、`engine_unreachable` 具名拒绝、体检器条目与注入即红的契约用例（`#1351` / `#1355`）。
-3. B：端点地址来自渲染产物且越界拒绝启动、shim 收窄、C 的事实接成回归证据、Service 代次可判、
-   hop 延迟采样（shim 与直拨差 0.67 ms）、回退演练、文档同批（`#1359` 及其后续片）。
+3. B：端点地址来自渲染产物且越界拒绝启动、C 的事实接成回归证据、Service 代次可判、
+   hop 延迟采样（跳板那一跳与直拨差 0.67 ms）、回退演练、文档同批（`#1359` 及其后续片），
+   以及跳板的最终删除（`--mode shim` 拒绝、就绪地址统一为 Service 名、bridge 不再转发 18190）。

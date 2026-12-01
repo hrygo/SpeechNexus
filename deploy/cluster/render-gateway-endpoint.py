@@ -8,22 +8,24 @@
 * ``address`` / ``port`` are **deployment** facts -- they must come from the same
   rendered value the rest of the chain reads, never from an operator's memory.
 
-The default chain is ``gateway -> ENGINE_ADDRESS`` (the engine Service's ClusterIP, the
-only form the host can resolve); ``--mode shim`` keeps the labelled form
-``gateway -> host loopback (the port shim) -> ENGINE_ADDRESS`` available while the shim
-is still in front. Both are derived here from one place, and ``--check`` answers whether
-the file still agrees:
+The chain is ``gateway -> ENGINE_ADDRESS`` (the engine Service's ClusterIP, the only
+form the host can resolve). It is derived here from one place, and ``--check`` answers
+whether the file still agrees:
 
     python3 deploy/cluster/render-gateway-endpoint.py \
         --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
 
     python3 deploy/cluster/render-gateway-endpoint.py --check --file ...
 
-``--mode shim`` reads the shim's rendered listen pair (``SPEECHNEXUS_ENGINE_SHIM_LISTEN_*``
-in ``compute.env``, defaulting to the compose file's values); ``--mode direct`` reads
-``ENGINE_ADDRESS`` from the same file. Only ``address`` and ``port`` are rewritten: the
-generation, binding revision, served model and bearer token are carried through
-untouched, so this can never silently re-point the target identity.
+``--mode direct`` (the only supported mode) reads ``ENGINE_ADDRESS`` from the rendered
+values. Only ``address`` and ``port`` are rewritten: the generation, binding revision,
+served model and bearer token are carried through untouched, so this can never silently
+re-point the target identity.
+
+``--mode shim`` is gone, and asking for it is an error rather than a silent fallback: the
+port shim was deleted once the gateway dialled the Service directly, so rendering a
+loopback pair would produce an endpoint nothing listens on. The refusal names the
+replacement instead of leaving an operator to guess why the file was not written.
 """
 
 from __future__ import annotations
@@ -35,8 +37,9 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-DEFAULT_SHIMMED = ("127.0.0.1", 18190)
-MODES = ("shim", "direct")
+MODES = ("direct",)
+#: Kept only so asking for it fails with an explanation instead of an argparse usage dump.
+REMOVED_MODES = ("shim",)
 
 
 class RenderError(RuntimeError):
@@ -64,18 +67,12 @@ def read_values(path: Path) -> dict[str, str]:
     return values
 
 
-def declared_pair(mode: str, values: Mapping[str, str]) -> tuple[str, int]:
+def declared_pair(values: Mapping[str, str]) -> tuple[str, int]:
     """The address pair this deployment declares for the gateway's engine hop."""
-    if mode == "direct":
-        address = values.get("ENGINE_ADDRESS")
-        if not address:
-            raise RenderError("direct mode needs ENGINE_ADDRESS in the rendered values")
-        return parse_host_port(address, what="ENGINE_ADDRESS")
-    host = values.get("SPEECHNEXUS_ENGINE_SHIM_LISTEN_HOST", DEFAULT_SHIMMED[0])
-    port_text = values.get("SPEECHNEXUS_ENGINE_SHIM_LISTEN_PORT", str(DEFAULT_SHIMMED[1]))
-    if not port_text.isdigit():
-        raise RenderError(f"shim listen port is not a number: {port_text!r}")
-    return host, int(port_text)
+    address = values.get("ENGINE_ADDRESS")
+    if not address:
+        raise RenderError("direct mode needs ENGINE_ADDRESS in the rendered values")
+    return parse_host_port(address, what="ENGINE_ADDRESS")
 
 
 def rewritten(document: Mapping[str, Any], address: str, port: int) -> dict[str, Any]:
@@ -106,12 +103,20 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(".runtime/cluster/compute.env"),
         help="rendered values file (default: .runtime/cluster/compute.env)",
     )
-    parser.add_argument("--mode", choices=MODES, default="direct")
+    parser.add_argument("--mode", choices=(*MODES, *REMOVED_MODES), default="direct")
     parser.add_argument("--check", action="store_true", help="report drift without writing")
     arguments = parser.parse_args(argv)
+    if arguments.mode in REMOVED_MODES:
+        print(
+            f"render-gateway-endpoint: --mode {arguments.mode} was removed with the port "
+            "shim; the gateway dials ENGINE_ADDRESS (the engine Service's ClusterIP) "
+            "directly. Nothing was written -- use --mode direct.",
+            file=sys.stderr,
+        )
+        return 2
 
     try:
-        pair = declared_pair(arguments.mode, read_values(arguments.values))
+        pair = declared_pair(read_values(arguments.values))
         document = json.loads(arguments.file.read_text(encoding="utf-8"))
         if not isinstance(document, dict):
             raise RenderError("the endpoint document is not a JSON object")

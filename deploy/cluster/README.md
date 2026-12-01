@@ -17,7 +17,7 @@
 | Speech API | MegaCube k3s `speechnexus` | `api.speechnexus.svc:8000`（`hostNetwork` 之外的常规 Service） |
 | 执行网关 | 宿主机 docker compose | `127.0.0.1:8010`（`network_mode: host`，集群侧 `hostNetwork` 单元经宿主环回可达） |
 | 节点控制器 | MegaCube k3s | `127.0.0.1:8022`（`hostNetwork`） |
-| 推理引擎 | MegaCube k3s | 集群内 `engine-asr-1:18190`；算力面 `10.43.25.107:18190`（Service ClusterIP，经 `engine-shim` 暴露到宿主 `127.0.0.1:18190`） |
+| 推理引擎 | MegaCube k3s | 集群内 `engine-asr-1:18190`；算力面 `10.43.25.107:18190`（Service ClusterIP，网关直拨；宿主 `127.0.0.1:18190` 没有监听者） |
 | 派发 / 就绪 / 清收 | MegaCube k3s `speechnexus` | CronJob / Deployment，`hostNetwork` |
 
 三个 ClusterIP 是**算力面配置里的量**，取值只有一个定义点：`deploy/cluster/versions.env` 的
@@ -30,7 +30,7 @@ kubectl -n speechnexus get svc postgres minio engine-asr-1 \
 ```
 
 `bridge` 那份清单（`deploy/cluster/bridge/`）在本安装里**没有部署**：ClusterIP 直连取代了它承载的
-`19100`/`15440` 两个方向，而 `18010`/`18020`/`18190` 三个方向由 `hostNetwork` 单元的宿主环回直接满足。
+`19100`/`15440` 两个方向，而 `18010`/`18020` 两个方向由 `hostNetwork` 单元的宿主环回直接满足；引擎方向（`18190`）不经宿主环回，网关与就绪单元都按 Service 名/ClusterIP 找它。
 保留清单只是为了让「有独立网络命名空间的两宿主形态」仍可装配，不代表当前拓扑里存在这个 Pod。
 
 ## 身份
@@ -91,7 +91,7 @@ kubectl -n speechnexus get svc postgres minio engine-asr-1 \
 
 | `--topology` | 协调库 DSN | 对象存储 / 引擎健康地址 | 渲染的对象 |
 | --- | --- | --- | --- |
-| `tunnel` | `127.0.0.1:15440` | `127.0.0.1:19100` / `127.0.0.1:18190` | 只有 `readiness-env` + `private-config` |
+| `tunnel` | `127.0.0.1:15440` | `127.0.0.1:19100` / `engine-asr-1:18190` | 只有 `readiness-env` + `private-config` |
 | `data-plane` | `postgres:5432`（集群内） | 同上（仍走隧道） | 再加 `postgres-credentials`、`migrate-credentials` |
 | `in-cluster` | `postgres:5432` | `minio:9000` / `engine-asr-1:18190` | 全部应用面对象 |
 
@@ -183,7 +183,7 @@ python3 deploy/images/verify-image-inventory.py --live --expect-context <你的�
    `docker ps` / `kubectl get pod` 里的镜像 tag 一致；
 4. **运行态 tag 与 `versions.env` 一致，而不只是两面彼此一致**：`grep '^PYTHON_IMAGE=' deploy/cluster/versions.env`
    的 tag、`kubectl -n speechnexus get pods -o jsonpath` 里每个 python Pod 的镜像 tag、算力面
-   `docker ps` 里 `gateway`/`engine-shim`/`binding-disable-worker` 的 tag 三者相同。
+   `docker ps` 里 `gateway`/`binding-disable-worker` 的 tag 相同。
    `versions.env` 是唯一取值点：改 tag 只能「改 `versions.env` → `render-manifests.py` → apply」，
    `kubectl set image` 只是把运行态临时对齐，下次 apply 渲染结果时会被清单里的旧 tag 打回去。
 
@@ -219,9 +219,9 @@ $EDITOR deploy/cluster/versions.env        # REPO_SHA 与 PYTHON_IMAGE 同批
 #    其余逐行保留；写完 diff 一次，应当只有这两处。
 
 # 3. 同步整个算力面部署目录——不只 compute.env
-rsync -a deploy/cluster/compute/ <算力面目录>/          # compose.yaml / engine-shim / 网关 ASR 配置
+rsync -a deploy/cluster/compute/ <算力面目录>/          # compose.yaml / 网关 ASR 配置
 cp .runtime/cluster-compute.env <算力面目录>/compute.env
-#    部署目录里的文件是副本：不同步就只改了渲染值，而清单与 shim 代码还停在上一版。
+#    部署目录里的文件是副本：不同步就只改了渲染值，而清单还停在上一版。
 
 # 4. 应用面：渲染清单 → apply（CronJob 与 Deployment 一起换 tag）
 python3 deploy/cluster/app-plane/render-manifests.py
@@ -234,7 +234,7 @@ cd <算力面目录>
 docker compose -p speechnexus-cluster-compute --env-file compute.env -f compose.yaml \
   up -d --force-recreate --no-deps config-init
 docker compose -p speechnexus-cluster-compute --env-file compute.env -f compose.yaml \
-  up -d --force-recreate gateway engine-shim binding-disable-worker
+  up -d --force-recreate gateway binding-disable-worker
 
 # 6. 发布后第一件事：核对网关手上的地址（不是核对文件）
 curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_ADDRESS 的主机部分
@@ -318,9 +318,9 @@ kubectl apply -f .runtime/cluster/app-plane/selected.yaml
 ```
 
 `--topology data-plane` 渲染的 `readiness-env` 里，数据库是集群内 Service `postgres:5432`，对象存储仍是
-`127.0.0.1:19100`、引擎健康地址仍是 `127.0.0.1:18190/health`。两个 CronJob 以 `hostNetwork: true` +
-`dnsPolicy: ClusterFirstWithHostNet` 运行——后两个地址在宿主环回上，集群网络里的 Pod 够不着，而
-`ClusterFirstWithHostNet` 让 Service DNS 仍然可用，所以数据库这一项可以只改 DSN。
+`127.0.0.1:19100`，引擎健康地址**在所有拓扑都是 `http://engine-asr-1:18190/health`**。两个 CronJob 以
+`hostNetwork: true` + `dnsPolicy: ClusterFirstWithHostNet` 运行：对象存储那一项要靠宿主环回（反向隧道），
+而 Service DNS 在宿主网络命名空间里仍然可用，所以引擎这一项从来不需要回环，也不需要跳板。
 
 这组地址只属于「应用面还没进集群、只跑两个 CronJob」的过渡形态。应用面进集群后生效的是
 `--topology in-cluster` 渲染的 `readiness-env`：2026-11-29 核对为引擎 `http://engine-asr-1:18190/health`、
@@ -501,16 +501,20 @@ speechnexus-engine-readiness
 Pod 自己的就绪探针（`GET /health`，2 s）把正在预热或正在退场的代次挡在端点列表之外。**Pod IP 不进
 任何清单**：每换代都变，写进去就是把易变值当常量（#1253）。
 
-`engine-shim`（Compose 服务）仍然部署、仍只做单跳转发（`127.0.0.1:18190 → ENGINE_ADDRESS`），
-但它**不在网关的路径上**：网关直拨 ClusterIP。保留它只为回退演练与「无 shim 也能自愈」的对照；删除它
-是下一步（D2 先收窄后删除），删之前不需要改动上面这条链。
+**宿主 `127.0.0.1:18190` 没有监听者，也不再需要**：端口转发跳板（`engine-shim`）已删除。它曾经只做
+单跳转发（`127.0.0.1:18190 → ENGINE_ADDRESS`），是「引擎还在 docker 里、网关在宿主」那个形态的遗留；
+网关改直拨 ClusterIP 之后它只剩回退演练的价值，删除后回退形态也不再依赖它（回退＝改
+`ENGINE_ADDRESS` 一处）。
+
+`18190` 本身不是跳板的端口，是**引擎自己的监听端口**：`engine-service.yaml` 把它暴露成 Service 端口，
+`register-engine-job.yaml` 的注册作业读 `http://engine-asr-1:18190/health`。
 
 两个消费者读的是**同一个定义点**，只是地址形态不同：
 
 | 消费者 | 地址 | 为什么是这个形态 |
 | --- | --- | --- |
 | 算力面网关 | `ENGINE_ADDRESS=<Service ClusterIP>:18190` | 算力宿主与宿主网络容器都没有集群 DNS，只能直拨 ClusterIP |
-| 应用面续租/小时报 | `http://engine-asr-1:18190/health` | 渲染器按拓扑选：`in-cluster` 用 Service 名，`tunnel`/`data-plane` 用宿主回环（`render-config.py` 的 `ENGINE_SERVICE_HEALTH_URL` / `ENGINE_LOOPBACK_HEALTH_URL`） |
+| 应用面续租/小时报 | `http://engine-asr-1:18190/health` | 所有拓扑同一个值：两个 CronJob 都是 `hostNetwork` + `ClusterFirstWithHostNet`，Service DNS 在宿主网络命名空间里可用；曾经用宿主回环只因跳板在那儿 |
 
 `ENGINE_ADDRESS` 是**每次安装的事实**，和 `COORDINATION_DB_ADDRESS` 同性质，写在 gitignore 的
 `deploy/cluster/versions.env`；`init-env.py` 从那里渲染 `.runtime/cluster/compute.env`（渲染产物，
@@ -521,31 +525,31 @@ kubectl -n speechnexus get svc engine-asr-1 -o jsonpath='{.spec.clusterIP}'
 # versions.env 写 ENGINE_ADDRESS=<clusterIP>:18190，然后
 python3 deploy/cluster/init-env.py
 docker compose -p speechnexus-cluster-compute --env-file .runtime/cluster-compute.env \
-  -f deploy/cluster/compute/compose.yaml up -d --force-recreate --no-deps engine-shim
+  -f deploy/cluster/compute/compose.yaml up -d --force-recreate --no-deps gateway
 ```
 
 **Pod 重建、换代、Pod IP 变化都不需要改这个值**：ClusterIP 不随 Pod 变。`versions.env` 没有这个
 key 时（老安装）`init-env.py` 沿用 `compute.env` 里已有的值，所以升级不会让在跑的环境失去地址；
 但从 docker 时代的容器地址（`172.17.0.6:18190`）升上来的环境要显式写一次——那是**另一个运行时**
-的地址，沿用下来 shim 会以 `No route to host` 起不来（2026-11-29 现场复现，`tests/ci/
+的地址，沿用下来网关会以 `No route to host` 连不上（2026-11-29 在跳板时代现场复现，`tests/ci/
 test_init_env_engine_address.py` 把「versions 优先」钉住）。
 
 把 Pod IP 直接写进 `gateway-file-asr-endpoint.json` 或 `compute.env` 都是错的：那样每次重建都要手改
 一处易变值。端点文件的地址由渲染器从 `ENGINE_ADDRESS` 派生（默认 `--mode direct`，即 ClusterIP），
-不跟随 Pod IP；`--mode shim` 只是回退演练时把那一跳接回去。
+不跟随 Pod IP；没有第二种模式可选（`--mode shim` 会明确报错并说明跳板已删）。
 
 端点文件的 `address`/`port` 也不由人手写：`deploy/cluster/render-gateway-endpoint.py` 从同一份渲染值派生，
 `--check` 是漂移检测（退出 1 并点名文件值与声明值）：
 
 ```bash
-python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
+python3 deploy/cluster/render-gateway-endpoint.py \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json          # 写 address/port
-python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
+python3 deploy/cluster/render-gateway-endpoint.py --check \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json          # 漂移检测
 ```
 
-`--mode direct`（缺省）取 `ENGINE_ADDRESS`（直拨 Service），`--mode shim` 取 shim 的渲染监听对
-（`SPEECHNEXUS_ENGINE_SHIM_LISTEN_*`，缺省 `127.0.0.1:18190`）。网关启动时还要求端点地址落在
+`--mode direct`（缺省也是唯一取值）取 `ENGINE_ADDRESS`（直拨 Service）；`--mode shim` 已被删除，
+传入它以退出码 2 拒绝并说明跳板没了——不会静默写一个没人监听的地址对。网关启动时还要求端点地址落在
 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 声明的集合里；未声明时只允许回环地址——所以把 Pod IP
 写进端点文件会让网关**拒绝启动并点名该值与允许集合**，而不是悄悄换一条引擎路径。
 
@@ -557,10 +561,10 @@ Service 名解析不了），所以 `svc/engine-asr-*` 一经重建就换地址�
 
 ```bash
 # 1. 重渲染端点文件（唯一生成点：versions.env 的 ENGINE_ADDRESS）
-python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
+python3 deploy/cluster/render-gateway-endpoint.py \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
 # 2. 漂移检测（退出 1 = 文件仍指旧地址，别跳过）
-python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
+python3 deploy/cluster/render-gateway-endpoint.py --check \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
 # 3. 重跑 config-init：网关读的是 gateway-config 卷里的副本，只重启网关仍读旧副本
 cd .runtime/cluster && docker compose -p speechnexus-cluster-compute \
@@ -581,10 +585,9 @@ docker compose -p speechnexus-cluster-compute --env-file compute.env \
 curl -s http://127.0.0.1:8010/engine-reachability
 ```
 
-直拨 Service 的形态（`--mode direct`）只在从端点文件里去掉 shim 一跳时使用；`--check` 同一条命令
-在两种模式下都工作，所以切换形态不换判据。地址是否越界由网关启动校验判定：允许集合
-`SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 也由 `init-env.py` 从同一个 `ENGINE_ADDRESS` 派生
-（`127.0.0.1,<ClusterIP>`，替身一跳与直拨两种形态都能用），所以这里没有第二个需要手改的地方。
+地址是否越界由网关启动校验判定：允许集合 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 也由 `init-env.py`
+从同一个 `ENGINE_ADDRESS` 派生（`127.0.0.1,<ClusterIP>`），所以这里没有第二个需要手改的地方。
+（允许集合里仍保留 `127.0.0.1`：它是回退演练时把网关指回宿主回环的形态，不是当前路径。）
 
 端点里的 `target.instance_generation` **不由人手填**：它是账本事实
 （`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程

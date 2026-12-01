@@ -46,7 +46,7 @@ kubectl -n speechnexus logs job/<最近的失败 job> --tail=-1
 | `quarantine` | 有没有槽位被「结果未知」的提交占着 | `quarantined_leases` / `quarantined_attempt_count` |
 | `unsettled_leases` | 有没有超期 `reserved` 租约，重试也拿不到 | `lease_reconciliation_sql.candidate_rows` |
 | `abandoned_judgments` | 系统停止重试了多少作业、最后一次是什么时候、有没有缺审计时刻 | `abandoned_judgments` + `judged_at_us` 不变量 |
-| `image_parity` | 应用面 / 算力面 / `versions.env` 是否同 tag；`versions.env` 声明的每个 `*_IMAGE` 是否真在跑；有没有 Pod 拉不到镜像 | `init-env.render_compute` + `versions.env` 的 `*_IMAGE` 声明面 |
+| `image_parity` | 应用面 / 算力面 / `versions.env` 是否同 tag；`versions.env` 声明的每个 `*_IMAGE` 是否真在跑（**双向**：跑的东西必须有声明，声明的东西也必须有人跑）；有没有 Pod 拉不到镜像 | `init-env.render_compute` + `versions.env` 的 `*_IMAGE` 声明面 |
 | `generation_agreement` | 账本代次与节点已准备代次是否一致 | `engine_readiness.generation_agreement_rows` + `controller_head.generation_disagreement` |
 | `live_inventory` | 运行态镜像摘要是否等于批准摘要 | `verify-image-inventory.verify` |
 
@@ -371,7 +371,8 @@ $ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.sta
   提交）→ render + apply → `render-web-upstreams.py` 重建 `web-upstreams`（ClusterIP 只在集群里）。
 - 判据：两个 Deployment `Available`；集群内真实请求 `http://workbench:8080/workbench`、
   `http://admin:8080/admin`、`http://workbench:8080/v1/workbench/status` 全部 200。
-- 防复发：`image_parity` 现在按 `versions.env` 里**每个 `*_IMAGE` 声明**核对在跑的容器，并报
+- 防复发：`image_parity` 现在按 `versions.env` 里**每个 `*_IMAGE` 声明**核对在跑的容器（双向：
+  声明了没人跑也要红，见下条），并报
   `ImagePullBackOff`/`ErrImagePull`/`CrashLoopBackOff` 这类「tag 对了、镜像没了」的形态；
   `image-inventory.json` 也补了这两个前端在 containerd 与 docker 两个运行时的批准摘要
   （`live_inventory` 的批准面从 6 行扩到 10 行）。
@@ -379,6 +380,22 @@ $ kubectl -n speechnexus get pod runtime-check-29933467-zx7zg -o jsonpath='{.sta
   `image_parity` 退 1，点名 `app-plane Pod admin-… runs admin on speechnexus-admin-web:203d412b,
   but versions.env declares speechnexus-admin-web:4e8bb0d0` 并附 `ErrImagePull … 403 Forbidden`；
   改回后 `image_parity ok`、`live_inventory ok`、退出码 0。
+
+### 双向判据：声明与运行面互为证据
+
+`image_parity` 的对账是双向的，两个方向各有一次注入实测：
+
+- **运行 → 声明**：Pod 跑的仓库必须在 `versions.env` 里被声明，且 tag 一致。注入（把 admin 的
+  tag 改回 `:203d412b`）→ 红，点名 Pod、两个 tag 与 `ErrImagePull`。
+- **声明 → 运行**：`versions.env` 里每个 `*_IMAGE` 都必须有 Pod 或算力容器在跑。注入（往
+  `deploy/cluster/versions.env` 加一行假声明 `GATEWAY_WEB_IMAGE=speechnexus-gateway-web:4e8bb0d0`，
+  集群里没有任何单元跑它）→ 红：
+  `versions.env declares GATEWAY_WEB_IMAGE=speechnexus-gateway-web:4e8bb0d0 but no Pod or compute
+  container runs it; either the unit is missing from the manifests or the key is dead`。
+
+第二个方向防的是「键名打错却看着像已固定」：`GATEWAY_WEB_IMAGE` 拼错成 `GATEWAY_IMAGE` 时，
+声明面以为自己钉住了某个镜像，其实那个单元跑的是清单里硬写的值。两个方向都红，才叫「单一取值点
+与运行面一致」。
 
 ### 覆盖与不覆盖（诚实清单）
 

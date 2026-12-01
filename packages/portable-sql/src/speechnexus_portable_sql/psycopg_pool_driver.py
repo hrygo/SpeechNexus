@@ -17,9 +17,15 @@ from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout, TooManyRequest
 from .contract import ExecutableConnection, PoolUnavailableError
 from .psycopg_driver import ContractCursor, PortableConnection, portable_error
 
-__all__ = ["PsycopgPool", "create_pool"]
+__all__ = ["CHECK_BORROWED_CONNECTION", "PsycopgPool", "create_pool"]
 
 _POOL_ERRORS = (PoolClosed, PoolTimeout, TooManyRequests)
+
+#: 借出前校验一条池化连接是否还活着。服务器重启或网络重置后,池里那条空闲连接的对象还在、
+#: 后端已经没了;psycopg_pool 在每次借出时调用这个回调,失败就丢弃并按退避重取,所以「死连接」
+#: 在到达业务语句之前就被淘汰。放在这里是因为它是**池层**的一条不变量:业务语句不加重试,
+#: 也无法区分「连接已死」与「语句失败」。超时仍由 `timeout` 决定,连不上数据库时照样快速失败。
+CHECK_BORROWED_CONNECTION = ConnectionPool.check_connection
 
 
 class PsycopgPool:
@@ -76,6 +82,7 @@ def create_pool(
             "cursor_factory": ContractCursor,
         },
         configure=configure,
+        check=CHECK_BORROWED_CONNECTION,
         name=name,
         min_size=0,
         max_size=max_size,

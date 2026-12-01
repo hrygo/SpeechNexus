@@ -84,6 +84,7 @@ flowchart LR
 | 事务 | autocommit 关闭；`commit()` 成功才表示提交，异常/断连视为 unknown | 提交未知探针 |
 | 行数 | DML 后 `rowcount` 表示实际影响行数；0 为 CAS 失败 | 并发 CAS 测试 |
 | 十进制 | `DECIMAL` 不经过 float；应用统一转 `Decimal` | 精确计数、预算与样本区间 |
+| 连接 | 池在**借出前**校验一条池化连接仍可用；失效（服务器重启、网络重置）的空闲连接由池丢弃并重取，业务语句不承载重试 | 池内空闲连接被 `pg_terminate_backend` 杀掉后，下一次借出的第一条语句仍成功；数据库不可达时仍在池超时内快速失败（`tests/integration/test_pool_borrow_check_pg.py`） |
 | 时间 | 预取得专用主库连接执行 `SELECT CURRENT_TIMESTAMP`，统一转换为 UTC `datetime` 后作为参数传入事务；不依赖各库函数的事务时间语义 | 跨库时间 round-trip、锁等待与连接池耗尽反例 |
 | 文本 | UTF-8 字符串原样往返；所有 `VARCHAR(n)` 在应用层按 UTF-8 字节数限制为不超过 `n`；Oracle 空串问题由应用禁止空串规避 | 多语言文本、边界长度、NULL、空串反例 |
 | 异常 | 业务不读取 SQLSTATE / vendor error code | 注入品牌错误字符串仍不改变行为 |

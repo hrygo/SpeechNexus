@@ -61,6 +61,8 @@ class Renderer(Protocol):
 
     def gateway_origin(self, topology: str) -> str: ...
 
+    def workbench_saved_asset_zone(self, env: dict[str, str]) -> dict[str, str]: ...
+
 
 def load() -> Renderer:
     spec = importlib.util.spec_from_file_location("render_config", RENDER_CONFIG)
@@ -108,6 +110,43 @@ class ReadinessEndpointTests(unittest.TestCase):
         self.assertEqual(states["data-plane"], states["in-cluster"])
         self.assertEqual(states["tunnel"], TUNNEL_PG)
         self.assertEqual(states["data-plane"], CLUSTER_PG)
+
+
+class WorkbenchZoneTests(unittest.TestCase):
+    """The workbench's transcription zone is rendered from facts, not asked of operators.
+
+    WorkbenchSettings refuses a partial saved-asset zone at startup, and with none of it
+    the deployment reports `transcription: disabled` -- so a renderer that emits four of
+    the five keys would turn a wiring gap into a crash, and one that emits none would leave
+    a capability nobody can explain from the deployment (#1354). This pins the exact set:
+    dropping any key, or hard-coding an origin the pods cannot resolve, fails here.
+    """
+
+    KEYS = (
+        "SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL",
+        "SPEECHNEXUS_WORKBENCH_OBJECT_ENDPOINT",
+        "SPEECHNEXUS_WORKBENCH_OBJECT_BUCKET",
+        "SPEECHNEXUS_WORKBENCH_OBJECT_ACCESS_KEY",
+        "SPEECHNEXUS_WORKBENCH_OBJECT_SECRET_KEY",
+    )
+
+    def zone(self) -> dict[str, str]:
+        return RENDERER.workbench_saved_asset_zone(ENV)
+
+    def test_all_five_keys_are_rendered(self) -> None:
+        self.assertEqual(tuple(sorted(self.zone())), tuple(sorted(self.KEYS)))
+
+    def test_the_speech_origin_is_the_in_cluster_api_service(self) -> None:
+        self.assertEqual(self.zone()["SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL"], "http://api:8000")
+
+    def test_the_object_zone_is_the_same_minio_endpoint_and_bucket_as_the_api(self) -> None:
+        zone = self.zone()
+        self.assertEqual(zone["SPEECHNEXUS_WORKBENCH_OBJECT_ENDPOINT"], CLUSTER_S3)
+        self.assertEqual(zone["SPEECHNEXUS_WORKBENCH_OBJECT_ACCESS_KEY"], ENV["MINIO_ROOT_USER"])
+        self.assertEqual(
+            zone["SPEECHNEXUS_WORKBENCH_OBJECT_SECRET_KEY"], ENV["MINIO_ROOT_PASSWORD"]
+        )
+        self.assertTrue(zone["SPEECHNEXUS_WORKBENCH_OBJECT_BUCKET"])
 
 
 class DataPlaneObjectSetTests(unittest.TestCase):

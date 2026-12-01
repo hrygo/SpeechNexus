@@ -115,6 +115,30 @@ RECIPES = {
 }
 
 
+WORKBENCH_SPEECH_ORIGIN = "http://api:8000"
+
+
+def workbench_saved_asset_zone(env: dict[str, str]) -> dict[str, str]:
+    """The workbench's server-side transcription zone: one origin plus one object zone.
+
+    The workbench transcribes files itself (``SpeechFileClient`` + saved-artifact copy), so
+    it needs the public speech origin its pods can reach *and* a private object zone to
+    store the result. WorkbenchSettings refuses a partial zone at startup ("configure the
+    whole saved-asset object zone or none of it"), and with none of the five it reports
+    ``transcription: disabled`` -- which means "this deployment did not wire it", not "the
+    product cannot do it" (#1354). Rendering all five from the same facts the speech API
+    already uses keeps that distinction: the capability turns on because the deployment
+    configured it, and stays a render fact rather than an operator edit.
+    """
+    return {
+        "SPEECHNEXUS_WORKBENCH_SPEECH_BASE_URL": WORKBENCH_SPEECH_ORIGIN,
+        "SPEECHNEXUS_WORKBENCH_OBJECT_ENDPOINT": "http://minio:9000",
+        "SPEECHNEXUS_WORKBENCH_OBJECT_BUCKET": BUCKET,
+        "SPEECHNEXUS_WORKBENCH_OBJECT_ACCESS_KEY": env["MINIO_ROOT_USER"],
+        "SPEECHNEXUS_WORKBENCH_OBJECT_SECRET_KEY": env["MINIO_ROOT_PASSWORD"],
+    }
+
+
 def readiness_env(env: dict[str, str], topology: str) -> dict[str, str]:
     """The readiness units' values, which are the ones the topology switches.
 
@@ -554,6 +578,7 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS": (
                 '["http://127.0.0.1:8081","http://workbench.speechnexus.svc:8080"]'
             ),
+            **workbench_saved_asset_zone(env),
         }
 
         sources = {

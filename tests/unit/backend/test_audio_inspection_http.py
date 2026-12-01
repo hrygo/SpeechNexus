@@ -788,6 +788,28 @@ def test_audio_over_the_shared_duration_budget_is_the_permanent_too_long_verdict
     assert (status, body["retryable"], should_retry) == (422, False, "false")
 
 
+def test_the_duration_ceiling_admits_exactly_the_limit_and_refuses_the_next_ms() -> None:
+    """The boundary must be one-sided: the honest limit is admissible, one more is not.
+
+    #1346 reported 120 s refused as `413 asset_too_large` while 121 s was
+    `422 asset_audio_too_long` -- two adjacent seconds giving opposite advice. The
+    duration check is the one that decides near the ceiling, so it has to be `>` on
+    the ceiling and not `>=`; flipping it (or moving the ceiling into the byte cap)
+    turns this test red at the millisecond the public contract names.
+    """
+    at_the_limit = inspector(decoded, max_duration_ms=100).inspect(
+        "asr_input", io.BytesIO(pcm_wav()), POLICY
+    )
+    assert at_the_limit.available and at_the_limit.error_code is None
+
+    with pytest.raises(AssetError) as caught:
+        inspector(decoded, max_duration_ms=100).inspect(
+            "asr_input", io.BytesIO(pcm_wav(samples=4848)), POLICY
+        )
+    assert caught.value.code == "asset_audio_too_long"
+    assert public(caught.value.code)[0] == 422
+
+
 def test_a_qualified_reference_is_decoded_by_the_same_recipe() -> None:
     result = inspector(decoded).inspect("voice_reference", io.BytesIO(pcm_wav()), AssetPolicy(60))
 

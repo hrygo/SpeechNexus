@@ -64,9 +64,7 @@ def _generated_ts_codes() -> list[str]:
     start = document.index("    ExecutionErrorCode:")
     block = document[start : document.index(";", start)]
     return [
-        line.strip().strip("|").strip().strip('"')
-        for line in block.splitlines()
-        if '"' in line
+        line.strip().strip("|").strip().strip('"') for line in block.splitlines() if '"' in line
     ]
 
 

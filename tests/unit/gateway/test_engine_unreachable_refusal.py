@@ -17,10 +17,10 @@ import pytest
 from speechnexus_gateway.application.engine_reachability import EngineReachability
 from speechnexus_gateway.application.submit_execution import SubmitExecutionService
 from speechnexus_gateway.domain.submission import (
+    UNSENT_EXECUTION_ERROR_CODES,
     CleanupState,
     ExecutionErrorCode,
     ExecutionState,
-    UNSENT_EXECUTION_ERROR_CODES,
     execution_terminal_shape,
 )
 from tests.fake.execution import InMemorySubmissionLedger, ScriptedEngine, fake_ingress

@@ -127,9 +127,7 @@ def test_a_sibling_semantic_edit_rejects(repository: tuple[ModuleType, Path, str
     assert problem is not None
 
 
-def test_a_change_in_another_contract_rejects(
-    repository: tuple[ModuleType, Path, str]
-) -> None:
+def test_a_change_in_another_contract_rejects(repository: tuple[ModuleType, Path, str]) -> None:
     kernel, root, base = repository
     document = _document(root / OTHER)
     # A real semantic edit, not an annotation: rename one operation.

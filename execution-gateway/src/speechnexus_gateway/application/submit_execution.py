@@ -39,7 +39,6 @@ from speechnexus_gateway.domain.submission import (
     VerifiedStopEvidence,
 )
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -185,9 +184,7 @@ class SubmitExecutionService:
                 unreachable.instance_id,
                 unreachable.instance_generation,
             )
-            intent.mark_not_dispatched_failure(
-                ExecutionErrorCode.ENGINE_UNREACHABLE, at=at
-            )
+            intent.mark_not_dispatched_failure(ExecutionErrorCode.ENGINE_UNREACHABLE, at=at)
             saved = self._ledger.record_execution_observation(
                 RecordExecutionObservation.from_intent(intent, expected_version=1)
             )

@@ -67,6 +67,15 @@
   `generation_agreement` 侧补一条「Service 的 `selected` 代次 == 账本代次」的事实读取。
 - 判据：把 Service selector 指向旧代次 Pod → 该事实变 `problem`（今天这种情况只会表现为「执行
   结果来自旧代次」而没有任何报错）。
+- 实施（2026-12-01）：`scripts/dev-env/check-engine-service.py` 读三件事——端点文件的
+  `target.instance_generation`（由 `render-endpoint.py` 从 `runtime_instance_heads` 写入，即账本事实）、
+  Service 实际选中的 EndpointSlice 目标名（`<prefix>-<generation>`）、以及网关配置的地址
+  （`--mode direct` 时要求它等于 Service 的 ClusterIP）。`runtime_check` 侧的 `generation_agreement`
+  仍只比较账本与节点上报的代次；Service 选择事实需要 `kubectl`，而体检容器镜像里没有它（与
+  `host_facts` 同一条限制），所以这条事实落在宿主侧检查器，由 runbook 在重建后调用。
+- 实测：selector 指向不存在的实例 → 20 s 内 `engine_reachability` 变 `reachable=false`
+  （`consecutive_failures=2`）、检查器报「the Service selects no Pods」并退出 1；把端点文件的代次
+  改成 10 → 检查器点名「selects generation 11 … current generation is 10」；还原后两者同时回绿。
 
 ### 步骤 5｜延迟采样口径（0.5–1 人日）
 
@@ -76,6 +85,12 @@
 - 口径：只比较**同一引擎代次、同一音频、同一执行路径**下的差异；集群内一跳的期望影响是
   亚毫秒级，若实测超过 10 ms 必须解释（含 shim 的用户态转发开销）。
 - 判据：采样脚本落 `scripts/dev-env/`，一条命令产出两个分布。
+- 实施（2026-12-01）：`scripts/dev-env/measure-engine-hop.py` 对每个 hop 取 N 次独立连接的
+  `GET /health`（独立连接是最贵的诚实口径：keep-alive 会把建连时间藏掉），报中位数/p95/min/max
+  与中位数差，并打印网关视角的 `address`（避免在网关指向别处时量出无意义的数）。实测 30 次：
+  shim 一跳中位数 1.98 ms、直拨 ClusterIP 1.31 ms，差 **0.67 ms**，远低于 10 ms 阈值。
+  口径说明：这里量的是 **hop**，不是整笔执行；staging/解码/引擎计算两条路径相同，所以 hop 差就是
+  shim 的贡献。端到端执行耗时另需提交客户端，本步骤不引入。
 
 ### 步骤 6｜回退方式（0.5 人日）
 

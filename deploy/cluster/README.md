@@ -516,10 +516,18 @@ python3 deploy/cluster/render-gateway-endpoint.py --mode shim \
 # 2. 漂移检测（退出 1 = 文件仍指旧地址，别跳过）
 python3 deploy/cluster/render-gateway-endpoint.py --mode shim --check \
   --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
-# 3. 重启网关让新高照生效（引擎 Pod 不动）
+# 3. 重跑 config-init：网关读的是 gateway-config 卷里的副本，只重启网关仍读旧副本
 cd .runtime/cluster && docker compose -p speechnexus-cluster-compute \
-  --env-file compute.env -f compute/compose.yaml up -d --force-recreate --no-deps gateway
+  --env-file compute.env -f compute/compose.yaml up -d --force-recreate --no-deps config-init
+# 4. 重启网关（引擎 Pod 不动）
+docker compose -p speechnexus-cluster-compute --env-file compute.env \
+  -f compute/compose.yaml up -d --force-recreate --no-deps gateway
 ```
+
+第 3 步是最容易漏的一步：`config-init` 把宿主目录里的端点文件 `install` 进 `gateway-config` 卷，
+网关以只读方式挂 `/etc/speechnexus`。跳过它时端点文件已经是新地址、`--check` 也绿，而网关手上
+仍是旧副本——这正是 `GET /engine-reachability` 的 `address` 要核对的原因（实测踩过一次：
+只重启网关，事实仍报旧地址）。
 
 确认网关手上是哪一个地址（一条命令，`address`/`port` 即当前配置，`last_error` 会点名旧地址）：
 

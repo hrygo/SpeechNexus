@@ -357,9 +357,13 @@ try {
   await button("读取原状态").click();
   await expect(page.getByText("model-tts-fixed@7", { exact: true })).toBeVisible();
   phase = "succeeded";
+  // #1367: the accepted Job was followed automatically, and the watermark it confirmed is
+  // already durable -- the first events request carried no cursor, the ones from here resume
+  // from it. A manual read above deliberately took the page over, so the follow is no longer
+  // running: this click is that fallback, not the primary path.
   await button("连接任务事件").click();
   await expect(page.getByTestId("file-job-status")).toHaveText("succeeded");
-  await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740993");
+  await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740994");
   await button("试听音频").click();
   await expect
     .poll(() => page.locator("audio").evaluate((audio) => audio.readyState))
@@ -404,8 +408,10 @@ try {
   await button("读取原状态").click();
   await expect(page.getByText("job-demo", { exact: true })).toBeVisible();
   await button("连接任务事件").click();
+  // The synthetic receiver answers every resumed request with the same id, so a second resume
+  // from that watermark is correctly ignored: the page keeps the cursor it already confirmed.
   await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740994");
-  assert.equal(cursors[1], "9007199254740993");
+  assert.deepEqual(cursors, [null, "9007199254740993", "9007199254740994"]);
   await page.setViewportSize({ width: 360, height: 800 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1280, height: 900 });

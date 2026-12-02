@@ -210,6 +210,11 @@ try {
           window.task = new FileTaskSession(
             new SpeechFileClient(location.origin),
             new SessionTaskJournal(sessionStorage, key),
+            // This probe measures Asset reconciliation: which reads it performs, which keys
+            // it reuses, what it stores. Job progress is not its subject, and the automatic
+            // follow (#1367) would add requests to the very counters it asserts on. The follow
+            // is covered where it belongs: the production-UI probe and the behavior specs.
+            { autoFollow: false },
           );
           return window.task.getSnapshot();
         }, key);

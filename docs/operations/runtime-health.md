@@ -340,6 +340,36 @@ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSucce
 - **`not_configured`**：这套部署没有接某条可选身份。要让对应检查真正跑起来，按 `facts.reason`
   里点名的那条环境变量补上授权与 DSN，再 apply 一次 Secret；不要为了变绿去改判定。
 
+只换前端两个镜像时（`backend/`、`packages/` 没有变化，Python 面不动），按这四步走，判据与整面发布相同：
+
+```bash
+# 1. 按当前提交构建两个前端（构建上下文是仓库根；一个 APP_NAME 一个镜像）
+sha="$(git rev-parse --short HEAD)"
+for app in workbench admin; do
+  docker build -f deploy/images/web.Dockerfile --build-arg APP_NAME="$app" \
+    --label "org.speechnexus.source.commit=$(git rev-parse HEAD)" \
+    --label "org.speechnexus.source.dirty=$(git status --porcelain | wc -l | tr -d ' ')" \
+    -t "speechnexus-$app-web:$sha" .
+done
+# 宿主（arm64）上导入两个运行时；save 到文件再 scp，别用管道喂 sudo
+k3s ctr -n k8s.io images import web-images.tar && docker load -i web-images.tar
+
+# 2. 改唯一取值点：versions.env 的 WORKBENCH_WEB_IMAGE / ADMIN_WEB_IMAGE
+python3 deploy/cluster/app-plane/render-manifests.py
+kubectl -n speechnexus diff -f .runtime/cluster/app-plane/web.yaml   # 差异应只有两个 image: 行
+kubectl -n speechnexus apply -f .runtime/cluster/app-plane/web.yaml
+
+# 3. 批准摘要：按两个运行时各自报告的摘要补 image-inventory.json 四行，再核对
+speechnexus-runtime-check --capture-host-facts /tmp/host-facts.json --repo-root . --expect-context default
+speechnexus-runtime-check --host-facts /tmp/host-facts.json --only image_parity,live_inventory --repo-root .
+
+# 4. 界面验收必须走真实部署（不是 vite preview）：界面 → 提交 → 零手动动作 → 制品按钮与 text
+```
+
+前端 tag 与 Python 面 tag 不是同一个提交是允许的：`image_parity` 按 `versions.env` 里**每个**
+`*_IMAGE` 各自核对，注入「`ADMIN_WEB_IMAGE` 停在旧 tag」会点名在跑的 Pod 与两个 tag——实测见本节
+「发布记录：2026-12-02（Web 面 `speechnexus-{workbench,admin}-web:0a25a9ae`）」。
+
 ## 隔离占用：维持拒绝，但必须看得见、退得出（#1322 政策裁定）
 
 单槽平台上「结果未知」的那一次提交会把整台机器关掉。裁定是**继续拒绝、继续占住槽位**：未知意味着
@@ -363,6 +393,56 @@ kubectl -n speechnexus get cronjob runtime-check -o jsonpath='{.status.lastSucce
 
 释放需要运维自己给出「实例从未执行过这次提交」的证据，`--check` 先看形态、`--confirm` 才归还槽位；
 释放只归还槽位，不改容量策略。
+
+### 发布记录：2026-12-02（Web 面 `speechnexus-{workbench,admin}-web:0a25a9ae`）
+
+只换应用面的两个前端镜像：`#1367`（提交后自动跟进到终态）改的是 Web 代码，而 `web`/`admin` 还停在
+`4e8bb0d0`，自动跟进此前只在本地 `vite preview` 里成立。源提交 `0a25a9ae`（`#1371` 合并点）；
+`backend/`、`packages/` 自 `4e0fb74c` 起未变，所以 Python 面镜像与 `PYTHON_IMAGE`/`CONTROLLER_IMAGE`
+本次不动——「同 tag」管的是 Python 面，前端按自己的提交发布。
+
+| 项 | 值 |
+| --- | --- |
+| 镜像 | `speechnexus-workbench-web:0a25a9ae`、`speechnexus-admin-web:0a25a9ae`（arm64 上用 `deploy/images/web.Dockerfile` + `--build-arg APP_NAME=…` 构建，`--label org.speechnexus.source.commit=0a25a9ae51f2…`、`dirty=0`；`docker save` → `scp` → 宿主 `k3s ctr images import` + `docker load`） |
+| containerd 摘要 | workbench `sha256:1afcf761…`、admin `sha256:fd7917d9…`（Pod `imageID`） |
+| docker 摘要 | workbench `sha256:49b022c0…`、admin `sha256:536a0a6d…`（`docker image inspect {{.Id}}`） |
+| `versions.env` 变化 | 只有两行：`WORKBENCH_WEB_IMAGE`、`ADMIN_WEB_IMAGE`；`image-inventory.json` 四行摘要同批（两份镜像 × containerd/docker） |
+| 未动的面 | `PYTHON_IMAGE=speechnexus-python:4e0fb74c-r1`、`CONTROLLER_IMAGE`、算力面容器、引擎 Pod（`engine-instance-asr-1-11` `restartCount=0`、`startTime=2026-11-26T15:27:30Z`） |
+| 应用方式 | `render-manifests.py` → `kubectl diff`（差异只有两个 `image:` 行）→ `apply web.yaml` → 两个 Deployment `successfully rolled out` |
+
+界面验收（真实部署，不是 preview；Playwright 驱动 7.327 s 真实语音样例；临时 `ssh -L` 到
+`workbench` Service `10.43.34.254:8080`，验收后隧道即关闭）：
+
+```text
+URL http://127.0.0.1:8081/workbench
+clicks: ["上传并转写"]                               ← 之后零手动动作
+POST /v1/nexus/assets -> 201
+POST /v1/nexus/jobs -> 202
+GET  /v1/nexus/jobs/job-426aa687…/events -> 200      ← 页面自己打开的订阅，不是人点的
+GET  /v1/nexus/jobs/job-426aa687… -> 200 ×3          ← 流不可用时的有界轮询兜底
+GET  /v1/nexus/artifacts/artifact-98b8974e… -> 200
+GET  /v1/nexus/artifacts/artifact-98b8974e…/content -> 200
+artifact-button-visible-without-manual-read: true
+text: The first paragraph describes how the system admits a job, and the second paragraph …
+      (137 字符，非空)
+ACCEPTANCE: PASS
+```
+
+同一入口的 `/`（工作台首页）与 `/admin/` 都是 `200`；两个 Pod 的 nginx 日志没有 4xx/5xx。
+
+判据（同一天）：
+
+- 宿主侧 `image_parity` `ok`：7 个声明镜像、23 个应用面 Pod、2 个算力容器；`live_inventory` `ok`
+  （10 个摘要，含两个前端）；`--only image_parity,live_inventory` 退出码 0。
+- 注入「前端 tag 少改一处」（把 `versions.env` 的 `ADMIN_WEB_IMAGE` 改回 `4e8bb0d0` 后重新采样）
+  → 退 1，点名 `app-plane Pod admin-68f959f754-blzds runs admin on speechnexus-admin-web:0a25a9ae,
+  but versions.env declares speechnexus-admin-web:4e8bb0d0`；改回后恢复绿。
+- 集群内 `runtime-check` 手动触发一次（`create job --from=cronjob/runtime-check`）：五项 `ok`
+  （含 `engine_reachability` `status_code=200`）、两项 `host_only`，`problems: []`；
+  `lastSuccessfulTime` 从 `2026-12-02T00:42:04Z` 更新为 `2026-12-02T00:47:19Z`。
+
+回退只需把 `versions.env` 两行改回 `4e8bb0d0`、`render-manifests.py`、重新 `apply web.yaml`；
+两个旧镜像仍在宿主上（`k3s ctr images ls`、`docker images` 都能看到），不需要重建。
 
 ### 发布记录：2026-12-01（`speechnexus-python:4e0fb74c-r1`）
 

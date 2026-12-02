@@ -88,6 +88,20 @@ const uploads = [],
   creates = [],
   cursors = [],
   errors = [];
+/**
+ * The recovery record before #1367 could not change without a new intent; the automatic follow
+ * now advances its watermark. Compare the record as an intent -- everything except `cursor` --
+ * so the assertions keep their subject (which Job, which pins, which pending step).
+ */
+function sameIntent(actual, expected) {
+  const strip = (raw) => {
+    const record = JSON.parse(raw);
+    delete record.cursor;
+    return record;
+  };
+  assert.deepEqual(strip(actual), strip(expected));
+}
+
 function job() {
   const effective = {
     models: { tts: { id: "model-tts-fixed", revision: "7" } },
@@ -345,21 +359,25 @@ try {
     await button("读取原状态").click();
     await expect(page.getByText("读取失败。请读取原任务核对。", { exact: true })).toBeVisible();
     await expect(page.getByTestId("file-job-status")).toHaveText("queued");
-    assert.equal(await raw(), confirmed);
+    sameIntent(await raw(), confirmed);
   }
   // The confirmed model revision must survive reload, rather than trusting a new snapshot.
   await reloadTts();
   await button("读取原状态").click();
   await expect(page.getByText("读取失败。请读取原任务核对。", { exact: true })).toBeVisible();
   await expect(page.getByTestId("file-job-status")).toHaveText("尚未确认");
-  assert.equal(await raw(), confirmed);
+  sameIntent(await raw(), confirmed);
   effectiveFault = null;
   await button("读取原状态").click();
   await expect(page.getByText("model-tts-fixed@7", { exact: true })).toBeVisible();
   phase = "succeeded";
+  // #1367: the accepted Job was followed automatically, and the watermark it confirmed is
+  // already durable -- the first events request carried no cursor, the ones from here resume
+  // from it. A manual read above deliberately took the page over, so the follow is no longer
+  // running: this click is that fallback, not the primary path.
   await button("连接任务事件").click();
   await expect(page.getByTestId("file-job-status")).toHaveText("succeeded");
-  await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740993");
+  await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740994");
   await button("试听音频").click();
   await expect
     .poll(() => page.locator("audio").evaluate((audio) => audio.readyState))
@@ -398,14 +416,16 @@ try {
   await button("文件转写").click();
   await expect(page.locator("audio")).toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => window.probeUrls), { created: 3, revoked: 3 });
-  assert.equal(await raw(), saved);
+  sameIntent(await raw(), saved);
   await choose(page);
-  assert.equal(await raw(), saved);
+  sameIntent(await raw(), saved);
   await button("读取原状态").click();
   await expect(page.getByText("job-demo", { exact: true })).toBeVisible();
   await button("连接任务事件").click();
+  // The synthetic receiver answers every resumed request with the same id, so a second resume
+  // from that watermark is correctly ignored: the page keeps the cursor it already confirmed.
   await expect(page.getByTestId("file-event-cursor")).toHaveText("9007199254740994");
-  assert.equal(cursors[1], "9007199254740993");
+  assert.deepEqual(cursors, [null, "9007199254740993", "9007199254740994"]);
   await page.setViewportSize({ width: 360, height: 800 });
   assert(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.setViewportSize({ width: 1280, height: 900 });

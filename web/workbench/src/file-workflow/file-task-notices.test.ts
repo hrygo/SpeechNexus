@@ -561,15 +561,21 @@ describe("status lines that do not describe an unconfirmed outcome", () => {
     session.dispose();
   });
 
-  it("offers the accepted Job's read and the event stream, nothing else", async () => {
+  it("states the phase of an accepted Job instead of asking for a manual read", async () => {
+    // #1367: the page follows the accepted Job itself, so the line states where the Job is.
+    // A sentence that asks the user to press 读取原任务 reads as "the page is stuck", and the
+    // read is now the fallback for a reload or a lost stream, not the primary path.
     const h = harness();
     const session = h.make();
     await session.start(file(), "asr-quality");
+    // The automatic follow is a real request loop; stop it so this case observes the line.
+    session.stopEvents();
     const state = session.getSnapshot();
     expect(state.readTarget).toBe("job");
-    expect(namedReads(state.notice)).toEqual(["job"]);
-    expect(state.notice.match(READ_VERB) ?? []).toEqual([readTargetAction.job]);
+    expect(state.notice).toBe("已排队，等待执行；进度会自动更新。");
+    expect(state.notice).not.toContain(readTargetAction.job);
     expect(state.notice).not.toContain("重放");
+    // The manual read stays performable, which is what keeps it a usable fallback.
     h.reads.length = 0;
     await session.restore();
     expect(h.reads).toEqual(["job"]);

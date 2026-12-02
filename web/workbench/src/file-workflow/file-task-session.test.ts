@@ -5,6 +5,32 @@ import { SpeechFileClient } from "./speech-file-client";
 import { createDemoTransport } from "./dev/demo-transport";
 import fixtures from "../../../../tests/fixtures/contracts/file-workflow.json";
 
+async function waitFor(predicate: () => boolean, timeoutMs = 5_000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("condition did not hold before the timeout");
+}
+
+/**
+ * The demo transport advances its Job to `succeeded` as a side effect of opening the event
+ * stream, so the case under test must own whether the automatic follow (#1367) may open it.
+ * Blocking it deterministically leaves the manual paths (refresh/reconnect/cancel) isolated.
+ */
+function eventsSwitchable(
+  fetch: typeof globalThis.fetch,
+  state: { blocked: boolean },
+): typeof globalThis.fetch {
+  return async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    if (state.blocked && new URL(request.url).pathname.endsWith("/events"))
+      return new Response("unsupported", { status: 501 });
+    return fetch(request);
+  };
+}
+
 function fixture(scenario: Parameters<typeof createDemoTransport>[0] = "success") {
   const transport = createDemoTransport(scenario);
   const session = new FileTaskSession(new SpeechFileClient("http://127.0.0.1", transport.fetch));
@@ -81,8 +107,17 @@ describe("file task recovery", () => {
   });
 
   it("keeps cancellation and resource release separate, including a lost cancellation response", async () => {
-    const { session, file } = fixture("cancel-unknown");
+    const transport = createDemoTransport("cancel-unknown");
+    const events = { blocked: true };
+    const session = new FileTaskSession(
+      new SpeechFileClient("http://127.0.0.1", eventsSwitchable(transport.fetch, events)),
+    );
+    const file = new File(["synthetic"], "synthetic.wav");
     await session.start(file, "asr-quality");
+    // The page now follows the accepted Job on its own (#1367). This case is about the manual
+    // cancel path, so the follow is stopped here; its first poll is still 2 s away, and the
+    // stream is blocked above, so nothing can advance the Job behind the test's back.
+    session.stopEvents();
     await session.cancel();
     expect(session.getSnapshot().unknown).toBe(true);
     expect(session.getSnapshot().job?.cleanup_state).toBe("pending");
@@ -95,8 +130,16 @@ describe("file task recovery", () => {
   });
 
   it("resumes SSE with exact decimal cursors and re-reads state after expired history", async () => {
-    const { session, transport, file } = fixture("history-expired");
+    const transport = createDemoTransport("history-expired");
+    const events = { blocked: true };
+    const session = new FileTaskSession(
+      new SpeechFileClient("http://127.0.0.1", eventsSwitchable(transport.fetch, events)),
+    );
+    const file = new File(["synthetic"], "synthetic.wav");
     await session.start(file, "asr-quality");
+    // Same reason: the automatic follow would consume the Job; this test drives `reconnect`.
+    session.stopEvents();
+    events.blocked = false;
     await session.reconnect();
     expect(session.getSnapshot().stream).toBe("history-expired");
     expect(session.getSnapshot().notice).toContain("重新读取");
@@ -122,6 +165,42 @@ describe("file task recovery", () => {
     expect(failed.transport.stats.executions).toBe(1);
     failed.session.dispose();
   });
+
+  it("follows the accepted job to its terminal state without asking the user to read it", async () => {
+    // #1367: a submitted task that waits for a manual "读取原状态" press reads as stuck. The
+    // page follows the Job itself and states the phase; no manual read happens in this test.
+    const { session, file } = fixture("success");
+    await session.start(file, "asr-quality");
+    await waitFor(() => session.getSnapshot().job?.status === "succeeded");
+    expect(session.getSnapshot().notice).toBe("转写已完成，制品已可下载。");
+    expect(session.getSnapshot().stream).toBe("ended");
+    session.dispose();
+  });
+
+  it("falls back to bounded polling when the event stream is not available", async () => {
+    // The stream is the primary path; a receiver that cannot serve it must still take the
+    // page to a terminal state, on the bounded cadence rather than a hot loop.
+    const transport = createDemoTransport("success");
+    const queued = fixtures.examples.find((item) => item.id === "queued-job")!.value;
+    const succeeded = fixtures.examples.find((item) => item.id === "succeeded-job")!.value;
+    let jobReads = 0;
+    const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path.endsWith("/events")) return new Response("unsupported", { status: 501 });
+      if (path === "/v1/nexus/jobs/job-demo" && request.method === "GET") {
+        jobReads += 1;
+        return Response.json(jobReads > 1 ? succeeded : queued);
+      }
+      return transport.fetch(request);
+    });
+    const session = new FileTaskSession(client);
+    await session.start(new File(["synthetic"], "synthetic.wav"), "asr-quality");
+    await waitFor(() => session.getSnapshot().job?.status === "succeeded", 20_000);
+    expect(session.getSnapshot().notice).toBe("转写已完成，制品已可下载。");
+    expect(jobReads).toBeGreaterThan(1);
+    session.dispose();
+  }, 25_000);
 
   it("surfaces artifact expiry and never returns stale cached content", async () => {
     const { session, file } = fixture("artifact-expired");

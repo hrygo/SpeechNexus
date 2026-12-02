@@ -88,6 +88,20 @@ const uploads = [],
   creates = [],
   cursors = [],
   errors = [];
+/**
+ * The recovery record before #1367 could not change without a new intent; the automatic follow
+ * now advances its watermark. Compare the record as an intent -- everything except `cursor` --
+ * so the assertions keep their subject (which Job, which pins, which pending step).
+ */
+function sameIntent(actual, expected) {
+  const strip = (raw) => {
+    const record = JSON.parse(raw);
+    delete record.cursor;
+    return record;
+  };
+  assert.deepEqual(strip(actual), strip(expected));
+}
+
 function job() {
   const effective = {
     models: { tts: { id: "model-tts-fixed", revision: "7" } },
@@ -345,14 +359,14 @@ try {
     await button("读取原状态").click();
     await expect(page.getByText("读取失败。请读取原任务核对。", { exact: true })).toBeVisible();
     await expect(page.getByTestId("file-job-status")).toHaveText("queued");
-    assert.equal(await raw(), confirmed);
+    sameIntent(await raw(), confirmed);
   }
   // The confirmed model revision must survive reload, rather than trusting a new snapshot.
   await reloadTts();
   await button("读取原状态").click();
   await expect(page.getByText("读取失败。请读取原任务核对。", { exact: true })).toBeVisible();
   await expect(page.getByTestId("file-job-status")).toHaveText("尚未确认");
-  assert.equal(await raw(), confirmed);
+  sameIntent(await raw(), confirmed);
   effectiveFault = null;
   await button("读取原状态").click();
   await expect(page.getByText("model-tts-fixed@7", { exact: true })).toBeVisible();
@@ -402,9 +416,9 @@ try {
   await button("文件转写").click();
   await expect(page.locator("audio")).toHaveCount(0);
   assert.deepEqual(await page.evaluate(() => window.probeUrls), { created: 3, revoked: 3 });
-  assert.equal(await raw(), saved);
+  sameIntent(await raw(), saved);
   await choose(page);
-  assert.equal(await raw(), saved);
+  sameIntent(await raw(), saved);
   await button("读取原状态").click();
   await expect(page.getByText("job-demo", { exact: true })).toBeVisible();
   await button("连接任务事件").click();

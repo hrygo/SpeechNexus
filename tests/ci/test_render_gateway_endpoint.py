@@ -33,16 +33,17 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "deploy/cluster/render-gateway-endpoint.py"
 
+TARGET = {
+    "host_node_id": "node-megacube-1",
+    "gateway_id": "gateway-megacube-1",
+    "pool_id": "asr-batch",
+    "instance_id": "instance-asr-1",
+    "instance_generation": 11,
+    "binding_revision_id": "mbrev-0123456789abcdef0123456789abcdef",
+}
 DOCUMENT = {
     "protocol": "vllm_api_key_v1",
-    "target": {
-        "host_node_id": "node-megacube-1",
-        "gateway_id": "gateway-megacube-1",
-        "pool_id": "asr-batch",
-        "instance_id": "instance-asr-1",
-        "instance_generation": 11,
-        "binding_revision_id": "mbrev-0123456789abcdef0123456789abcdef",
-    },
+    "target": TARGET,
     "address": "127.0.0.1",
     "port": 18190,
     "served_model": "qwen3-asr-1.7b",
@@ -52,7 +53,7 @@ DOCUMENT = {
 
 class RenderGatewayEndpointTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.directory = Path(tempfile.mkdtemp())
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.document = self.directory / "gateway-file-asr-endpoint.json"
         self.document.write_text(json.dumps(DOCUMENT), encoding="utf-8")
         self.values = self.directory / "compute.env"
@@ -186,6 +187,113 @@ class RenderGatewayEndpointTests(unittest.TestCase):
 
         self.assertEqual(result.returncode, 0)
         self.assertIn("matches", result.stdout)
+
+    def test_tts_uses_its_own_service_and_preserves_the_frozen_identity(self) -> None:
+        self._values(FILE_TTS_ENABLED="true", FILE_TTS_ENGINE_ADDRESS="10.43.25.108:18101")
+        target = dict(TARGET, pool_id="tts-batch", instance_id="instance-tts-test")
+        document = dict(DOCUMENT, target=target, port=18101, bearer_token="b" * 64)
+        self.document.write_text(json.dumps(document), encoding="utf-8")
+        self.document.chmod(0o600)
+        args = ("--kind", "tts", "--file", str(self.document), "--values", str(self.values))
+        result = self._run(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(
+            json.loads(self.document.read_text(encoding="utf-8")),
+            dict(document, address="10.43.25.108", port=18101),
+        )
+        self._values(FILE_TTS_ENABLED="true", FILE_TTS_ENGINE_ADDRESS="10.43.25.109:18101")
+        self.assertEqual(self._run("--check", *args).returncode, 1)
+        self._values(FILE_TTS_ENABLED="true", FILE_TTS_ENGINE_ADDRESS="10.43.25.108:18102")
+        before = self.document.read_bytes()
+        refused = self._run(*args)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("approved listener port", refused.stderr)
+        self.assertEqual(self.document.read_bytes(), before)
+
+    def test_tts_renderer_refuses_an_asr_descriptor_or_disabled_lane(self) -> None:
+        self.document.chmod(0o600)
+        before = self.document.read_bytes()
+        args = ("--kind", "tts", "--file", str(self.document), "--values", str(self.values))
+        self._values(FILE_TTS_ENABLED="true", FILE_TTS_ENGINE_ADDRESS="10.43.25.108:18101")
+        result = self._run(*args)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("tts-batch", result.stderr)
+        self.assertEqual(self.document.read_bytes(), before)
+        self._values(FILE_TTS_ENABLED="false")
+        result = self._run(*args)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("FILE_TTS_ENABLED", result.stderr)
+        self.assertEqual(self.document.read_bytes(), before)
+
+    def test_tts_service_bootstrap_selects_the_pinned_generation(self) -> None:
+        target = dict(TARGET, pool_id="tts-batch", instance_id="instance-tts-test")
+        document = dict(DOCUMENT, target=target, port=18101, bearer_token="b" * 64)
+        self.document.write_text(json.dumps(document), encoding="utf-8")
+        self.document.chmod(0o600)
+        args = ("--kind", "tts", "--file", str(self.document), "--service-manifest")
+        result = self._run(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn(document["bearer_token"], result.stdout)
+        manifest = json.loads(result.stdout)
+        self.assertEqual(manifest["metadata"], {"name": "engine-tts", "namespace": "speechnexus"})
+        self.assertEqual(
+            manifest["spec"]["selector"],
+            {
+                "speechnexus.io/managed-by": "speechnexus-node-controller",
+                "speechnexus.io/instance-id": "instance-tts-test",
+                "speechnexus.io/node-id": "node-megacube-1",
+                "speechnexus.io/pool-id": "tts-batch",
+                "speechnexus.io/generation": "11",
+            },
+        )
+        self.assertEqual(
+            manifest["spec"]["ports"], [{"name": "http", "port": 18101, "targetPort": 18101}]
+        )
+        self.assertEqual(json.loads(self.document.read_text(encoding="utf-8")), document)
+        other_target = dict(
+            target,
+            host_node_id="node-fixture-b",
+            gateway_id="gateway-fixture-b",
+            instance_id="instance-tts-backup",
+            instance_generation=7,
+        )
+        other_document = {**document, "target": other_target}
+        self.document.write_text(json.dumps(other_document), encoding="utf-8")
+        other = self._run(*args, "--service-name", "engine-tts-node-fixture-b")
+        self.assertEqual(other.returncode, 0, other.stderr)
+        service = json.loads(other.stdout)
+        self.assertEqual(service["metadata"]["name"], "engine-tts-node-fixture-b")
+        self.assertEqual(
+            service["spec"]["selector"],
+            {
+                **manifest["spec"]["selector"],
+                "speechnexus.io/instance-id": "instance-tts-backup",
+                "speechnexus.io/node-id": "node-fixture-b",
+                "speechnexus.io/generation": "7",
+            },
+        )
+        self.assertEqual(json.loads(self.document.read_text(encoding="utf-8")), other_document)
+        invalid_name = self._run(*args, "--service-name", "invalid.Name")
+        self.assertEqual(invalid_name.returncode, 2)
+        self.assertEqual(invalid_name.stdout, "")
+        self.assertIn("--service-name", invalid_name.stderr)
+        target["instance_id"] = "example.Instance"
+        self.document.write_text(json.dumps(document), encoding="utf-8")
+        self.document.chmod(0o600)
+        refused = self._run(*args)
+        self.assertEqual(refused.returncode, 2)
+        self.assertIn("label-compatible", refused.stderr)
+        target["instance_id"] = "instance-tts-test"
+        for invalid_generation in (0, True, "11"):
+            with self.subTest(generation=invalid_generation):
+                invalid_target = {**target, "instance_generation": invalid_generation}
+                self.document.write_text(
+                    json.dumps({**document, "target": invalid_target}),
+                    encoding="utf-8",
+                )
+                refused = self._run(*args)
+                self.assertEqual(refused.returncode, 2)
+                self.assertIn("generation", refused.stderr)
 
 
 class NoHandWrittenEngineAddressTests(unittest.TestCase):

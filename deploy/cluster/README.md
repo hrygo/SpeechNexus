@@ -697,6 +697,44 @@ docker compose -p speechnexus-cluster-compute --env-file .runtime/cluster-comput
 回退就是反过来：起 compose 控制器、删掉这个 Deployment。意图存储是 SQLite 单文件，
 两侧不共享，切换时在途意图的归属只认最后写入的那一侧。
 
+### 文件 TTS 装配与切换
+
+`deploy/cluster/versions.env` 的 `FILE_TTS_ENABLED` 默认关闭，只接受 `true` 或 `false`。关闭时集群维持
+ASR，应用和派发均为 `asr`。启用时，算力网关加载 CustomVoice，应用加载同步 TTS 配方，应用与派发均为
+`asr,tts`。关闭时，公开 API 继续读取已存在的 TTS Job，并接受已提交请求的同键重放。
+
+从同一份[正式制品交接](../../docs/operations/file-tts-binding-handoff.md)取得应用的 `speech-recipe.json`、
+算力网关的 `gateway-file-tts.json` 和带逐代凭据的 `gateway-file-tts-endpoint.json`。应用配方投到
+`.runtime/cluster/private/speech-recipe.json`，两个网关文件放在算力宿主机的私有目录。若对象配置使用私有 CA，
+该目录同时包含 `gateway-file-tts-ca.pem`，网关配置引用 `/etc/speechnexus/gateway-file-tts-ca.pem`。
+TTS 网关使用受限对象存储身份，两个凭据键 `SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY` 和
+`SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY` 来自 `.runtime/cluster/compose.env`。结果暂存使用与派发器一致的
+版本化 `speechnexus-results` 桶，ASR 与 TTS 共用[网关 worker 限制](../../docs/operations/file-tts-runtime.md#启用条件与责任)。
+
+从受控目标描述生成 `engine-tts` ClusterIP Service。命令只输出清单，选择器固定受管节点、实例、TTS 池和代次。
+同一命名空间追加另一个文件 TTS 实例时，使用该实例独有的 `--service-name`。
+按发布窗口应用清单后，核对 EndpointSlice 只指向当前代次的 TTS Pod。Service 可保留 ClusterIP，换代时将选择器、
+端点描述和逐代凭据随同一份已批准交接更新。
+
+```bash
+python3 deploy/cluster/render-gateway-endpoint.py --kind tts --service-manifest \
+  --file "${TTS_RELEASE_DIR:?}/gateway-file-tts-endpoint.json"
+kubectl -n speechnexus get service engine-tts -o jsonpath='{.spec.clusterIP}:{.spec.ports[0].port}'
+kubectl -n speechnexus get endpointslice -l kubernetes.io/service-name=engine-tts
+```
+
+在 `versions.env` 声明 `FILE_TTS_ENABLED=true`、现有 `ENGINE_ADDRESS`、上一步取得的不同
+`FILE_TTS_ENGINE_ADDRESS`，以及算力宿主机上 `FILE_TTS_PRIVATE_DIR` 的绝对路径。运行 `init-env.py` 后，
+生成的 `.runtime/cluster/compute.env` 包含两条受控引擎地址。用 `render-gateway-endpoint.py --kind tts --file …`
+设置 TTS 描述的网络跳点，并用相同命令加 `--check` 核对。网络渲染保留已批准的代次和原生凭据。发布前使用
+`scripts/dev-env/check-tts-assembly.py --private-dir …` 核对汇总在一起的三份同版私有文件。
+
+启用时按[发布清单](#发布步骤可照抄)先完成算力面 `config-init` 和网关切换，核验 TTS 跳点、控制器原生证据、
+权威 binding 就绪、声音资格及其有效期，再更新并重启 `job-dispatch`，最后更新并重启调用方的 `api`。用 `render-config.py --output-dir` 生成
+`private-config.yaml`、`dispatch-env.yaml` 和 `api-env.yaml`，按上述顺序逐项应用。更新 Secret 后重启对应
+Deployment 以加载新环境变量。停用时先渲染关闭态并切换 `api`，让仍启用 TTS 的派发器结清已受理的 Job 和租约，随后切换派发器、
+网关和控制器。现有 ASR readiness CronJob 只证明 ASR。TTS 资格与续期须有目标代次自己的权威证据。
+
 ## 已知单点
 
 桥接 Pod 已不在本装配里，两台主机之间的链路只剩「算力面容器 → 集群 Service ClusterIP」这一条，没有

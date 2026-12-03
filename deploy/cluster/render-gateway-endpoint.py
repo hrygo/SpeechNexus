@@ -22,6 +22,9 @@ values. Only ``address`` and ``port`` are rewritten: the generation, binding rev
 served model and bearer token are carried through untouched, so this can never silently
 re-point the target identity.
 
+``--kind tts`` uses the independently declared file TTS Service.
+``--kind tts --service-manifest`` emits its ClusterIP Service for the fixed instance generation.
+
 ``--mode shim`` is gone, and asking for it is an error rather than a silent fallback: the
 port shim was deleted once the gateway dialled the Service directly, so rendering a
 loopback pair would produce an endpoint nothing listens on. The refusal names the
@@ -32,14 +35,21 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import re
+import stat
 import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from file_tts import ADDRESS, FLAG, enabled, parse_env, service_pair, write_private
+
 MODES = ("direct",)
 #: Kept only so asking for it fails with an explanation instead of an argparse usage dump.
 REMOVED_MODES = ("shim",)
+_POD_LABEL_VALUE = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
 
 
 class RenderError(RuntimeError):
@@ -57,22 +67,106 @@ def parse_host_port(value: str, *, what: str) -> tuple[str, int]:
 
 
 def read_values(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in path.read_text(encoding="utf-8").splitlines():
-        stripped = line.strip()
-        if not stripped or stripped.startswith("#") or "=" not in stripped:
-            continue
-        key, _, value = stripped.partition("=")
-        values[key.strip()] = value.strip()
-    return values
+    return parse_env(path.read_text(encoding="utf-8"))
 
 
-def declared_pair(values: Mapping[str, str]) -> tuple[str, int]:
-    """The address pair this deployment declares for the gateway's engine hop."""
+def declared_pair(values: Mapping[str, str], kind: str) -> tuple[str, int]:
+    """The address pair this deployment declares for the selected lane."""
+    if kind == "tts":
+        if not enabled(values):
+            raise RenderError(f"TTS endpoint rendering requires {FLAG}=true")
+        return service_pair(values, ADDRESS)
     address = values.get("ENGINE_ADDRESS")
     if not address:
         raise RenderError("direct mode needs ENGINE_ADDRESS in the rendered values")
     return parse_host_port(address, what="ENGINE_ADDRESS")
+
+
+def approved_tts_target(document: Mapping[str, Any]) -> Mapping[str, Any]:
+    target = document.get("target")
+    bearer = document.get("bearer_token")
+    if (
+        document.get("protocol") != "vllm_api_key_v1"
+        or not isinstance(target, Mapping)
+        or target.get("pool_id") != "tts-batch"
+        or not isinstance(bearer, str)
+        or re.fullmatch(r"[0-9a-f]{64}", bearer) is None
+    ):
+        raise RenderError(
+            "TTS rendering requires a controlled tts-batch target with a generation credential"
+        )
+    return target
+
+
+def service_manifest(
+    document: Mapping[str, Any], target: Mapping[str, Any], *, name: str | None = None
+) -> dict[str, Any]:
+    name = "engine-tts" if name is None else name
+    if re.fullmatch(r"[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?", name) is None:
+        raise RenderError("--service-name must be a DNS label beginning with a lowercase letter")
+    node, instance, generation, port = (
+        target.get("host_node_id"),
+        target.get("instance_id"),
+        target.get("instance_generation"),
+        document.get("port"),
+    )
+    if (
+        not isinstance(node, str)
+        or _POD_LABEL_VALUE.fullmatch(node) is None
+        or not isinstance(instance, str)
+        or _POD_LABEL_VALUE.fullmatch(instance) is None
+    ):
+        raise RenderError("engine Service requires a label-compatible node and instance")
+    if type(generation) is not int or not 1 <= generation <= 2**63 - 1:
+        raise RenderError("engine Service requires a valid instance generation")
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise RenderError("engine Service requires a valid port")
+    return {
+        "apiVersion": "v1",
+        "kind": "Service",
+        "metadata": {"name": name, "namespace": "speechnexus"},
+        "spec": {
+            "type": "ClusterIP",
+            "selector": {
+                "speechnexus.io/managed-by": "speechnexus-node-controller",
+                "speechnexus.io/instance-id": instance,
+                "speechnexus.io/node-id": node,
+                "speechnexus.io/pool-id": target["pool_id"],
+                "speechnexus.io/generation": str(generation),
+            },
+            "ports": [{"name": "http", "port": port, "targetPort": port}],
+        },
+    }
+
+
+def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+    value = dict(pairs)
+    if len(value) != len(pairs):
+        raise RenderError("the endpoint document contains duplicate keys")
+    return value
+
+
+def read_endpoint(path: Path, kind: str) -> dict[str, Any]:
+    if kind == "asr":
+        document = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(document, dict):
+            raise RenderError("the endpoint document is not a JSON object")
+        return document
+
+    descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(descriptor, "rb") as handle:
+        metadata = os.fstat(handle.fileno())
+        if not stat.S_ISREG(metadata.st_mode):
+            raise RenderError("the endpoint document must be a regular file")
+        payload = handle.read(16_385)
+    if not 0 < len(payload) <= 16_384:
+        raise RenderError("the endpoint document must fit within 16 KiB")
+    result = json.loads(payload, object_pairs_hook=unique_object)
+    if not isinstance(result, dict):
+        raise RenderError("the endpoint document is not a JSON object")
+    if "bearer_token" in result and metadata.st_mode & 0o077:
+        raise RenderError("the credential-bearing TTS endpoint must be a private file")
+    return result
 
 
 def rewritten(document: Mapping[str, Any], address: str, port: int) -> dict[str, Any]:
@@ -104,6 +198,11 @@ def main(argv: list[str] | None = None) -> int:
         help="rendered values file (default: .runtime/cluster/compute.env)",
     )
     parser.add_argument("--mode", choices=(*MODES, *REMOVED_MODES), default="direct")
+    parser.add_argument("--kind", choices=("asr", "tts"), default="asr")
+    parser.add_argument(
+        "--service-manifest", action="store_true", help="emit the pinned TTS Service"
+    )
+    parser.add_argument("--service-name", help="distinct Service name for another host or instance")
     parser.add_argument("--check", action="store_true", help="report drift without writing")
     arguments = parser.parse_args(argv)
     if arguments.mode in REMOVED_MODES:
@@ -116,12 +215,28 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        pair = declared_pair(read_values(arguments.values))
-        document = json.loads(arguments.file.read_text(encoding="utf-8"))
-        if not isinstance(document, dict):
-            raise RenderError("the endpoint document is not a JSON object")
+        if arguments.service_name is not None and not arguments.service_manifest:
+            raise RenderError("--service-name requires --service-manifest")
+        if arguments.service_manifest and (arguments.kind != "tts" or arguments.check):
+            raise RenderError("--service-manifest requires --kind tts without --check")
+        pair = (
+            None
+            if arguments.service_manifest
+            else declared_pair(read_values(arguments.values), arguments.kind)
+        )
+        document = read_endpoint(arguments.file, arguments.kind)
+        if arguments.kind == "tts":
+            target = approved_tts_target(document)
+            manifest = service_manifest(document, target, name=arguments.service_name)
+            if arguments.service_manifest:
+                print(json.dumps(manifest, indent=2))
+                return 0
+        assert pair is not None
         address, port = pair
-    except (OSError, ValueError, RenderError) as error:
+        if arguments.kind == "tts" and document["port"] != port:
+            raise RenderError("the TTS Service port disagrees with the approved listener port")
+        updated = rewritten(document, address, port)
+    except (OSError, ValueError, RenderError, RecursionError) as error:
         print(f"render-gateway-endpoint: {error}", file=sys.stderr)
         return 2
 
@@ -134,11 +249,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"render-gateway-endpoint: {document.get('address')}:{document.get('port')} matches")
         return 0
 
-    updated = rewritten(document, address, port)
-    arguments.file.write_text(
-        json.dumps(updated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
-    )
-    arguments.file.chmod(0o600)
+    write_private(arguments.file, json.dumps(updated, ensure_ascii=False, indent=2) + "\n")
     print(f"render-gateway-endpoint: wrote {address}:{port} (mode={arguments.mode})")
     return 0
 

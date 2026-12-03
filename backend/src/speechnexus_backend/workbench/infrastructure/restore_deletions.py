@@ -43,7 +43,7 @@ _RECEIPTS = """
         COALESCE(o.completed_at = l.completed_at AND o.objects_erased_at IS NOT NULL,
             false) AS complete,
         (SELECT jsonb_agg(jsonb_build_array(t.resource_kind, t.resource_id,
-                    t.resource_revision::text))
+                    CAST(t.resource_revision AS VARCHAR(19))))
             FROM resource_tombstones t WHERE t.deletion_id = r.id) AS tombstones,
         (SELECT jsonb_agg(jsonb_build_array(d.family, d.key_digest, d.intent_digest)
                     ORDER BY d.family, d.key_digest)

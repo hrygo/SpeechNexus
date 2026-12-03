@@ -7,6 +7,8 @@ import json
 import sys
 from contextlib import closing
 from dataclasses import asdict, dataclass
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -47,9 +49,9 @@ from speechnexus_backend.speech.infrastructure.claim_bucket_schema import CLAIM_
 from speechnexus_portable_sql.psycopg_driver import PortableConnection
 from speechnexus_portable_sql.vendor import psycopg
 
-_COMPLETE = "l.status = 'succeeded' AND l.cleanup_state = 'complete' AND l.completed_at IS NOT NULL"
-_COMPLETED_PLAN = f"""
-    SELECT l.target_id, l.target_revision, l.content_ledger_id, p.target_digest, p.content_snapshot
+_ACCEPTED_PLAN = """
+    SELECT l.target_id, l.target_revision, l.content_ledger_id, p.target_digest, p.content_snapshot,
+        l.status, l.cleanup_state, l.completed_at
     FROM speech_deletion_ledger AS l
     JOIN speech_deletion_plans AS p ON p.id = l.plan_id AND p.workspace_id = l.workspace_id
         AND p.target_owner = l.target_owner AND p.target_kind = l.target_kind
@@ -57,13 +59,10 @@ _COMPLETED_PLAN = f"""
         AND p.plan_revision = l.plan_revision AND p.plan_digest = l.plan_digest
     WHERE l.id = ? AND l.workspace_id = ? AND l.plan_digest = ?
         AND l.target_owner = 'speech' AND l.target_kind = ?
-        AND {_COMPLETE}
 """
-_BATCH_RECEIPTS = f"""
-    SELECT l.target_kind, l.id, l.workspace_id, l.plan_digest, ({_COMPLETE}) AS complete,
-        (l.status = 'blocked' AND l.cleanup_state = 'pending' AND l.completed_at IS NULL
-            AND l.content_ledger_id IS NULL AND l.purge_claimed_at IS NULL
-            AND l.error->>'code' = 'deletion_target_in_use') AS blocked_before_purge
+_BATCH_RECEIPTS = """
+    SELECT l.target_kind, l.id, l.workspace_id, l.plan_digest,
+        l.status, l.cleanup_state, l.completed_at, l.content_ledger_id, l.purge_claimed_at, l.error
     FROM speech_deletion_ledger AS l
     WHERE l.target_owner = 'speech' AND l.target_kind IN ('asset', 'artifact')
     ORDER BY l.id
@@ -111,10 +110,9 @@ _FENCING_READS = {
             last_fencing_token, instance_state, version
         FROM engine_instances ORDER BY instance_id, instance_generation
     """,
-    CLAIM_BUCKET_TABLE: f"""
-        SELECT b.bucket_no::text AS bucket_no, b.claim_owner_id, b.version::text AS version,
-            to_char(b.lease_until, 'YYYY-MM-DD HH24:MI:SS.US') AS lease_until
-        FROM {CLAIM_BUCKET_TABLE} AS b ORDER BY b.bucket_no
+    CLAIM_BUCKET_TABLE: """
+        SELECT bucket_no, claim_owner_id, version, lease_until
+        FROM coordination_claim_buckets ORDER BY bucket_no
     """,
 }
 
@@ -130,6 +128,27 @@ class _Receipt:
 
 
 type _ConfirmedDeletion = tuple[_Receipt, _Content]
+
+
+def _completed(row: dict[str, Any]) -> bool:
+    return (
+        row["status"] == "succeeded"
+        and row["cleanup_state"] == "complete"
+        and row["completed_at"] is not None
+    )
+
+
+def _blocked_before_purge(row: dict[str, Any]) -> bool:
+    error = row["error"]
+    return (
+        row["status"] == "blocked"
+        and row["cleanup_state"] == "pending"
+        and row["completed_at"] is None
+        and row["content_ledger_id"] is None
+        and row["purge_claimed_at"] is None
+        and isinstance(error, dict)
+        and error.get("code") == "deletion_target_in_use"
+    )
 
 
 def _storage_witness() -> StorageWitness:
@@ -205,10 +224,10 @@ def _confirmed_asset(
 
 def _confirmed_content(connection: PortableConnection, receipt: _Receipt) -> _Content:
     plan = connection.execute(
-        _COMPLETED_PLAN,
+        _ACCEPTED_PLAN,
         (receipt.deletion_id, receipt.workspace_id, receipt.plan_digest, receipt.kind),
     ).fetchone()
-    if plan is None:
+    if plan is None or not _completed(plan):
         raise RestoreError(
             f"Restore database has no matching completed {receipt.kind.title()} deletion"
         )
@@ -247,9 +266,9 @@ def _batch_snapshot(point: _RestorePoint) -> tuple[dict[str, Any], list[_Confirm
         connection.execute("SET LOCAL row_security = off")
         namespace = _namespace(connection)
         for row in connection.execute(_BATCH_RECEIPTS).fetchall():
-            if row["blocked_before_purge"]:
+            if _blocked_before_purge(row):
                 continue
-            if not row["complete"]:
+            if not _completed(row):
                 raise RestoreError(
                     f"Database has an unsettled Speech object deletion ({row['id']})"
                 )
@@ -333,6 +352,15 @@ def _verify_batch(path: Path) -> dict[str, object]:
     }
 
 
+def _format_fencing_value(value: object) -> str:
+    # Keep the source-record representation independent of SQL casts and date formatting.
+    if isinstance(value, Decimal):
+        return format(value, "f")
+    if isinstance(value, datetime):
+        return value.isoformat(sep=" ", timespec="microseconds")
+    raise TypeError("Unsupported fencing value")
+
+
 def _fencing_snapshot(point: _RestorePoint) -> dict[str, Any]:
     witnesses: dict[str, dict[str, str | int]] = {}
     with _verified_database(point) as connection:
@@ -340,7 +368,9 @@ def _fencing_snapshot(point: _RestorePoint) -> dict[str, Any]:
         connection.execute("SET LOCAL row_security = off")
         for table, statement in _FENCING_READS.items():
             rows = connection.execute(statement).fetchall()
-            serialized = json.dumps(rows, sort_keys=True, separators=(",", ":"))
+            serialized = json.dumps(
+                rows, sort_keys=True, separators=(",", ":"), default=_format_fencing_value
+            )
             witnesses[table] = {"rows": len(rows), "sha256": hash_bytes(serialized.encode())}
     return {"format": _FENCING_RECORD_FORMAT, "point": asdict(point), "tables": witnesses}
 

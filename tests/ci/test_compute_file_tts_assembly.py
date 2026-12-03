@@ -72,7 +72,7 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
         self.bin = self.work / "bin"
         self.bin.mkdir()
 
-    def render(self, overrides: dict[str, str]) -> dict[str, Any]:
+    def render(self, overrides: dict[str, str], *, compose: Path = COMPOSE) -> dict[str, Any]:
         env_file = self.work / "compute.env"
         env_file.write_text(
             "".join(f"{key}='{value}'\n" for key, value in {**self.base, **overrides}.items())
@@ -84,7 +84,7 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
                 "--env-file",
                 str(env_file),
                 "-f",
-                str(COMPOSE),
+                str(compose),
                 "config",
                 "--format",
                 "json",
@@ -97,6 +97,30 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return cast(dict[str, Any], json.loads(result.stdout)["services"])
+
+    def assert_host_path_creation_disabled(self, mount: dict[str, Any]) -> None:
+        # Compose releases differ on which boolean value disappears from JSON.
+        # Render both values with this CLI before interpreting the release mount.
+        probe = self.work / "bind-probe.json"
+        volumes = [
+            {
+                "type": "bind",
+                "source": str(self.private),
+                "target": target,
+                "bind": {"create_host_path": create},
+            }
+            for target, create in (("/create", True), ("/require", False))
+        ]
+        service = {"image": self.base["PYTHON_IMAGE"], "volumes": volumes}
+        probe.write_text(json.dumps({"services": {"probe": service}}))
+        rendered = self.render({}, compose=probe)["probe"]["volumes"]
+        choices = {entry["target"]: entry["bind"].get("create_host_path") for entry in rendered}
+        self.assertIsNot(choices["/create"], choices["/require"])
+        self.assertIs(
+            mount["bind"].get("create_host_path"),
+            choices["/require"],
+            f"{mount['target']} must refuse a missing host path",
+        )
 
     def run_initializer(self, service: dict[str, Any]) -> subprocess.CompletedProcess[str]:
         """Recreate the declared mount targets and use the real install with a host UID shim."""
@@ -180,7 +204,7 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
         )
         self.assertEqual(Path(bind["source"]), self.private)
         self.assertTrue(bind["read_only"])
-        self.assertFalse(bind["bind"]["create_host_path"])
+        self.assert_host_path_creation_disabled(bind)
         result = self.run_initializer(services["config-init"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(

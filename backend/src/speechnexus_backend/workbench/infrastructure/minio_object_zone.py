@@ -13,15 +13,19 @@ import hashlib
 import tempfile
 import threading
 import time
-from typing import Any, BinaryIO
+from collections.abc import Iterator
+from itertools import islice
+from typing import Any, BinaryIO, cast
 from urllib.parse import urlsplit
 
 import anyio.to_thread
 import urllib3
 from minio import Minio
+from minio.datatypes import Object
 from urllib3.response import BaseHTTPResponse
 from urllib3.util import Retry, Timeout
 
+from speechnexus_backend.restore_storage import StorageWitness, storage_witness_matches
 from speechnexus_backend.workbench.application.downloads import DownloadContent, DownloadError
 from speechnexus_backend.workbench.application.saved_assets import ObjectZoneUnavailableError
 
@@ -133,19 +137,46 @@ class MinioObjectZone:
             # Never echo driver text: it can contain the endpoint, bucket or object name.
             raise ObjectZoneUnavailableError from None
 
+    def _versions(self, prefix: str) -> Iterator[Object]:
+        return cast(
+            "Iterator[Object]",
+            self._client.list_objects(
+                self._bucket, prefix=prefix, recursive=True, include_version=True
+            ),
+        )
+
+    def _prefix_name(self, prefix: str) -> str:
+        return self._name(prefix.rstrip("/") + "/")
+
+    def matches_restore_witness(self, witness: StorageWitness) -> bool:
+        return storage_witness_matches(self._client, self._bucket, witness)
+
+    def has_restored_versions(self, *, prefix: str) -> bool:
+        try:
+            return next(self._versions(self._prefix_name(prefix)), None) is not None
+        except Exception:
+            raise ObjectZoneUnavailableError from None
+
     def _erase(self, prefix: str) -> int:
-        name = self._name(prefix.rstrip("/") + "/")
+        name = self._prefix_name(prefix)
         erased = 0
         for _pass in range(MAX_ERASE_PASSES):
-            pass_erased = 0
-            for item in self._client.list_objects(self._bucket, prefix=name, recursive=True):
-                if erased >= MAX_ERASED_OBJECTS:
+            remaining = MAX_ERASED_OBJECTS - erased
+            # Collect a bounded batch before deleting, so the listing never pages
+            # using a cursor from a version this same pass has already removed.
+            versions = list(islice(self._versions(name), max(remaining, 1)))
+            if not versions:
+                return erased
+            if remaining == 0:
+                raise ObjectZoneUnavailableError
+            for item in versions:
+                key = item.object_name
+                if key is None or not key.startswith(name) or not item.version_id:
                     raise ObjectZoneUnavailableError
-                self._client.remove_object(self._bucket, item.object_name)
-                erased += 1
-                pass_erased += 1
-            if pass_erased == 0:
-                break
+                self._client.remove_object(self._bucket, key, version_id=item.version_id)
+            erased += len(versions)
+        if next(self._versions(name), None) is not None:
+            raise ObjectZoneUnavailableError
         return erased
 
     async def erase_prefix(self, *, prefix: str) -> int:

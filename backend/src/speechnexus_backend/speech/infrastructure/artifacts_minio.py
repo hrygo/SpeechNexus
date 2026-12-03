@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -18,7 +19,11 @@ from speechnexus_backend.speech.domain.artifacts import (
     ArtifactRecord,
 )
 from speechnexus_backend.speech.domain.assets import AssetError
-from speechnexus_backend.speech.infrastructure.assets_minio import _FixedOriginHTTP
+from speechnexus_backend.speech.infrastructure.assets_minio import (
+    StorageWitness,
+    _FixedOriginHTTP,
+    storage_witness_matches,
+)
 
 _MAX_OBJECT_BYTES = 64 * 1024 * 1024
 
@@ -212,6 +217,47 @@ class MinioArtifactRemoval(MinioArtifactObjects):
     def delete_version(self, artifact: ArtifactRecord) -> None:
         self.delete_pinned(artifact.object_key, artifact.storage_version_id)
 
+    def matches_restore_witness(self, witness: StorageWitness) -> bool:
+        return storage_witness_matches(self._client, self._bucket, witness)
+
+    def verify_restored_version(self, artifact: ArtifactRecord) -> bool:
+        """Prove absence or compare the restored bytes with the deleted Artifact."""
+        if artifact.status != "deleted" or artifact.deleted_at_us is None:
+            raise ArtifactError("artifact_cleanup_unconfirmed")
+        if artifact.storage_version_id == "null":
+            raise ArtifactError("artifact_cleanup_unconfirmed")
+        try:
+            if self._client.get_bucket_versioning(self._bucket).status != ENABLED:
+                raise ArtifactError("artifact_storage_versioning_required")
+            if not self._version_exists(artifact.object_key, artifact.storage_version_id):
+                return False
+        except ArtifactError:
+            raise
+        except Exception:
+            raise ArtifactError("artifact_cleanup_unconfirmed") from None
+
+        digest = hashlib.sha256()
+        remaining = artifact.bytes
+        with self.open(artifact, 0, remaining) as reader:
+            while remaining:
+                block = reader.read(min(65536, remaining))
+                if not block or len(block) > remaining:
+                    raise ArtifactError("artifact_object_integrity_mismatch")
+                digest.update(block)
+                remaining -= len(block)
+        if f"sha256:{digest.hexdigest()}" != artifact.sha256:
+            raise ArtifactError("artifact_object_integrity_mismatch")
+        return True
+
+    def _version_exists(self, object_key: str, version_id: str) -> bool:
+        try:
+            self._client.stat_object(self._bucket, object_key, version_id=version_id)
+        except S3Error as error:
+            if error.code in ("NoSuchKey", "NoSuchObject", "NoSuchVersion"):
+                return False
+            raise
+        return True
+
     def delete_pinned(self, object_key: str, version_id: str) -> None:
         """Remove one pinned version by identity, never by key alone.
 
@@ -224,12 +270,8 @@ class MinioArtifactRemoval(MinioArtifactObjects):
             raise ArtifactError("artifact_cleanup_unconfirmed")
         try:
             self._client.remove_object(self._bucket, object_key, version_id=version_id)
-            try:
-                self._client.stat_object(self._bucket, object_key, version_id=version_id)
-            except S3Error as error:
-                if error.code in ("NoSuchKey", "NoSuchObject", "NoSuchVersion"):
-                    return
-                raise
+            if not self._version_exists(object_key, version_id):
+                return
         except Exception:
             raise ArtifactError("artifact_cleanup_unconfirmed") from None
         raise ArtifactError("artifact_cleanup_unconfirmed")

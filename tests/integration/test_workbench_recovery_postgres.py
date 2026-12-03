@@ -3,18 +3,26 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
+import json
 import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
+from functools import partial
+from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
 import httpx
 import psycopg
 import pytest
 from minio import Minio
+from minio.commonconfig import ENABLED
+from minio.versioningconfig import VersioningConfig
 from psycopg import sql
 from psycopg.conninfo import make_conninfo
+from pydantic import SecretStr
 from tests.integration.test_workbench_http_management import acceptance
 from tests.integration.test_workbench_runtime import serve
 from tests.integration.test_workbench_saved_assets_cleanup import (
@@ -25,7 +33,9 @@ from tests.integration.test_workbench_saved_assets_cleanup import (
 )
 from tests.support.minio_bucket import ensure_bucket
 
+from speechnexus_backend.workbench import runtime
 from speechnexus_backend.workbench.application.deletions import WorkbenchDeletions
+from speechnexus_backend.workbench.application.export_worker import ExportProducer
 from speechnexus_backend.workbench.application.saved_assets import ObjectZoneUnavailableError
 from speechnexus_backend.workbench.application.versions import WorkbenchVersions
 from speechnexus_backend.workbench.domain.deletion import DeletionTarget
@@ -43,6 +53,7 @@ from speechnexus_backend.workbench.infrastructure.postgres_owned_deletions impor
 from speechnexus_backend.workbench.infrastructure.postgres_versions import (
     PostgresVersionUnitOfWork,
 )
+from speechnexus_backend.workbench.infrastructure.restore_deletions import main as restore_deletions
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
     bootstrap_sql,
     cleanup_grants_sql,
@@ -142,6 +153,222 @@ async def projects_left(probe: Probe, project_id: str) -> int:
     return int(counted[0])
 
 
+async def test_restore_completed_workbench_deletions_requires_original_evidence(
+    probe: Probe,
+    minio: Objects,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def invoke(status: int, *args: str) -> str:
+        observed = await asyncio.to_thread(restore_deletions, list(args))
+        capture = capsys.readouterr()
+        assert observed == status, capture
+        return capture.out if status == 0 else capture.err
+
+    project_id, deletion_id = await owed_deletion(probe)
+    client = minio.client
+    bucket = f"sn-restore-workbench-{uuid4().hex}"
+    role_name = f"{probe.role}_restore"
+    role = sql.Identifier(role_name)
+    endpoint = os.environ["SPEECHNEXUS_TEST_MINIO_ENDPOINT"]
+    restore_settings = {
+        "ENDPOINT": endpoint,
+        "BUCKET": bucket,
+        "PREFIX": "saved",
+        "ACCESS_KEY": os.environ["SPEECHNEXUS_TEST_MINIO_ACCESS_KEY"],
+        "SECRET_KEY": os.environ["SPEECHNEXUS_TEST_MINIO_SECRET_KEY"],
+    }
+    for key, value in restore_settings.items():
+        monkeypatch.setenv(f"SPEECHNEXUS_RESTORE_WORKBENCH_{key}", value)
+    witness_path = tmp_path / "witness.json"
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_STORAGE_WITNESS", str(witness_path))
+    monkeypatch.setenv(
+        "SPEECHNEXUS_RESTORE_DATABASE_URL", make_conninfo(probe.owner_dsn, user=role_name)
+    )
+    client.make_bucket(bucket)
+    async with await psycopg.AsyncConnection.connect(probe.owner_dsn, autocommit=True) as owner:
+        await owner.execute(sql.SQL("CREATE ROLE {} LOGIN").format(role))
+        try:
+            await owner.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(sql.Identifier(probe.schema), role)
+            )
+            tables = (
+                "deletion_records",
+                "deletion_plans",
+                "deletion_ledger",
+                "deletion_outbox",
+                "deletion_receipts",
+                "erased_mutation_receipts",
+                "resource_tombstones",
+                "projects",
+                "transcripts",
+                "meetings",
+                "books",
+                "saved_assets",
+            )
+            await owner.execute(
+                sql.SQL("GRANT SELECT ON {} TO {}").format(
+                    sql.SQL(", ").join(sql.Identifier(probe.schema, name) for name in tables), role
+                )
+            )
+            await owner.execute(
+                sql.SQL(
+                    "GRANT EXECUTE ON FUNCTION pg_control_system(), pg_control_checkpoint() TO {}"
+                ).format(role)
+            )
+            client.set_bucket_versioning(bucket, VersioningConfig(ENABLED))
+            witness_key, retained_key = "ops/backup/witness", "saved/other-project/preserved"
+            old_key = "saved/" + saved_object_key(project_id, DIGEST)
+
+            def put(key: str) -> str:
+                version = client.put_object(
+                    bucket, key, io.BytesIO(CONTENT), len(CONTENT)
+                ).version_id
+                assert version
+                return version
+
+            def versions(key: str) -> list[str | None]:
+                return [
+                    item.version_id
+                    for item in client.list_objects(
+                        bucket, prefix=key, recursive=True, include_version=True
+                    )
+                ]
+
+            witness_version = put(witness_key)
+            witness_path.write_text(
+                json.dumps(
+                    {
+                        "object_key": witness_key,
+                        "version_id": witness_version,
+                        "bytes": len(CONTENT),
+                        "sha256": "sha256:" + hashlib.sha256(CONTENT).hexdigest(),
+                    }
+                )
+            )
+            kept_version = put(retained_key)
+            put(old_key)
+            projects = sql.Identifier(probe.schema, "projects")
+            revisions = sql.Identifier(probe.schema, "project_versions")
+            for table, backup, identity in (
+                (projects, "restored_project", "id"),
+                (revisions, "restored_project_versions", "project_id"),
+            ):
+                await owner.execute(
+                    sql.SQL("CREATE TEMP TABLE {} AS SELECT * FROM {} WHERE {} = %s").format(
+                        sql.Identifier(backup), table, sql.Identifier(identity)
+                    ),
+                    (project_id,),
+                )
+
+            async def record_args() -> list[str]:
+                point = await (
+                    await owner.execute(
+                        "SELECT system_identifier::text, timeline_id, "
+                        "pg_current_wal_flush_lsn()::text "
+                        "FROM pg_control_system(), pg_control_checkpoint()"
+                    )
+                ).fetchone()
+                assert point
+                return [
+                    "record",
+                    "--schema",
+                    probe.schema,
+                    "--system-identifier",
+                    point[0],
+                    "--timeline",
+                    str(point[1]),
+                    "--lsn",
+                    point[2],
+                ]
+
+            assert "unsettled" in await invoke(1, *await record_args())
+            settings = zone_settings(probe, endpoint).model_copy(update={"object_bucket": bucket})
+            async with serve(create_runtime_app(settings)) as http:
+                path = f"/v1/workbench/deletions/{deletion_id}"
+                receipt = (await http.get(path)).json()
+                assert (receipt["status"], receipt["cleanup_state"]) == ("succeeded", "complete")
+            assert versions(old_key) == []
+            source_path = tmp_path / "workbench-source.json"
+            source_record = json.loads(await invoke(0, *await record_args()))
+            source_path.write_text(json.dumps(source_record))
+            args = ("--source-record", str(source_path))
+            assert json.loads(await invoke(0, "verify", *args))["verified_receipts"] == 1
+
+            # Simulate returning an old object copy while the original database receipt survives.
+            old_version = put(old_key)
+            assert "still has object versions" in await invoke(1, "verify", *args)
+            assert versions(old_key) == [old_version]
+
+            bad_path = tmp_path / "bad-record.json"
+            bad_path.write_text(
+                json.dumps(
+                    {
+                        **source_record,
+                        "witness": {**source_record["witness"], "sha256": "sha256:" + "0" * 64},
+                    }
+                )
+            )
+            assert "does not prove" in await invoke(1, "replay", "--source-record", str(bad_path))
+            with monkeypatch.context() as different:
+                different.setenv("SPEECHNEXUS_RESTORE_WORKBENCH_PREFIX", "different")
+                assert "recorded Workbench namespace" in await invoke(1, "replay", *args)
+
+            async with owner.transaction():
+                await owner.execute(
+                    sql.SQL("INSERT INTO {} SELECT * FROM restored_project").format(projects)
+                )
+                await owner.execute(
+                    sql.SQL("INSERT INTO {} SELECT * FROM restored_project_versions").format(
+                        revisions
+                    )
+                )
+            assert "contains confirmed deleted rows" in await invoke(1, "replay", *args)
+            async with owner.transaction():
+                await owner.execute(
+                    sql.SQL("DELETE FROM {} WHERE project_id = %s").format(revisions), (project_id,)
+                )
+                await owner.execute(
+                    sql.SQL("DELETE FROM {} WHERE id = %s").format(projects), (project_id,)
+                )
+            ledger = sql.Identifier(probe.schema, "deletion_ledger")
+            ledger_row = await (
+                await owner.execute(sql.SQL("SELECT id FROM {}").format(ledger))
+            ).fetchone()
+            assert ledger_row is not None
+            (ledger_id,) = ledger_row
+            update = sql.SQL("UPDATE {} SET id = %s WHERE deletion_id = %s").format(ledger)
+            await owner.execute(update, ("wrong-ledger-id", deletion_id))
+            assert "scope differ from the source" in await invoke(1, "replay", *args)
+            await owner.execute(update, (ledger_id, deletion_id))
+            records = sql.Identifier(probe.schema, "deletion_records")
+            await owner.execute(sql.SQL("ALTER TABLE {} ENABLE ROW LEVEL SECURITY").format(records))
+            assert "Unable to verify the Workbench restore database" in await invoke(
+                1, "replay", *args
+            )
+            await owner.execute(
+                sql.SQL("ALTER TABLE {} DISABLE ROW LEVEL SECURITY").format(records)
+            )
+            assert versions(old_key) == [old_version]
+
+            assert json.loads(await invoke(0, "replay", *args))["removed_versions"] == 1
+            assert json.loads(await invoke(0, "replay", *args))["removed_versions"] == 0
+            assert json.loads(await invoke(0, "verify", *args))["result"] == "verified_absent"
+            assert versions(old_key) == []
+            assert versions(retained_key) == [kept_version]
+            assert versions(witness_key) == [witness_version]
+            async with serve(create_runtime_app(settings)) as http:
+                assert (await http.get(path)).json() == receipt
+                assert (await http.get(f"/v1/workbench/projects/{project_id}")).status_code == 404
+        finally:
+            await owner.execute(sql.SQL("DROP OWNED BY {}").format(role))
+            await owner.execute(sql.SQL("DROP ROLE {}").format(role))
+            for item in list(client.list_objects(bucket, recursive=True, include_version=True)):
+                client.remove_object(bucket, item.object_name, version_id=item.version_id)
+            client.remove_bucket(bucket)
+
+
 async def owed_deletion(probe: Probe, suffix: str = "recovery") -> tuple[str, str]:
     """Accept one project deletion through the public application path."""
     app_dsn = make_conninfo(probe.owner_dsn, user=probe.role)
@@ -183,6 +410,66 @@ async def test_startup_replays_pending_deletions_before_serving(probe: Probe) ->
         # The accepted deletion is already kept when the runtime opens for requests.
         assert await pending(probe) == ()
         assert await projects_left(probe, project_id) == 0
+
+
+async def test_content_workers_wait_for_deletion_replay(
+    probe: Probe, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    project_id, deletion_id = await owed_deletion(probe)
+    settings = probe.runtime_settings().model_copy(
+        update={
+            "llm_endpoint": "http://127.0.0.1:59999/v1/chat/completions",
+            "llm_model": "synthetic-local-model",
+            "llm_qualification_reference": "synthetic-recovery-probe",
+            "speech_base_url": "http://127.0.0.1:59999",
+            "export_interval_seconds": 1,
+            "render_settle_interval_seconds": 1,
+            "object_endpoint": "http://127.0.0.1:59998",
+            "object_bucket": "synthetic-recovery-bucket",
+            "object_access_key": SecretStr("synthetic-access"),
+            "object_secret_key": SecretStr("synthetic-secret"),
+        }
+    )
+    workers = ("_dispatch_minutes", "_dispatch_exports", "_settle_render_generations")
+    started: dict[str, bool] = {}
+    workers_started = asyncio.Event()
+    object_erased = False
+    storage_unavailable = True
+
+    async def record_start(name: str, *_: object) -> None:
+        started[name] = object_erased
+        if len(started) == len(workers):
+            workers_started.set()
+
+    async def erase_project(_zone: MinioObjectZone, *, prefix: str) -> int:
+        nonlocal object_erased
+        assert prefix == f"{project_id}/"
+        # Let any work that was scheduled too early reach its entry point.
+        await asyncio.sleep(0)
+        if storage_unavailable:
+            raise ObjectZoneUnavailableError
+        object_erased = True
+        return 0
+
+    for name in workers:
+        monkeypatch.setattr(runtime, name, partial(record_start, name))
+    monkeypatch.setattr(MinioObjectZone, "erase_prefix", erase_project)
+    producer = Mock(spec=ExportProducer)
+
+    failed = create_runtime_app(settings, export_producer=producer)
+    with pytest.raises(ObjectZoneUnavailableError):
+        async with failed.router.lifespan_context(failed):
+            pytest.fail("runtime served before replay completed")
+    assert started == {}
+
+    storage_unavailable = False
+    async with serve(create_runtime_app(settings, export_producer=producer)) as client:
+        await asyncio.wait_for(workers_started.wait(), timeout=2)
+        assert started == dict.fromkeys(workers, True)
+        assert await projects_left(probe, project_id) == 0
+        response = await client.get(f"/v1/workbench/deletions/{deletion_id}")
+        assert response.status_code == 200
+        assert response.json()["status"] == "succeeded"
 
 
 async def test_a_second_start_over_a_settled_ledger_is_a_noop(probe: Probe) -> None:

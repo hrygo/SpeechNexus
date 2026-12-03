@@ -3,8 +3,11 @@
 from types import SimpleNamespace
 from typing import Any, cast
 
+import pytest
 from minio import Minio
 
+from speechnexus_backend.workbench.application.saved_assets import ObjectZoneUnavailableError
+from speechnexus_backend.workbench.infrastructure import minio_object_zone
 from speechnexus_backend.workbench.infrastructure.minio_object_zone import (
     MAX_ERASE_PASSES,
     MinioObjectZone,
@@ -21,16 +24,20 @@ class FakeMinio:
         self.late = late_after_first_listing
         self.keep = keep
 
-    def list_objects(self, bucket: str, prefix: str, recursive: bool = True) -> Any:
+    def list_objects(
+        self, bucket: str, prefix: str, recursive: bool = True, include_version: bool = False
+    ) -> Any:
+        assert recursive and include_version
         self.listings += 1
         if self.listings > 1 and self.keep:
             # A prefix that is repopulated forever: the sweep must stay bounded.
             self.objects.append(f"{prefix}late-{self.listings}")
         elif self.listings == 2 and self.late is not None:
             self.objects.append(self.late)
-        return [SimpleNamespace(object_name=name) for name in self.objects]
+        return iter([SimpleNamespace(object_name=name, version_id="v1") for name in self.objects])
 
-    def remove_object(self, bucket: str, name: str) -> None:
+    def remove_object(self, bucket: str, name: str, version_id: str | None = None) -> None:
+        assert version_id == "v1"
         self.objects.remove(name)
         self.removed.append(name)
 
@@ -63,8 +70,36 @@ async def test_sweep_stays_bounded_when_a_prefix_keeps_being_repopulated() -> No
     client.objects.append("saved/project-demo/early")
     zone = zone_with(client)
 
-    erased = await zone.erase_prefix(prefix="project-demo/")
+    with pytest.raises(ObjectZoneUnavailableError):
+        await zone.erase_prefix(prefix="project-demo/")
 
-    assert client.listings == MAX_ERASE_PASSES
-    assert erased == MAX_ERASE_PASSES
-    assert client.objects == []
+    assert client.listings == MAX_ERASE_PASSES + 1
+    assert len(client.removed) == MAX_ERASE_PASSES
+    assert client.objects == [f"saved/project-demo/late-{MAX_ERASE_PASSES + 1}"]
+
+
+async def test_sweep_leaves_extra_versions_for_a_retry_at_the_bound(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(minio_object_zone, "MAX_ERASED_OBJECTS", 1)
+    client = FakeMinio()
+    client.objects.extend(["saved/project-demo/one", "saved/project-demo/two"])
+    zone = zone_with(client)
+
+    with pytest.raises(ObjectZoneUnavailableError):
+        await zone.erase_prefix(prefix="project-demo/")
+
+    assert client.objects == ["saved/project-demo/two"]
+    assert await zone.erase_prefix(prefix="project-demo/") == 1
+    assert await zone.erase_prefix(prefix="project-demo/") == 0
+
+
+async def test_sweep_refuses_an_entry_outside_the_confirmed_prefix() -> None:
+    client = FakeMinio()
+    client.objects.append("saved/project-demo-other/copy")
+    zone = zone_with(client)
+
+    with pytest.raises(ObjectZoneUnavailableError):
+        await zone.erase_prefix(prefix="project-demo/")
+
+    assert client.removed == []

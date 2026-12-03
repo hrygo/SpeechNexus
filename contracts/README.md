@@ -430,6 +430,13 @@ These artifacts do not register a publisher, grant authority to caller-supplied
 validation evidence or establish production qualification. See
 [the contract preflight](../docs/components/profile-lifecycle-contract.md).
 
+The private `realtime_tts_engine` HTTP surface lets the owning Gateway observe
+retirement of the original synthesis unit with the instance generation's bearer
+credential. A `true` observation covers all original stages and their resources.
+`false` records known work in flight. `null` records unconfirmed evidence.
+The response is scoped to the same unit and uses `Cache-Control: no-store`.
+[Engine retirement contract](internal/realtime-tts-engine.openapi.yaml)
+
 ## Validation
 
 Run:

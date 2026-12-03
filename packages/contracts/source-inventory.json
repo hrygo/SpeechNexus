@@ -47,6 +47,10 @@
     "sha256": "d1ddf832a4226ba0ccdb7575968d3be4d7bfb6c43e96cca123964f57662fd40b",
     "version": "1.0.0"
   },
+  "internal/realtime-tts-engine.openapi.yaml": {
+    "sha256": "3130c8c3343a357684388b867284562c0a3d885314a5b7d294b77d15d233a9d8",
+    "version": "1.0.0"
+  },
   "internal/runtime-control.openapi.yaml": {
     "sha256": "3f76d050f2877d4739d8eed338b4b9d35cb16728cdf925b50ce7dcc4caa290fb",
     "version": "0.1.0.dev1"

@@ -14,6 +14,7 @@ from speechnexus_backend.environment import (
     refuse_unrecognised_prefixed_environment,
 )
 from speechnexus_backend.speech.domain.gateway_origin import plaintext_origin_opt_in
+from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 
 ProcessRole = Literal[
     "api",
@@ -186,6 +187,9 @@ class Settings(BaseSettings):
 
     job_writer_database_url: SecretStr | None = Field(default=None, min_length=1)
     job_admission_database_url: SecretStr | None = Field(default=None, min_length=1)
+    # Deployments can publish the worker's kind selection to limit new admissions.
+    # An unset selection preserves admission for every kind supported by the release.
+    job_dispatch_kinds: str | None = None
     voice_publisher_database_url: SecretStr | None = Field(default=None, min_length=1)
     job_receive_max_bytes: int = Field(default=262144, ge=1, le=1048576)
     job_receive_timeout_seconds: float = Field(default=5, gt=0, le=30)
@@ -247,6 +251,7 @@ class Settings(BaseSettings):
         "quarantine_release_database_url",
         "job_writer_database_url",
         "job_admission_database_url",
+        "job_dispatch_kinds",
         "voice_publisher_database_url",
         "execution_gateway_component_credential",
         "profile_publication_evidence_file",
@@ -266,6 +271,13 @@ class Settings(BaseSettings):
     def empty_profile_writer_is_disabled(cls, value: Any) -> Any:
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         return None if isinstance(raw, str) and not raw.strip() else value
+
+    @field_validator("job_dispatch_kinds")
+    @classmethod
+    def validate_job_dispatch_kinds(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_dispatch_kinds(value)
+        return value
 
     @field_validator("asset_inspection_url")
     @classmethod

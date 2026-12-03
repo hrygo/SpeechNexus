@@ -154,7 +154,7 @@ INSTANCE_KEY = "/".join(str(part) for part in INSTANCE)
 TOPOLOGY_DIGEST = "sha256:" + "a" * 64
 
 
-def _app(admission: AdmissionDatabase) -> Any:
+def _app(admission: AdmissionDatabase, *, dispatch_kinds: tuple[str, ...] | None = None) -> Any:
     """Assemble the same public surface production uses, admission pool included."""
     db = admission.runtime.foundation.database
     settings = _settings().model_copy(
@@ -164,7 +164,9 @@ def _app(admission: AdmissionDatabase) -> Any:
         }
     )
     store = _store(admission)
-    return create_app(settings=settings, jobs=PublicJobs(store, store))
+    return create_app(
+        settings=settings, jobs=PublicJobs(store, store, dispatch_kinds=dispatch_kinds)
+    )
 
 
 def _body(**changes: object) -> dict[str, object]:
@@ -953,6 +955,43 @@ async def test_same_key_replay_returns_the_original_job_without_new_rows(
         # A different key is a second admission: exactly one more attempt, slot and
         # host budget, again addressed to the same known rows.
         _expect_reservation(after_create, _snapshot(db))
+
+
+async def test_withdrawn_tts_lane_replays_the_job_without_reserving_again(
+    admission_database: AdmissionDatabase,
+) -> None:
+    _seed(admission_database)
+    db = admission_database.runtime.foundation.database
+    _grant_capacity(db)
+    body = _body()
+    headers = {"Idempotency-Key": "synthetic-replay-key"}
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(admission_database, dispatch_kinds=("asr", "tts"))),
+        base_url="http://test",
+    ) as client:
+        before = _snapshot(db)
+        accepted = await client.post(PREFIX, json=body, headers=headers)
+        assert accepted.status_code == 202, accepted.text
+        after_create = _snapshot(db)
+        _expect_reservation(before, after_create)
+
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(admission_database, dispatch_kinds=("asr",))),
+        base_url="http://test",
+    ) as client:
+        original = await client.get(accepted.headers["Location"])
+        assert original.status_code == 200, original.text
+        replayed = await client.post(PREFIX, json=body, headers=headers)
+        assert replayed.status_code == 202, replayed.text
+        assert replayed.headers["Location"] == accepted.headers["Location"]
+        assert replayed.json()["id"] == accepted.json()["id"] == original.json()["id"]
+        changed = await client.post(PREFIX, json=_body(input={"text": "changed"}), headers=headers)
+        assert changed.status_code == 409 and _error(changed)[0] == "idempotency_conflict"
+        fresh = await client.post(
+            PREFIX, json=body, headers={"Idempotency-Key": "new-key-after-withdrawal"}
+        )
+        assert fresh.status_code == 422 and _error(fresh)[0] == "job_kind_not_dispatchable"
+    assert _snapshot(db) == after_create
 
 
 async def test_an_unmapped_admission_code_answers_the_declared_envelope(

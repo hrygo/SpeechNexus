@@ -1595,27 +1595,37 @@ export class FileTaskSession {
       }
       let attempt = 0;
       while (!signal.aborted && Date.now() < deadline) {
-        const job = await this.#client.getJob(jobId, signal);
+        const job = await this.#client.getJob(jobId, signal).catch((error: unknown) => {
+          // Fetch rejects with TypeError if the read loses its connection. A server
+          // refusal, invalid payload, or cancelled read still takes the outer path.
+          if (!(error instanceof TypeError) || signal.aborted) throw error;
+          this.#update({ notice: "连接中断，正在重试读取原任务。" });
+          return undefined;
+        });
         if (signal.aborted) return;
-        this.#acceptJob(job);
-        this.#update({ job, notice: progressNoticeFor(job) });
-        if (isTerminalJob(job)) {
-          this.#update({ stream: "ended" });
-          return;
+        if (job) {
+          this.#acceptJob(job);
+          this.#update({ job, notice: progressNoticeFor(job) });
+          if (isTerminalJob(job)) {
+            this.#update({ stream: "ended" });
+            return;
+          }
         }
         const step =
           FOLLOW_POLL_INTERVALS_MS[Math.min(attempt, FOLLOW_POLL_INTERVALS_MS.length - 1)];
         attempt += 1;
-        await sleep(step ?? FOLLOW_POLL_INTERVALS_MS[0] ?? 2_000, signal);
+        await sleep(
+          Math.min(step ?? FOLLOW_POLL_INTERVALS_MS[0] ?? 2_000, deadline - Date.now()),
+          signal,
+        );
       }
       if (!signal.aborted && !this.#lifetime.signal.aborted)
         this.#update({
           stream: "ended",
-          notice: "自动跟进已到观察上限；任务仍在处理，请点「读取原状态」核对。",
+          notice: "自动跟进已到观察上限，任务状态未确认；请点「读取原状态」核对。",
         });
     } catch {
-      // A failing read is not an unhandled rejection: the loop is background work started by
-      // a click, so it must end in a sentence the page can show. The manual read stays.
+      // A refused or invalid read stops this background loop and leaves the manual read available.
       if (!signal.aborted && !this.#lifetime.signal.aborted)
         this.#update({
           stream: "interrupted",

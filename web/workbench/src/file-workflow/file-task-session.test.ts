@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { FileTaskSession } from "./file-task-session";
 import { SpeechFileClient } from "./speech-file-client";
 import { createDemoTransport } from "./dev/demo-transport";
@@ -201,6 +201,49 @@ describe("file task recovery", () => {
     expect(jobReads).toBeGreaterThan(1);
     session.dispose();
   }, 25_000);
+
+  it("keeps following the original Job when the event stream and state reads lose connectivity", async () => {
+    const transport = createDemoTransport("success");
+    const succeeded = fixtures.examples.find((item) => item.id === "succeeded-job")!.value;
+    let online = false;
+    let jobReads = 0;
+    const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/v1/nexus/jobs/job-demo/events") throw new TypeError("Failed to fetch");
+      if (path === "/v1/nexus/jobs/job-demo" && request.method === "GET") {
+        jobReads += 1;
+        if (!online) throw new TypeError("Failed to fetch");
+        return Response.json(succeeded);
+      }
+      return transport.fetch(request);
+    });
+    vi.useFakeTimers();
+    const session = new FileTaskSession(client);
+    try {
+      await session.start(new File(["synthetic"], "synthetic.wav"), "asr-quality");
+      await vi.advanceTimersByTimeAsync(0);
+      expect(jobReads).toBe(1);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(jobReads).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(jobReads).toBe(2);
+
+      online = true;
+      await vi.advanceTimersByTimeAsync(4_999);
+      expect(jobReads).toBe(2);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(session.getSnapshot().job?.status).toBe("succeeded");
+      expect(session.getSnapshot().job?.artifacts).toHaveLength(1);
+      expect(session.getSnapshot().stream).toBe("ended");
+      expect(transport.stats.createKeys).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(jobReads).toBe(3);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
 
   it("surfaces artifact expiry and never returns stale cached content", async () => {
     const { session, file } = fixture("artifact-expired");

@@ -185,7 +185,7 @@ export class SpeechFileClient {
     return operation;
   }
 
-  async *events(jobId: string, after?: string, signal?: AbortSignal) {
+  async *events(jobId: string, after?: string, signal?: AbortSignal, onChunk?: () => void) {
     const result = await this.#client.GET("/v1/nexus/jobs/{job_id}/events", {
       params: { path: { job_id: jobId } },
       headers: after ? { "Last-Event-ID": after } : {},
@@ -198,7 +198,7 @@ export class SpeechFileClient {
       !result.data
     )
       throw new Error("Invalid SSE response");
-    for await (const frame of readSse(result.data, signal)) {
+    for await (const frame of readSse(result.data, signal, onChunk)) {
       const event = parse("JobEvent", JSON.parse(frame.data) as unknown);
       assertIdentity(event.job_id, jobId);
       if (frame.id !== event.id || (frame.event !== undefined && frame.event !== event.type))

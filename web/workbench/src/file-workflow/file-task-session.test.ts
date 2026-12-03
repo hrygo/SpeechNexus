@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { FileTaskSession } from "./file-task-session";
+import { FileTaskSession, FOLLOW_DEADLINE_MS } from "./file-task-session";
 import { SpeechFileClient } from "./speech-file-client";
 import { createDemoTransport } from "./dev/demo-transport";
 import fixtures from "../../../../tests/fixtures/contracts/file-workflow.json";
@@ -239,6 +239,114 @@ describe("file task recovery", () => {
       expect(transport.stats.createKeys).toHaveLength(1);
       await vi.advanceTimersByTimeAsync(10_000);
       expect(jobReads).toBe(3);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("leaves a silent event stream and retries a stalled read of the original Job", async () => {
+    const transport = createDemoTransport("success");
+    const succeeded = fixtures.examples.find((item) => item.id === "succeeded-job")!.value;
+    let eventStreamCancelled = false;
+    let firstReadAborted = false;
+    let jobReads = 0;
+    const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/v1/nexus/jobs/job-demo/events")
+        return new Response(
+          new ReadableStream({
+            cancel: () => {
+              eventStreamCancelled = true;
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      if (path === "/v1/nexus/jobs/job-demo" && request.method === "GET") {
+        jobReads += 1;
+        if (jobReads === 1)
+          return new Promise<Response>((_, reject) => {
+            request.signal.addEventListener(
+              "abort",
+              () => {
+                firstReadAborted = true;
+                reject(new DOMException("Read was aborted", "AbortError"));
+              },
+              { once: true },
+            );
+          });
+        return Response.json(succeeded);
+      }
+      return transport.fetch(request);
+    });
+    vi.useFakeTimers();
+    const session = new FileTaskSession(client);
+    try {
+      await session.start(new File(["synthetic"], "synthetic.wav"), "asr-quality");
+      await vi.advanceTimersByTimeAsync(74_999);
+      expect(jobReads).toBe(0);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(eventStreamCancelled).toBe(true);
+      expect(jobReads).toBe(1);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(firstReadAborted).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(firstReadAborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(jobReads).toBe(2);
+      expect(session.getSnapshot().job).toMatchObject({
+        id: "job-demo",
+        status: "succeeded",
+      });
+      expect(transport.stats.createKeys).toHaveLength(1);
+    } finally {
+      session.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps a quiet stream with heartbeats until the overall observation deadline", async () => {
+    const transport = createDemoTransport("success");
+    const beat = new TextEncoder().encode(": keepalive\n\n");
+    let output: ReadableStreamDefaultController<Uint8Array> | undefined;
+    let cancelled = false;
+    let jobReads = 0;
+    const client = new SpeechFileClient("http://127.0.0.1", async (input, init) => {
+      const request = input instanceof Request ? input : new Request(input, init);
+      const path = new URL(request.url).pathname;
+      if (path === "/v1/nexus/jobs/job-demo/events")
+        return new Response(
+          new ReadableStream({
+            start: (controller) => {
+              output = controller;
+            },
+            cancel: () => {
+              cancelled = true;
+            },
+          }),
+          { headers: { "Content-Type": "text/event-stream" } },
+        );
+      if (path === "/v1/nexus/jobs/job-demo" && request.method === "GET") jobReads += 1;
+      return transport.fetch(request);
+    });
+    vi.useFakeTimers();
+    const session = new FileTaskSession(client);
+    try {
+      await session.start(new File(["synthetic"], "synthetic.wav"), "asr-quality");
+      let elapsed = 0;
+      while (elapsed + 60_000 < FOLLOW_DEADLINE_MS) {
+        await vi.advanceTimersByTimeAsync(60_000);
+        elapsed += 60_000;
+        expect(jobReads).toBe(0);
+        expect(cancelled).toBe(false);
+        output?.enqueue(beat);
+      }
+      await vi.advanceTimersByTimeAsync(FOLLOW_DEADLINE_MS - elapsed);
+      expect(cancelled).toBe(true);
+      expect(jobReads).toBe(0);
+      expect(session.getSnapshot().stream).toBe("ended");
+      expect(session.getSnapshot().notice).toContain("任务状态未确认");
     } finally {
       session.dispose();
       vi.useRealTimers();

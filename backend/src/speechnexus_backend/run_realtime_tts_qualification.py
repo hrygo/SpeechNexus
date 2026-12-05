@@ -94,10 +94,6 @@ class _ObserverSettings(QualificationSettings):
     )
 
 
-class _GatewayEnvironment(BaseSettings):
-    model_config = Settings.model_config
-
-
 def _gateway_settings() -> Settings:
     """Read only the configuration consumed by the operator's Gateway clients."""
     optional = (
@@ -121,7 +117,8 @@ def _gateway_settings() -> Settings:
     }
     environment = create_model(
         "RealtimeProbeGatewaySettings",
-        __base__=_GatewayEnvironment,
+        __base__=BaseSettings,
+        __config__=Settings.model_config,
         __validators__={
             "normalize_unset": field_validator(*optional, mode="before")(
                 Settings.empty_profile_writer_is_disabled

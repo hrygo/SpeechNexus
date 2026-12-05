@@ -206,6 +206,14 @@ PLANES: tuple[NonSettingPlane, ...] = (
     ),
     NonSettingPlane(
         keys=(
+            "SPEECHNEXUS_REALTIME_QUALIFICATION_ADMISSION_DATABASE_URL",
+            "SPEECHNEXUS_REALTIME_QUALIFICATION_OBSERVER_DATABASE_URL",
+        ),
+        owner="the realtime PCM qualification command line",
+        runtime=True,
+    ),
+    NonSettingPlane(
+        keys=(
             "SPEECHNEXUS_SOURCE_APPROVAL_WRITER_DATABASE_URL",
             "SPEECHNEXUS_OPERATOR_ATTESTATION_WRITER_DATABASE_URL",
         ),

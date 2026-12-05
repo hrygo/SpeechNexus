@@ -500,7 +500,12 @@ def _exercise_original_gateway_recovery(
 
         async def query(self, _: str) -> dict[str, Any]:
             if not self.submitted:
-                raise GatewayRejectedError("missing", request_may_have_run=False, status_code=404)
+                raise GatewayRejectedError(
+                    "missing",
+                    request_may_have_run=False,
+                    status_code=404,
+                    gateway_code="control_execution_not_found",
+                )
             return {**request, "execution_state": "succeeded"}
 
         async def submit(self, value: dict[str, Any]) -> dict[str, Any]:

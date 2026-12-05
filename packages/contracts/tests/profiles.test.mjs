@@ -9,6 +9,7 @@ import * as execution_stream from "../src/execution_stream.ts";
 import * as runtime from "../src/runtime.ts";
 import * as realtime from "../src/realtime.ts";
 import * as realtime_events from "../src/realtime_events.ts";
+import * as realtime_tts_qualification_probe from "../src/realtime_tts_qualification_probe.ts";
 import * as model_bindings from "../src/model_bindings.ts";
 import * as builtin_voice_qualification from "../src/builtin_voice_qualification.ts";
 import * as release_evidence from "../src/release_evidence.ts";
@@ -28,6 +29,7 @@ const profiles = {
   runtime,
   realtime,
   realtime_events,
+  realtime_tts_qualification_probe,
   scenario_profiles,
   model_bindings,
   builtin_voice_qualification,

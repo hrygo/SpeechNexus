@@ -25,6 +25,7 @@ from speechnexus_backend.speech.domain.admission import (
     ApprovedAdmissionRecipe,
     ApprovedStage,
 )
+from speechnexus_backend.speech.domain.asr_capacity_renewal import AsrCapacityRenewal
 from speechnexus_backend.speech.domain.capacity import PhysicalResources
 from speechnexus_backend.speech.domain.runtime_intents import (
     ApprovedRuntimePlan,
@@ -110,6 +111,45 @@ class _Binding(_Private):
             manifest_id=self.manifest_id,
             config_digest=self.config_digest,
         )
+
+
+class _CapacityRenewal(_Private):
+    protocol: Literal["asr_capacity_renewal_v1"]
+    renewal_id: str
+    renewal_digest: str
+    base_recipe_digest: str
+    basis_report_digest: str
+    binding: _Binding
+    topology_digest: str
+    instance_id: str
+    instance_generation: int
+    fencing_token: int
+    pod_uid: str
+    image_digest: str
+    template_digest: str
+    native_evidence_digest: str
+    memory_limit_bytes: int
+    cpu_limit_millicores: int
+    verified_at_us: int
+    expires_at_us: int
+
+
+def load_asr_capacity_renewal(recipe_file: Path) -> AsrCapacityRenewal | None:
+    """Load an optional separate deployment approval beside an existing ASR recipe."""
+    path = recipe_file.with_name(recipe_file.name + ".capacity-renewal.json")
+    try:
+        source = private_file(path, MAX_RECIPE_BYTES)
+    except FileNotFoundError:
+        return None
+    try:
+        body = json.loads(source, object_pairs_hook=unique_pairs, parse_constant=nonfinite)
+        wire = _CapacityRenewal.model_validate(body)
+        _verify_digest(body, wire.renewal_digest, field="renewal_digest")
+        return AsrCapacityRenewal(
+            binding=wire.binding.domain(), **wire.model_dump(exclude={"protocol", "binding"})
+        )
+    except ValueError, TypeError, KeyError, OverflowError, RecursionError:
+        raise ValueError("Invalid private ASR capacity renewal") from None
 
 
 class _RuntimePlan(_Private):
@@ -212,10 +252,13 @@ class TranscriptionRecipe:
     reserved_slots: int
     asr: AsrParameters
     approved: ApprovedAdmissionRecipe
+    capacity_renewal: AsrCapacityRenewal | None = None
 
     def __post_init__(self) -> None:
         if self.binding_publication_id != self.approved.binding_revision_id:
             raise ValueError("The published and execution binding revisions must match")
+        if self.capacity_renewal is not None:
+            self.capacity_renewal.require_basis(self.approved, {self.instance_id})
 
 
 def load_transcription_recipe(path: Path) -> TranscriptionRecipe:
@@ -267,15 +310,16 @@ def load_transcription_recipe(path: Path) -> TranscriptionRecipe:
                 final_deadline_ms=recipe.asr.final_deadline_ms,
             ),
             approved=approved,
+            capacity_renewal=load_asr_capacity_renewal(path),
         )
     except ValueError, TypeError, KeyError, UnicodeError, RecursionError:
         raise ValueError("Invalid private transcription admission recipe") from None
 
 
-def _verify_digest(document: Any, declared: str) -> None:
+def _verify_digest(document: Any, declared: str, *, field: str = "recipe_digest") -> None:
     if not isinstance(document, dict):
         raise ValueError
-    body = {key: value for key, value in document.items() if key != "recipe_digest"}
+    body = {key: value for key, value in document.items() if key != field}
     actual = "sha256:" + hashlib.sha256(rfc8785.dumps(body)).hexdigest()
     if actual != declared:
         raise ValueError

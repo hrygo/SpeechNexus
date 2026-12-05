@@ -13,10 +13,12 @@ from speechnexus_gateway.domain.submission import (
     InvalidExecutionRequestError,
     LeaseState,
     StaleSubmissionVersionError,
+    SubmissionIdentity,
     SubmissionStoreError,
 )
 from speechnexus_gateway.infrastructure.submit_sql import (
     SubmitCursor,
+    declares_realtime_tts,
     from_unix_micros,
     lock_submit_intent,
     to_unix_micros,
@@ -25,14 +27,16 @@ from speechnexus_portable_sql.command_redaction import submit_command_tombstone_
 
 
 def redact_execution_command_in_transaction(
-    cursor: SubmitCursor, permit: AuthorizedCommandRedaction, *, clock: Callable[[], datetime]
+    cursor: SubmitCursor,
+    permit: AuthorizedCommandRedaction,
+    *,
+    clock: Callable[[], datetime],
+    read_realtime_pin: Callable[[SubmitCursor, SubmissionIdentity], bool] | None = None,
 ) -> CommandRedactionResult:
     request = permit.request
     current = lock_submit_intent(cursor, request.submit_intent_id, lock_lease=True)
-    if current.identity.pool_id == TTS_REALTIME_POOL_ID:
-        raise InvalidExecutionRequestError("realtime TTS needs a confirmed operation deletion")
     cursor.execute(
-        "SELECT l.lease_state, s.request_document IS NOT NULL AS document_present, "
+        "SELECT l.lease_state, s.request_document, "
         "s.command_redacted_at_us, s.command_deletion_job_id, s.command_deletion_evidence_digest "
         "FROM submit_intents AS s JOIN admission_leases AS l ON l.lease_id = s.lease_id "
         "WHERE s.submit_intent_id = ?",
@@ -42,6 +46,12 @@ def redact_execution_command_in_transaction(
     if len(rows) != 1:
         raise SubmissionStoreError("command deletion has no unique authority")
     row = rows[0]
+    document = row["request_document"]
+    if current.identity.pool_id == TTS_REALTIME_POOL_ID and (
+        (read_realtime_pin is not None and read_realtime_pin(cursor, current.identity))
+        or (isinstance(document, str) and declares_realtime_tts(document))
+    ):
+        raise InvalidExecutionRequestError("realtime TTS needs a confirmed operation deletion")
     try:
         fields = (
             row["command_deletion_job_id"],
@@ -61,7 +71,7 @@ def redact_execution_command_in_transaction(
     result = permit.apply(
         current,
         lease_state=lease_state,
-        document_present=bool(row["document_present"]),
+        document_present=document is not None,
         previous=previous,
         at=clock(),
     )

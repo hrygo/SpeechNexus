@@ -699,6 +699,9 @@ from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema imp
 from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema import (
     gateway_abort_grants, gateway_binding_barrier_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+    gateway_realtime_fence_grants,
+)
 from speechnexus_backend.speech.infrastructure.publication_lifecycle_schema import (
     audit_reader_grants, binding_lifecycle_grants, binding_publication_grants,
 )
@@ -857,6 +860,7 @@ with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as conn:
     for statement in (
         *gateway_abort_grants(schema, "sn_gateway"),
         *gateway_binding_barrier_grants(schema, "sn_gateway"),
+        *gateway_realtime_fence_grants(schema, "sn_gateway"),
     ):
         conn.execute(statement)
     for statement in workspace_writer_grants(schema, "sn_workspace_writer"):

@@ -23,6 +23,7 @@ from speechnexus_backend.speech.infrastructure.publications_sql import Publicati
 from speechnexus_backend.speech.infrastructure.qualification_source_evidence import (
     SOURCE_UNVERIFIED,
     STATE_EVIDENCED,
+    observed_probe_source_matches,
     qualification_source_state_sql,
     source_refusal_detail,
 )
@@ -175,15 +176,12 @@ def require_builtin_voice(
             or facts["checked_at_us"] > rows[0]["now_us"]
         ):
             raise ValueError("invalid qualification time")
-        if (facts["verifier_id"], facts["verifier_version"]) == MANAGED_PCM_VERIFIER:
-            cursor.execute(
-                "SELECT 1 FROM speech_builtin_voice_qualification_provenance "
-                "WHERE voice_id=? AND revision=? AND source_kind='controller_observed' "
-                "AND probe_authorization_id=? AND attestation_id IS NULL",
-                (voice_id, str(revision), managed_pcm_probe_authorization_id(facts)),
+        if (facts["verifier_id"], facts["verifier_version"]) == MANAGED_PCM_VERIFIER and (
+            not observed_probe_source_matches(
+                cursor, voice_id, revision, managed_pcm_probe_authorization_id(facts)
             )
-            if len(cursor.fetchall()) != 1:
-                raise ValueError("managed PCM source differs from its original probe")
+        ):
+            raise ValueError("managed PCM source differs from its original probe")
         if gateway_policy_digest is not None and (
             facts.get("gateway_policy_digest") != gateway_policy_digest
             or facts.get("native_speaker_id") != native_speaker_id

@@ -184,12 +184,12 @@ def test_proxy_enforces_ip_san_and_preserves_controller_authentication(tmp_path:
     config.write_text(
         (OVERLAY / "nginx.conf.template")
         .read_text()
+        .replace("/tmp/controller-", f"{tmp_path}/controller-")
         .replace("@CONTROLLER_TLS_LISTEN@", "127.0.0.1")
         .replace(":18443 ssl;", f":{proxy_port} ssl;")
         .replace("127.0.0.1:8022", f"127.0.0.1:{upstream_port}")
         .replace("/run/speechnexus-tls/tls.crt", str(certificate.certificate))
-        .replace("/run/speechnexus-tls/tls.key", str(certificate.key))
-        .replace("/tmp/", f"{tmp_path}/"),
+        .replace("/run/speechnexus-tls/tls.key", str(certificate.key)),
         encoding="utf-8",
     )
     env = {

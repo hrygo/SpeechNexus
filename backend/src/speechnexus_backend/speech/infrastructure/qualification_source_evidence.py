@@ -22,6 +22,8 @@ operator would use for any other evidence gap, and the audit read surface still
 labels those rows `legacy_pre_0055`.
 """
 
+from speechnexus_backend.speech.infrastructure.publications_sql import PublicationCursor
+
 # The internal admission refusal for "a qualification row exists but nothing
 # evidences its source". It maps to the existing public `engine_resource_disabled`
 # (see `speech/domain/admission.py`): the fix is a deployment-side re-declaration,
@@ -39,6 +41,7 @@ STATE_OPERATOR_WITHOUT_ATTESTATION = "operator_without_attestation"
 STATE_OPERATOR_ELAPSED = "operator_elapsed"
 
 _NOW_US = "CAST(floor(extract(epoch FROM clock_timestamp())*1000000) AS bigint)"
+_CONTROLLER_OBSERVED = "controller_observed"
 
 
 def qualification_source_state_sql(qualifications: str, *, now_us: str = _NOW_US) -> str:
@@ -56,7 +59,7 @@ def qualification_source_state_sql(qualifications: str, *, now_us: str = _NOW_US
         "CASE WHEN NOT EXISTS (SELECT 1 FROM "
         f"{provenance} p WHERE {columns}) THEN '{STATE_ABSENT}'"
         " WHEN EXISTS (SELECT 1 FROM "
-        f"{provenance} p WHERE {columns} AND p.source_kind='controller_observed' "
+        f"{provenance} p WHERE {columns} AND p.source_kind='{_CONTROLLER_OBSERVED}' "
         "AND p.probe_authorization_id IS NOT NULL) THEN '" + STATE_EVIDENCED + "'"
         " WHEN EXISTS (SELECT 1 FROM "
         f"{provenance} p JOIN speech_builtin_voice_operator_attestations t "
@@ -65,7 +68,7 @@ def qualification_source_state_sql(qualifications: str, *, now_us: str = _NOW_US
         f"AND t.observed_at_us <= {now_us} AND {now_us} < t.expires_at_us) "
         f"THEN '{STATE_EVIDENCED}'"
         " WHEN EXISTS (SELECT 1 FROM "
-        f"{provenance} p WHERE {columns} AND p.source_kind='controller_observed') "
+        f"{provenance} p WHERE {columns} AND p.source_kind='{_CONTROLLER_OBSERVED}') "
         f"THEN '{STATE_CONTROLLER_WITHOUT_PROBE}'"
         " WHEN EXISTS (SELECT 1 FROM "
         f"{provenance} p JOIN speech_builtin_voice_operator_attestations t "
@@ -84,6 +87,19 @@ def qualification_source_evidenced_sql(qualifications: str, *, now_us: str = _NO
     return (
         f"({qualification_source_state_sql(qualifications, now_us=now_us)} = '{STATE_EVIDENCED}')"
     )
+
+
+def observed_probe_source_matches(
+    cursor: PublicationCursor, voice_id: str, revision: int, authorization_id: str
+) -> bool:
+    """Bind managed PCM provenance to the exact original controller-authorized probe."""
+    cursor.execute(
+        "SELECT 1 FROM speech_builtin_voice_qualification_provenance "
+        "WHERE voice_id=? AND revision=? AND source_kind=? "
+        "AND probe_authorization_id=? AND attestation_id IS NULL",
+        (voice_id, str(revision), _CONTROLLER_OBSERVED, authorization_id),
+    )
+    return len(cursor.fetchall()) == 1
 
 
 # The operator-facing sentence per state. Each names the item to fix instead of the

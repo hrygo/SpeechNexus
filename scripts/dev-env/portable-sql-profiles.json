@@ -35,6 +35,11 @@
     "backend/src/speechnexus_backend/speech/infrastructure/publication_lifecycle_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/publication_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/quarantine_release_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/realtime_duplex_profile_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/realtime_tts_profile_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/realtime_tts_text_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/realtime_tts_unit_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/readiness_renewal_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/readiness_void_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_delivery_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_intent_schema.py",
@@ -65,6 +70,7 @@
     "backend/src/speechnexus_backend/speech/infrastructure/generation_adoption_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/public_job_admission_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/qualification_admission_grants.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/readiness_renewal_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/readiness_void_grants.py"
   ]
 }

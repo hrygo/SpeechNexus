@@ -71,6 +71,27 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 | `0072_readiness_voids` | 建 `runtime_readiness_voids`：**检测即作废**的只追加审计账本（主键 `(instance_id, instance_generation, observed_generation)`，外键指向 `engine_instances(instance_id, instance_generation)`，表级 `CHECK (observed_generation <> instance_generation)`）；作废只由续租在**确定**代次不一致时写一行（`ON CONFLICT` 语义由保存点去重），控制器不可达等**不确定**情形不写；准入与小时报按同一条规则（`voided_at_us >= receipt.verified_at_us`）判它是否仍适用，后续成功续租签出的新收据自动覆盖作废，无需撤销动作；`downgrade` 只 DROP 这张表 |
 | `0073_cancellation_judged_at` | 给取消对账账本补 `judged_at_us`：`exhausted`（`claim_due` 永久跳过的唯一标记）过去没有时间点，`settled_at_us` 的列级约束只允许 `settled`，所以「系统什么时候决定不再重试」查不到；新列只由 `exhausted` 写入（`terminal_unconfirmed` 仍可认领，不写），列级 `CHECK (judged_at_us IS NULL OR last_outcome = 'exhausted')` 让时刻与判定无法各说一套；语义是排程决定，**不是算力停止的证据**，不释放槽位、不参与放行判断；历史行留 NULL，`downgrade` 只删这一列 |
 | `0074_cancellation_backfill` | 把 `0073` 之前就已 `exhausted` 的行补上判定时刻：真实集群里 8 条放弃行的 `updated_at_us` 等于 `next_check_at_us`——最后一次写这行的语句就是 `_RECORD_EXHAUSTED` 那条 UPDATE，所以时刻**记在旧列里**，只是没进新列。本修订 `UPDATE … SET judged_at_us = updated_at_us WHERE last_outcome='exhausted' AND judged_at_us IS NULL`（幂等），让「`exhausted` 必有时刻」对历史行同样成立，否则体检器会在真实集群永久报红；`downgrade` 是**有意空操作**（补出来的值与正常写入的值不可区分，清空等于毁证据，要撤就撤 `0073` 的列） |
+| `0075_readiness_renewals` | 新增受管 TTS 代次的只追加续证账本 |
+| `0076_realtime_sessions` | 保存实时会话、固定命令和首次幂等回执 |
+| `0077_realtime_connection` | 固定实时会话与已准入连接、epoch 及 operation/attempt 的关联 |
+| `0078_realtime_session_closure` | 持久保存原会话的结束请求和首次取消回执 |
+| `0079_realtime_stream_claims` | 保存 Gateway 对原 realtime submit 的唯一流认领 |
+| `0080_realtime_pcm_profiles` | 为 Gateway 提供已准入的 ASR PCM 参数投影 |
+| `0081_realtime_asr_segments` | 保存 ASR 已冻结区间的发送许可和相关引擎终态 |
+| `0082_realtime_tts_units` | 保存已冻结 TTS 单元的原发送许可和经核验的原生完成事实 |
+| `0083_realtime_tts_profiles` | 为 Gateway 提供已准入的 TTS 文本额度和 PCM 参数投影 |
+| `0084_realtime_tts_text_events` | 保存原文本命令摘要和 ACK 水位。二进制回退保留历史回执 |
+| `0085_realtime_tts_unit_redaction` | 支持按确认的原操作清除实时 TTS 文本并保留执行墓碑。二进制回退保留墓碑 |
+| `0086_realtime_duplex_profiles` | 扩展 Gateway 的 ASR PCM 与 TTS 文本及 PCM 视图，从同一原准入投影双工两阶段的参数。沿用两个视图的列与授权 |
+| `0087_duplex_tts_deletion` | 既有实时 TTS 删除函数可定位双工的原 TTS 阶段并保留 `EXECUTE` 授权。恢复已接受的双工 TTS 删除需数据库达到此修订或更新版本 |
+| `0088_duplex_tts_cancel` | 持久化原双工 TTS 阶段的取消围栏和首次幂等回执。回退保留已接受的取消与回执 |
+| `0089_realtime_tts_retirement` | 保存原发送单元的退役确认及流末 PCM 水位。回退保留两类事实 |
+| `0090_realtime_qual_profiles` | 增加实时资格使用的 ASR PCM 与 TTS 报告视图。该修订保留原公开受管资格与回执 |
+| `realtime_tts_profile_grants` | 网关读取本次已准入的实时 TTS 配置投影。 |
+| `realtime_tts_qualification_profile_grants` | 资格执行身份读取原实时 TTS 观察所需的配置投影。 |
+| `gateway_realtime_tts_text_grants` | 网关记录本次流已接受的文本命令和 ACK 水位。 |
+| `gateway_realtime_tts_unit_grants` | 网关记录冻结合成单元的原生执行和退役证据。 |
+| `realtime_tts_deletion_grants` | Job writer 经受限函数核对和执行已确认的实时 TTS 正文删除。 |
 | `0001_jobs` | 行为不变，只是把草案 epoch 列 `claim_expires_at_us` 从 `JOB_DDL` 移到本修订自己的 `_LEGACY_DRAFT_COLUMNS` 里补一条 `ALTER`：`JOB_DDL` 现在描述 head 形状（也是 InnoDB 验证 schema 的来源），历史列留在已发布修订里，`0064`/`0065` 才有列可读、空库仍能重放到 `0069`，`0070` 再删它 |
 | `0008_runtime_delivery` | 参数标记迁到 `?` 契约后，迁移把唯一的占位符内联成迁移事务时间戳；行为不变，仍给旧 outbox 行补 `unknown` 投递相位 |
 | `0023_publication_lifecycle`（视图定义） | 视图里的 `::numeric` 改成标准 `CAST(... AS numeric)`，语义等价；只在重新 bootstrap 时生效，不新增迁移 |
@@ -83,7 +104,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
   'select version_num from speech.alembic_version'
 ```
 
-第二段的期望输出是 `0074_cancellation_backfill`。迁移身份是独立 DDL 身份
+第二段的期望输出是 `0090_realtime_qual_profiles`。迁移身份是独立 DDL 身份
 （`SPEECHNEXUS_MIGRATION_DATABASE_URL`），不要用 `sn_api`。`0058`–`0063` 六个 revision 的
 `downgrade` 全部显式 `raise`（计划是删除凭据、账本是删除事实、索引是轮询读的访问路径），
 回退没有 `alembic downgrade` 这条路径，只能显式处理数据后手工回收。`0064` 只删自己加的

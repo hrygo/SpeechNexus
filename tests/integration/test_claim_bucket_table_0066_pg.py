@@ -9,8 +9,7 @@ canonical shape(`migrations/0003_portable_claim_buckets.sql`)只在 canonical sc
   无 owner、无租约——删掉播种循环这条立刻红;
 * 迁移**之前** `read_fence` / `claim_batch` 以 42P01 失败,迁移**之后**同一条
   `claim_batch` 能从种子里拿到桶并认领到期 Job——这就是「前置 1」的判据;
-* 版本戳回 0065 再 ``upgrade head``(``step_below_*`` 的形态)只补缺失的桶,不重写已存在
-  的租约、不重复插入;
+* 在 0066 的 schema 上重放 0066 只补缺失的桶并保留已有租约;
 * ``downgrade`` 只删这张表,别的协调表与行都留着;
 * 授权只落在 speech 侧:`SELECT` + 三列 `UPDATE`,没有 `INSERT`/`DELETE`,gateway 一条
   都没有——从 `SPEECH_UPDATES` 里删掉这行,这条红。
@@ -364,9 +363,9 @@ def test_0066_migration_lets_claim_batch_claim_a_due_job_through_the_seeded_buck
 
 
 def test_0066_migration_re_entry_repairs_only_missing_buckets(sandbox: Sandbox) -> None:
-    """版本戳回 0065 再 ``upgrade head``:已存在的租约不被重写,缺失的桶补齐."""
+    """重放 0066 应保留已存在的租约并补齐缺失的桶。"""
 
-    _upgrade(sandbox)
+    _upgrade(sandbox, REVISION)
     live_lease = (NOW + timedelta(minutes=5)).replace(tzinfo=None)
     sandbox.admin.execute(
         f"UPDATE {sandbox.table} SET claim_owner_id = 'live-owner', lease_until = %s, "
@@ -376,16 +375,14 @@ def test_0066_migration_re_entry_repairs_only_missing_buckets(sandbox: Sandbox) 
     sandbox.admin.execute(f"DELETE FROM {sandbox.table} WHERE bucket_no IN (0, 1)")
     sandbox.admin.execute("UPDATE alembic_version SET version_num = %s", (PREVIOUS,))
 
-    _upgrade(sandbox)
+    _upgrade(sandbox, REVISION)
 
     assert _count(sandbox) == BUCKETS
     assert _bucket_row(sandbox, 3) == ("live-owner", live_lease, Decimal(7))
     for bucket in (0, 1):
         assert _bucket_row(sandbox, bucket) == (None, None, Decimal(0))
-    # 只断言本修订已被应用,不断言它是 head:后续修订(0067 起)会把 head 推走,
-    # 把这条写成 == REVISION 会让每个新增迁移都来改这张卡的用例。
     assert (
-        sandbox.admin.execute("SELECT version_num FROM alembic_version").fetchone()[0] != PREVIOUS
+        sandbox.admin.execute("SELECT version_num FROM alembic_version").fetchone()[0] == REVISION
     )
 
 

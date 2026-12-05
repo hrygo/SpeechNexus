@@ -54,7 +54,8 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
 from types import ModuleType
@@ -252,6 +253,7 @@ class HostFacts:
     compose_env: str | None = None
     compute_env: str | None = None
     app_pods: Mapping[str, Any] | None = None
+    app_workloads: Mapping[str, Any] | None = None
     compute_containers: Sequence[Mapping[str, Any]] | None = None
     inventory: Mapping[str, Any] | None = None
     templates: Mapping[str, Any] | None = None
@@ -265,6 +267,7 @@ class HostFacts:
             compose_env=_optional_text(document.get("compose_env")),
             compute_env=_optional_text(document.get("compute_env")),
             app_pods=_optional_mapping(document.get("app_pods")),
+            app_workloads=_optional_mapping(document.get("app_workloads")),
             compute_containers=_optional_sequence(document.get("compute_containers")),
             inventory=_optional_mapping(document.get("inventory")),
             templates=_optional_mapping(document.get("templates")),
@@ -278,6 +281,7 @@ class HostFacts:
             "compose_env": self.compose_env,
             "compute_env": self.compute_env,
             "app_pods": self.app_pods,
+            "app_workloads": self.app_workloads,
             "compute_containers": None
             if self.compute_containers is None
             else list(self.compute_containers),
@@ -398,8 +402,20 @@ def check_image_parity(
     for key, image in expected_versions.items():
         resolved = rendered.get(key, image) if rendered else image
         declared[_repository(resolved)] = (key, resolved)
-    problems.extend(_app_pod_problems(facts.app_pods, declared))
-    problems.extend(_compute_container_problems(facts.compute_containers, expected_versions))
+    try:
+        app_pins, compute_pins = _workload_image_pins(versions.get("WORKLOAD_IMAGE_PINS", "{}"))
+    except ValueError as error:
+        return _verdict("image_parity", (str(error),), {})
+    workloads = {
+        item["metadata"]["uid"]: item for item in (facts.app_workloads or {}).get("items", ())
+    }
+    problems.extend(_app_pin_problems(workloads, app_pins))
+    if app_pins and facts.app_pods is None:
+        problems.append("application Pods were not observed for WORKLOAD_IMAGE_PINS")
+    problems.extend(_app_pod_problems(facts.app_pods, declared, app_pins, workloads))
+    problems.extend(
+        _compute_container_problems(facts.compute_containers, expected_versions, compute_pins)
+    )
     problems.extend(_declared_unobserved(declared, facts.app_pods, facts.compute_containers))
     return _verdict(
         "image_parity",
@@ -410,6 +426,8 @@ def check_image_parity(
             "app_pods_checked": _pod_count(facts.app_pods),
             "declared_images": len(declared),
             "compute_containers_checked": len(facts.compute_containers or ()),
+            "pinned_app_workloads": len(app_pins),
+            "pinned_compute_containers": len(compute_pins),
         },
     )
 
@@ -447,10 +465,98 @@ def _declared_images(versions: Mapping[str, str]) -> dict[str, tuple[str, str]]:
     return declared
 
 
-def _app_pod_problems(
-    pods: Mapping[str, Any] | None, declared: Mapping[str, tuple[str, str]]
+def _workload_image_pins(raw: str) -> tuple[dict[str, dict[str, str]], dict[str, str]]:
+    """Read named release pins from versions.env, independently of live observations."""
+
+    def unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
+        for key, value in pairs:
+            if key in result:
+                raise ValueError(f"duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    def image_map(value: object) -> bool:
+        return isinstance(value, dict) and all(
+            key and isinstance(image, str) and image and not any(c.isspace() for c in image)
+            for key, image in value.items()
+        )
+
+    try:
+        pins = json.loads(raw, object_pairs_hook=unique_object)
+        if not isinstance(pins, dict) or pins.keys() - {"application", "compute"}:
+            raise ValueError("expected application and/or compute maps")
+        app, compute = pins.get("application", {}), pins.get("compute", {})
+        if not isinstance(app, dict) or any(
+            workload.partition("/")[0] not in ("Deployment", "CronJob", "StatefulSet", "DaemonSet")
+            or not workload.partition("/")[2]
+            or not images
+            or not image_map(images)
+            for workload, images in app.items()
+        ):
+            raise ValueError("application pins must name Kind/name and each container")
+        if not image_map(compute):
+            raise ValueError("compute pins must name each container")
+    except ValueError as error:
+        raise ValueError(f"invalid WORKLOAD_IMAGE_PINS: {error}") from error
+    return app, compute
+
+
+def _pod_spec_images(spec: Mapping[str, Any]) -> dict[str, str]:
+    return {
+        container["name"]: container["image"]
+        for key in ("containers", "initContainers")
+        for container in spec.get(key) or ()
+    }
+
+
+def _workload_name(item: Mapping[str, Any]) -> str:
+    return f"{item['kind']}/{item['metadata']['name']}"
+
+
+def _workload_spec(item: Mapping[str, Any]) -> Mapping[str, Any]:
+    spec = item["spec"]
+    if item["kind"] == "CronJob":
+        spec = spec["jobTemplate"]["spec"]
+    return (spec.get("template") or {}).get("spec") or {}
+
+
+def _app_pin_problems(
+    workloads: Mapping[str, Any], pins: Mapping[str, Mapping[str, str]]
 ) -> list[str]:
-    if pods is None or not declared:
+    published = {
+        _workload_name(item): _pod_spec_images(_workload_spec(item)) for item in workloads.values()
+    }
+    return [
+        f"app-plane {workload} container {name} declares {actual!r}, "
+        f"but versions.env pins {expected!r}"
+        for workload, expected_images in pins.items()
+        for name, expected in expected_images.items()
+        if (actual := published.get(workload, {}).get(name)) != expected
+    ]
+
+
+def _release_workload(item: Mapping[str, Any], workloads: Mapping[str, Any]) -> str | None:
+    """Trace Pod → ReplicaSet → Deployment or Pod → Job → CronJob by controller UID."""
+    for _ in range(2):
+        owner = next(
+            (ref for ref in item["metadata"].get("ownerReferences", ()) if ref.get("controller")),
+            None,
+        )
+        if owner is None or (item := workloads.get(owner.get("uid"))) is None:
+            return None
+        if item["kind"] not in ("ReplicaSet", "Job"):
+            return _workload_name(item)
+    return None
+
+
+def _app_pod_problems(
+    pods: Mapping[str, Any] | None,
+    declared: Mapping[str, tuple[str, str]],
+    pins: Mapping[str, Mapping[str, str]],
+    workloads: Mapping[str, Any],
+) -> list[str]:
+    if pods is None or (not declared and not pins):
         return []
     problems: list[str] = []
     for item in pods.get("items") or ():
@@ -461,18 +567,23 @@ def _app_pod_problems(
         # upgrade report a parity problem until the history aged out.
         if str(status.get("phase", "")) in _TERMINAL_PHASES:
             continue
-        for container in item.get("spec", {}).get("containers") or ():
-            image = str(container.get("image", ""))
-            entry = declared.get(_repository(image))
-            expected = entry[1] if entry is not None else None
+        overrides = pins.get(_release_workload(item, workloads) or "", {}) if pins else {}
+        images = _pod_spec_images(item.get("spec", {}))
+        for container_name in dict.fromkeys((*images, *overrides)):
+            image = images.get(container_name)
+            entry = declared.get(_repository(image or ""))
+            expected = overrides.get(container_name, entry[1] if entry is not None else None)
             if expected is not None and image != expected:
                 problems.append(
-                    f"app-plane Pod {name} runs {container.get('name')} on {image}, but "
+                    f"app-plane Pod {name} runs {container_name} on {image}, but "
                     f"versions.env declares {expected}"
                 )
         # A Pod that cannot pull its (correctly tagged) image is exactly the shape that
         # stayed invisible: the tag agreed with versions.env, the image did not exist.
-        for container_status in status.get("containerStatuses") or ():
+        for container_status in (
+            *(status.get("containerStatuses") or ()),
+            *(status.get("initContainerStatuses") or ()),
+        ):
             waiting = (container_status.get("state") or {}).get("waiting") or {}
             reason = str(waiting.get("reason") or "")
             if not reason or reason in _BENIGN_WAITING:
@@ -493,28 +604,25 @@ def _app_pod_problems(
 
 
 def _compute_container_problems(
-    containers: Sequence[Mapping[str, Any]] | None, expected: Mapping[str, str]
+    containers: Sequence[Mapping[str, Any]] | None,
+    expected: Mapping[str, str],
+    pins: Mapping[str, str],
 ) -> list[str]:
-    if containers is None:
-        return []
-    problems: list[str] = []
-    for container in containers:
-        image = str(container.get("Image") or container.get("image") or "")
-        if image.startswith("speechnexus-python:") and image != expected.get("PYTHON_IMAGE"):
-            problems.append(
-                f"compute container {container.get('Names') or container.get('name')!r} "
-                f"runs {image}, but the compute face must run "
-                f"{expected.get('PYTHON_IMAGE')}"
-            )
-        elif image.startswith("speechnexus-node-controller:") and image != expected.get(
-            "CONTROLLER_IMAGE"
-        ):
-            problems.append(
-                f"compute container {container.get('Names') or container.get('name')!r} "
-                f"runs {image}, but the compute face must run "
-                f"{expected.get('CONTROLLER_IMAGE')}"
-            )
-    return problems
+    defaults = {_repository(image): image for image in expected.values()}
+    observed = {
+        str(container.get("Names") or container.get("name") or ""): str(
+            container.get("Image") or container.get("image") or ""
+        )
+        for container in containers or ()
+    }
+    declared = {name: defaults.get(_repository(image)) for name, image in observed.items()}
+    declared.update(pins)
+    return [
+        f"compute container {name!r} runs {observed.get(name)!r}, "
+        f"but versions.env declares {image!r}"
+        for name, image in declared.items()
+        if image is not None and observed.get(name) != image
+    ]
 
 
 def _observed_repositories(
@@ -664,12 +772,21 @@ def capture_host_facts(repo_root: Path, *, expect_context: str) -> HostFacts:
         observations = checker.live_observations(
             parsed_inventory, "speechnexus", expected_context=expect_context
         )
+    version_text = read(versions)
+    has_workload_pins = version_text is not None and "WORKLOAD_IMAGE_PINS=" in version_text
+    compute_pins: dict[str, str] = {}
+    if has_workload_pins and version_text is not None:
+        parse, _ = _deployment_functions(repo_root)
+        # The evaluation reports malformed release pins with the other findings.
+        with suppress(KeyError, ValueError):
+            _, compute_pins = _workload_image_pins(parse(version_text)["WORKLOAD_IMAGE_PINS"])
     return HostFacts(
-        versions_env=read(versions),
+        versions_env=version_text,
         compose_env=read(compose_env),
         compute_env=read(compute_env),
         app_pods=_kubectl_pods(),
-        compute_containers=_docker_compute_containers(),
+        app_workloads=_kubectl_workloads() if has_workload_pins else None,
+        compute_containers=_docker_compute_containers(compute_pins),
         inventory=json.loads(inventory.read_text(encoding="utf-8")) if inventory.exists() else None,
         templates=json.loads(templates.read_text(encoding="utf-8")) if templates.exists() else None,
         observations=observations or None,
@@ -681,7 +798,9 @@ def capture_host_facts(repo_root: Path, *, expect_context: str) -> HostFacts:
 _TERMINAL_PHASES = ("Succeeded", "Failed")
 
 
-def _docker_compute_containers() -> tuple[Mapping[str, str], ...] | None:
+def _docker_compute_containers(
+    pinned_names: Collection[str],
+) -> tuple[Mapping[str, str], ...] | None:
     """The compute face's running containers, read from the docker CLI.
 
     ``image_parity`` compares both faces; recording only the compute *env* would let a
@@ -702,18 +821,51 @@ def _docker_compute_containers() -> tuple[Mapping[str, str], ...] | None:
     rows: list[Mapping[str, str]] = []
     for line in completed.stdout.splitlines():
         names, _, image = line.partition("\t")
-        if not image.startswith(("speechnexus-python:", "speechnexus-node-controller:")):
+        if names not in pinned_names and _repository(image) not in (
+            "speechnexus-python",
+            "speechnexus-node-controller",
+        ):
             continue
         rows.append({"Names": names, "Image": image})
     return tuple(rows) or None
 
 
 def _kubectl_pods() -> Mapping[str, Any] | None:
+    return _kubectl_objects("pods")
+
+
+def _kubectl_workloads() -> Mapping[str, Any] | None:
+    document = _kubectl_objects("deployments,replicasets,statefulsets,daemonsets,cronjobs,jobs")
+    if document is None:
+        return None
+    return {"items": [_workload_facts(item) for item in document.get("items", ())]}
+
+
+def _workload_facts(item: Mapping[str, Any]) -> dict[str, Any]:
+    metadata = item["metadata"]
+    pod_spec = {
+        key: [{"name": c["name"], "image": c["image"]} for c in value]
+        for key in ("containers", "initContainers")
+        if (value := _workload_spec(item).get(key))
+    }
+    spec = {"template": {"spec": pod_spec}}
+    if item["kind"] == "CronJob":
+        spec = {"jobTemplate": {"spec": spec}}
+    return {
+        "kind": item["kind"],
+        "metadata": {
+            key: metadata[key] for key in ("uid", "name", "ownerReferences") if key in metadata
+        },
+        "spec": spec,
+    }
+
+
+def _kubectl_objects(resource: str) -> Mapping[str, Any] | None:
     import subprocess
 
     try:
         completed = subprocess.run(
-            ["kubectl", "-n", "speechnexus", "get", "pods", "-o", "json"],
+            ["kubectl", "-n", "speechnexus", "get", resource, "-o", "json"],
             text=True,
             capture_output=True,
             timeout=120,

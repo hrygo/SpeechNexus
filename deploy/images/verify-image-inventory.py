@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
 """Check every approved image digest against what its runtime actually reports.
 
-#1244: one image has two digests. docker reports the **config** digest
-(``docker image inspect .Id``), containerd reports the **manifest** digest
-(``status.containerStatuses[].imageID``); both are correct descriptions of the same
-bytes. An approved ``image_digest`` therefore belongs to a runtime, and the runtime
-decides which abstraction it is read from.
+#1244: the Docker image ID and Kubernetes Pod imageID need distinct approvals.
+The digest behind either identifier depends on the runtime and image format.
+Compare each identifier at its own source, even when both are SHA-256 digests.
 
 #1273: today only ``prepare`` discovers a mismatch, and it reports it as a
 quarantine code long after deployment. This check runs at deployment time instead: it
@@ -17,8 +15,8 @@ runtime, or two approvals for the same image and runtime.
 Two observation sources, same rule:
 
 - ``--observations <file>``: a captured snapshot
-  ``{"<reference>": {"docker"|"containerd": "<digest>"}}``, so CI and an offline
-  audit can run without a runtime;
+  ``{"<reference>": {"docker"|"containerd": ["<digest>", ...]}}`` (a single digest
+  string is also accepted), so CI and an offline audit can run without a runtime;
 - ``--live``: ask this host's runtimes (``docker image inspect`` and the cluster's
   reported ``imageID`` via ``kubectl``). Because a live observation describes *the
   cluster this kubeconfig points at*, ``--live`` requires ``--expect-context``: the
@@ -52,9 +50,13 @@ ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INVENTORY = ROOT / "deploy/cluster/image-inventory.json"
 DEFAULT_TEMPLATES = ROOT / "deploy/cluster/compute/approved-templates.json"
 
-# The abstraction each runtime reports, and the only digest_kind its approval may use.
-DIGEST_KINDS = {"docker": "docker_config", "containerd": "containerd_manifest"}
+# Preserve existing approvals and allow identifying the exact observation source.
+DIGEST_KINDS = {
+    "docker": ("docker_config", "docker_image_id"),
+    "containerd": ("containerd_manifest", "containerd_pod_image_id"),
+}
 DIGEST_LENGTH = len("sha256:") + 64
+DIGEST_HEX = frozenset("0123456789abcdef")
 
 # Kubernetes qualifies Hub-style references; docker and the inventory need not.
 _QUALIFIERS = ("docker.io/library/", "docker.io/", "library/")
@@ -77,16 +79,23 @@ def load_json(path: Path) -> dict[str, Any]:
 def verify(
     inventory: dict[str, Any],
     templates: dict[str, Any],
-    observations: dict[str, dict[str, str]],
+    observations: dict[str, dict[str, str | list[str]]],
 ) -> list[str]:
     """Every disagreement the deployment-time check can name, in reading order."""
     problems: list[str] = []
     # Compare in the shortened form: whoever captured the report may have kept the
     # cluster's fully qualified spelling.
-    evidence = {
-        normalize_reference(reference): dict(value or {})
-        for reference, value in observations.items()
-    }
+    evidence: dict[tuple[str, str], set[str]] = {}
+    for reference, value in observations.items():
+        if not isinstance(value, dict):
+            problems.append(f"{reference}: runtime observations must be an object")
+            continue
+        for runtime, reported in value.items():
+            digests = [reported] if isinstance(reported, str) else reported
+            if not isinstance(digests, list) or not all(isinstance(d, str) for d in digests):
+                problems.append(f"{reference} ({runtime}): expected observed image ID strings")
+                continue
+            evidence.setdefault((normalize_reference(reference), runtime), set()).update(digests)
     approved: dict[str, dict[str, str]] = {}
     seen: set[tuple[str, str]] = set()
     for entry in inventory.get("images", []):
@@ -101,31 +110,32 @@ def verify(
             problems.append(f"{reference} ({runtime}): approved twice; keep one row")
             continue
         seen.add((normalize_reference(reference), runtime))
-        expected_kind = DIGEST_KINDS[runtime]
-        if kind != expected_kind:
+        expected_kinds = DIGEST_KINDS[runtime]
+        if kind not in expected_kinds:
             problems.append(
                 f"{reference} ({runtime}): digest_kind is {kind!r}, but {runtime} reports "
-                f"{expected_kind!r}"
+                f"one of {expected_kinds!r}"
             )
             continue
         if (
             not isinstance(digest, str)
             or not digest.startswith("sha256:")
             or len(digest) != DIGEST_LENGTH
+            or not set(digest.removeprefix("sha256:")) <= DIGEST_HEX
         ):
             problems.append(f"{reference} ({runtime}): digest {digest!r} is not a sha256 digest")
             continue
         approved.setdefault(normalize_reference(reference), {})[runtime] = digest
-        observed = evidence.get(normalize_reference(reference), {}).get(runtime)
-        if observed is None:
+        observed = evidence.get((normalize_reference(reference), runtime), set())
+        if not observed:
             problems.append(
                 f"{reference} ({runtime}): the {runtime} runtime never reported this image, "
                 "so its approved digest is unverified"
             )
             continue
-        if observed != digest:
+        if observed != {digest}:
             problems.append(
-                f"{reference} ({runtime}): the runtime reports {observed}, "
+                f"{reference} ({runtime}): the runtime reports {', '.join(sorted(observed))}, "
                 f"the inventory approves {digest}"
             )
 
@@ -192,43 +202,77 @@ def docker_observation(reference: str) -> str:
     return _run(["docker", "image", "inspect", "--format", "{{.Id}}", reference])
 
 
-def containerd_observations(namespace: str) -> dict[str, str]:
-    """What the cluster reports per image: ``status.containerStatuses[].imageID``."""
+def containerd_observations(namespace: str) -> dict[str, set[str]]:
+    """All image IDs for a reference in active Pods, including their init containers."""
     payload = _run(["kubectl", "-n", namespace, "get", "pods", "-o", "json"])
-    observed: dict[str, str] = {}
+    observed: dict[str, set[str]] = {}
     for pod in json.loads(payload).get("items", []):
-        for status in pod.get("status", {}).get("containerStatuses") or []:
-            image = status.get("image")
-            image_id = status.get("imageID")
-            if isinstance(image, str) and isinstance(image_id, str) and image_id:
-                observed.setdefault(normalize_reference(image), image_id)
+        pod_status = pod.get("status", {})
+        if pod_status.get("phase") in ("Succeeded", "Failed"):
+            continue
+        for spec_key, status_key in (
+            ("containers", "containerStatuses"),
+            ("initContainers", "initContainerStatuses"),
+        ):
+            declared = {item["name"]: item["image"] for item in pod["spec"].get(spec_key) or ()}
+            for status in pod_status.get(status_key) or ():
+                image = declared.get(status["name"])
+                image_id = status.get("imageID")
+                if image and image_id:
+                    digest = image_id.rsplit("@", 1)[-1].split("://", 1)[-1]
+                    observed.setdefault(normalize_reference(image), set()).add(digest)
+    return observed
+
+
+def running_docker_observations() -> dict[str, set[str]]:
+    """Match a running container's requested reference to its actual image ID."""
+    containers = _run(["docker", "ps", "--quiet", "--no-trunc"]).split()
+    if not containers:
+        return {}
+    rows = _run(
+        [
+            "docker",
+            "inspect",
+            "--type",
+            "container",
+            "--format",
+            "{{.Config.Image}} {{.Image}}",
+            *containers,
+        ]
+    )
+    observed: dict[str, set[str]] = {}
+    for row in rows.splitlines():
+        reference, digest = row.split()
+        observed.setdefault(normalize_reference(reference), set()).add(digest)
     return observed
 
 
 def live_observations(
     inventory: dict[str, Any], namespace: str, *, expected_context: str
-) -> dict[str, dict[str, str]]:
-    """Ask each runtime this host can reach; an unreachable one is simply absent.
-
-    The kubeconfig context is asserted before the first runtime call, so a wrong
-    context yields no observation at all rather than observations of another cluster.
-    """
+) -> dict[str, dict[str, str | list[str]]]:
+    """Ask each runtime this host can reach after checking the intended cluster context."""
     require_context(expected_context)
-    cluster: dict[str, str] | None = None
-    observations: dict[str, dict[str, str]] = {}
+    cluster: dict[str, set[str]] | None = None
+    running_docker: dict[str, set[str]] | None = None
+    observations: dict[str, dict[str, str | list[str]]] = {}
     for entry in inventory.get("images", []):
         reference = entry.get("reference")
         runtime = entry.get("runtime")
         if not isinstance(reference, str):
             continue
-        if runtime == "docker":
+        normalized = normalize_reference(reference)
+        if runtime == "docker" and entry.get("digest_kind") == "docker_config":
             observations.setdefault(reference, {})["docker"] = docker_observation(reference)
+        elif runtime == "docker":
+            if running_docker is None:
+                running_docker = running_docker_observations()
+            if image_ids := running_docker.get(normalized):
+                observations.setdefault(reference, {})["docker"] = sorted(image_ids)
         elif runtime == "containerd":
             if cluster is None:
                 cluster = containerd_observations(namespace)
-            image_id = cluster.get(normalize_reference(reference))
-            if image_id:
-                observations.setdefault(reference, {})["containerd"] = image_id
+            if image_ids := cluster.get(normalized):
+                observations.setdefault(reference, {})["containerd"] = sorted(image_ids)
     return observations
 
 

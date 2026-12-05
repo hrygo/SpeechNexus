@@ -145,8 +145,10 @@ python3 deploy/cluster/app-plane/render-manifests.py           # 渲染到 .runt
 `--select engine-readiness,engine-readiness-renew` 只输出指定对象，用于按级上线；完整部序见下。
 
 镜像的**批准摘要**是另一份人工维护的事实：`deploy/cluster/image-inventory.json` 按「镜像 × 运行时」
-各记一行（`digest_kind` 说明取自哪一层——docker 报 config digest，containerd 报 manifest digest，
-同一份字节两个值，#1244）。部署期核对，不等到 `prepare`：
+各记一行。`docker_image_id` 取正在运行的容器的 `.Image`，
+`containerd_pod_image_id` 取活动 Pod 的 `status.*ContainerStatuses[].imageID`。
+运行时或镜像格式变化会影响这些标识所对应的摘要层。已有清单中的
+`docker_config` 和 `containerd_manifest` 仍可用。部署期核对批准摘要：
 
 ```bash
 # --live：本机 docker inspect + 集群 Pod 的 imageID；离线用 --observations <快照>
@@ -161,6 +163,15 @@ python3 deploy/images/verify-image-inventory.py --live --expect-context <你的�
 换镜像或升级 tag 时先更新 inventory 的那一行（`observed_from` 写清摘要取自哪个对象），再跑这条
 命令；它同时核对模板 `image_digest`，所以「模板按构建机 docker id 填」这种错误在部署期就红，
 而不是在 prepare 时以一个隔离码出现（#1273）。
+
+采用独立资格镜像的私网开发装配，在发布记录的 `versions.env` 以单行 JSON 写
+`WORKLOAD_IMAGE_PINS`，例如
+`{"application":{"Deployment/api-file":{"api":"speechnexus-python:approved-file","stage-recipes":"speechnexus-python:approved-file"}},"compute":{"gateway-file":"speechnexus-python:approved-gateway"}}`。
+`image_parity` 核对生效的 Deployment、CronJob 等对象模板，再沿控制器 UID 核对活动 Pod，
+并按 Docker 容器名核对算力面。未声明专用镜像的工作负载仍受下节的通用 tag 约束。
+保留评审后的镜像清单和部署控制器实际挂载的批准模板投影。使用
+`verify-image-inventory.py --inventory <发布清单> --templates <模板投影> --live --expect-context <上下文>`
+或使用同一批现场观测生成的 `--host-facts` 执行两项宿主检查。
 
 ## 两面同 tag 是装配判据
 

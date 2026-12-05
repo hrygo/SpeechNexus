@@ -266,7 +266,9 @@ class PostgresTranscriptionAdmission:
             raise TranscriptionUnavailableError(
                 "The private transcription recipe could not admit this request"
             ) from None
-        result = self._service.admit(command)
+        result = self._service.admit_with_quota_refresh(
+            command, lambda: self._facts.read(plan, self._recipe).quota_version
+        )
         if result.outcome not in ("committed", "replayed"):
             if result.outcome == "unknown":
                 # One read of the original identity is allowed; never submit a

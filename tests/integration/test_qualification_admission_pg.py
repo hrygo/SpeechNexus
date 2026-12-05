@@ -17,8 +17,14 @@ from tests.integration.test_tts_durable_pg import database as database
 from tests.unit.backend.test_tts_durable_intent import plan
 from tests.unit.test_file_tts_artifacts import tts_inputs as tts_inputs
 
+from speechnexus_backend.speech.application.admission import AdmissionService
 from speechnexus_backend.speech.application.speech_synthesis import SpeechUnavailableError
-from speechnexus_backend.speech.domain.admission import AdmitRecipe, rejected
+from speechnexus_backend.speech.domain.admission import (
+    AdmissionIdentity,
+    AdmissionResult,
+    AdmitRecipe,
+    rejected,
+)
 from speechnexus_backend.speech.domain.speech_synthesis import SpeechFormat
 from speechnexus_backend.speech.infrastructure.admission_codec import (
     business_command_from_value,
@@ -44,9 +50,14 @@ pytestmark = pytest.mark.integration
 class Capture:
     command: AdmitRecipe
 
-    def admit(self, command: AdmitRecipe) -> Any:
+    def admit_recipe(self, command: AdmitRecipe) -> AdmissionResult:
         self.command = command
         return rejected(command.request.identity, "policy_or_resource_disabled")
+
+    def query_admission(
+        self, identity: AdmissionIdentity, *, request_digest: str | None = None
+    ) -> AdmissionResult:
+        raise AssertionError("the transaction always returns a known outcome")
 
 
 def _command(admission: AdmissionDatabase) -> AdmitRecipe:
@@ -64,7 +75,7 @@ def _command(admission: AdmissionDatabase) -> AdmitRecipe:
         ),
     )
     adapter = PostgresTtsAdmission(
-        PostgresTtsFacts(pool), cast(Any, capture), PostgresOriginalTtsCommands(pool), recipe
+        PostgresTtsFacts(pool), AdmissionService(capture), PostgresOriginalTtsCommands(pool), recipe
     )
     probe = replace(
         plan(),

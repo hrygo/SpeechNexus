@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from threading import Event
 from typing import Any
 
 import pytest
 from tests.fake.admission import APPROVED
 from tests.fake.runtime_intents import REQUEST
 from tests.integration.test_coordination_foundation import foundation as foundation
-from tests.integration.test_production_admission import AdmissionDatabase
+from tests.integration.test_production_admission import AdmissionDatabase, _second_runtime
 from tests.integration.test_production_admission import admission_database as admission_database
 from tests.integration.test_production_jobs import database as database
 from tests.integration.test_production_runtime_intents import runtime_database as runtime_database
@@ -225,6 +227,72 @@ def test_live_postgres_admission_writes_one_matching_job_and_lease(
     )[0]
     assert quota_after["version"] == quota_before["version"] + 1
     assert quota_after["held_attempts"] == quota_before["held_attempts"] + 1
+
+
+def test_file_admission_refreshes_the_quota_after_another_pool_commits(
+    admission_database: AdmissionDatabase,
+) -> None:
+    admission = admission_database
+    _, asr = _second_runtime(admission)
+    base_recipe = _recipe(admission)
+    recipe = replace(
+        base_recipe,
+        approved=asr.approved_recipe,
+        stage_id=asr.request.stages[0].stage_id,
+        instance_id=asr.request.stages[0].instance_id,
+    )
+    plan = _plan("request-pg-concurrent-pools")
+    captured, competing_committed = Event(), Event()
+    live = _facts(admission)
+    observations: list[LiveTranscriptionFacts] = []
+    transactions: list[tuple[AdmitRecipe, AdmissionResult]] = []
+
+    class InterleavedFacts:
+        def read(
+            self, plan: TranscriptionPlan, recipe: TranscriptionRecipe
+        ) -> LiveTranscriptionFacts:
+            snapshot = live.read(plan, recipe)
+            observations.append(snapshot)
+            if len(observations) == 1:
+                captured.set()
+                assert competing_committed.wait(8)
+            return snapshot
+
+    class RecordAdmission(AdmissionService):
+        def admit(self, command: AdmitRecipe) -> AdmissionResult:
+            result = super().admit(command)
+            transactions.append((command, result))
+            return result
+
+    service = RecordAdmission(admission.port)
+    adapter = _adapter(admission, recipe, facts=InterleavedFacts(), service=service)
+    db = admission.runtime.foundation.database
+    db.query(
+        "UPDATE workspace_quotas SET max_attempts = %s WHERE workspace_id = %s", (3, WORKSPACE)
+    )
+    before = _counts(db)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        file = executor.submit(
+            adapter.admit, plan, submit_intent_id="submit-pg-concurrent-pools", audio=_audio(plan)
+        )
+        try:
+            assert captured.wait(8)
+            competing = executor.submit(admission.port.admit_recipe, admission.command)
+            assert competing.result(timeout=8).outcome == "committed"
+        finally:
+            competing_committed.set()
+        result = file.result(timeout=8)
+
+    first, retry = transactions
+    assert first[1].error_code == "version_conflict"
+    assert retry[1].outcome == "committed"
+    assert observations[1].quota_version == observations[0].quota_version + 1
+    assert retry[0] == replace(
+        first[0],
+        request=replace(first[0].request, expected_quota_version=observations[1].quota_version),
+    )
+    assert result.operation_id == _identity(plan.request_id)[0]
+    assert _counts(db) == tuple(count + 2 for count in before)
 
 
 def test_stale_pool_owner_is_refused_with_stale_fencing_token(

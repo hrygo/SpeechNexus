@@ -70,7 +70,6 @@
     "backend/src/speechnexus_backend/speech/infrastructure/generation_adoption_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/public_job_admission_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/qualification_admission_grants.py",
-    "backend/src/speechnexus_backend/speech/infrastructure/readiness_renewal_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/readiness_void_grants.py"
   ]
 }

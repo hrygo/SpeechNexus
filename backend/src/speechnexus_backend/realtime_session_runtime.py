@@ -44,6 +44,7 @@ from speechnexus_backend.speech.infrastructure.realtime_sessions_postgres import
     PostgresRealtimeSessions,
     SpeechCursor,
 )
+from speechnexus_backend.speech.infrastructure.tts_recipe import load_tts_recipe
 from speechnexus_portable_sql.realtime_fence import QUALIFICATION_REALTIME_DEPLOYMENT_PREFIX
 from speechnexus_portable_sql.vendor import PoolClosed, PoolTimeout, TooManyRequests, psycopg
 
@@ -120,6 +121,18 @@ class RealtimeSessionRuntime:
             if settings.realtime_tts_recipe_file is None:
                 raise ValueError("Configure SPEECHNEXUS_REALTIME_TTS_RECIPE_FILE")
             tts = load_realtime_tts_recipe(settings.realtime_tts_recipe_file)
+            if settings.speech_shared_tts_slot_enabled and settings.speech_recipe_file is not None:
+                file_tts = load_tts_recipe(settings.speech_recipe_file)
+                (file_stage,) = file_tts.approved.stages
+                (talker,) = tts.approved.stages
+                (pin,) = tts.stage_pins
+                if (
+                    file_tts.instance_id != pin.instance_id
+                    or file_stage.runtime_plan != talker.runtime_plan
+                    or talker.runtime_plan.max_slots != 1
+                    or (file_tts.reserved_slots, talker.minimum_slots) != (1, 1)
+                ):
+                    raise ValueError("Shared TTS recipes must pin the same one-slot runtime")
         singles = tuple(recipe for recipe in (asr, tts) if recipe is not None)
         duplex = None
         if settings.realtime_duplex_recipe_file is not None:
@@ -148,6 +161,7 @@ class RealtimeSessionRuntime:
             tts_recipe=tts,
             duplex_recipe=duplex,
         )
+        self._shared_tts_slot = settings.speech_shared_tts_slot_enabled
         self._dsn = settings.realtime_session_database_url
         self._schema = settings.database_schema
         self._timeout = settings.realtime_session_transaction_timeout_seconds
@@ -211,6 +225,7 @@ class RealtimeSessionRuntime:
                 self._recipes, max_command_bytes=max_command_bytes
             ),
             max_command_bytes=max_command_bytes,
+            shared_tts_slot=self._shared_tts_slot,
         )
         self.sessions = RealtimeSessions(
             self.store,

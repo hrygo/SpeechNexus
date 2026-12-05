@@ -64,6 +64,7 @@ _LOGGER = logging.getLogger(__name__)
 
 def build_transcription(settings: Settings) -> Transcription | None:
     """Build the explicit production chain, or return ``None`` when unconfigured."""
+    gateway_url = settings.file_asr_gateway_url
     missing = [
         name
         for name, configured in (
@@ -73,7 +74,7 @@ def build_transcription(settings: Settings) -> Transcription | None:
             ),
             (
                 "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL",
-                settings.execution_gateway_base_url is not None,
+                gateway_url is not None,
             ),
             (
                 "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL",
@@ -106,6 +107,7 @@ def build_transcription(settings: Settings) -> Transcription | None:
         return None
 
     assert settings.transcription_recipe_file is not None
+    assert gateway_url is not None
     assert settings.transcription_input_bucket is not None
     assert settings.object_storage_access_key is not None
     assert settings.object_storage_secret_key is not None
@@ -113,8 +115,8 @@ def build_transcription(settings: Settings) -> Transcription | None:
     # before the private recipe is read or a pool is opened: a deployment that
     # cannot carry the credential fails at startup, not on the first request.
     require_safe_gateway_origin(
-        str(settings.execution_gateway_base_url),
-        allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
+        str(gateway_url),
+        allow_plaintext_origin=settings.file_asr_gateway_plaintext_origin,
         label="Synchronous transcription gateway",
     )
     recipe = load_transcription_recipe(settings.transcription_recipe_file)
@@ -126,7 +128,8 @@ def build_transcription(settings: Settings) -> Transcription | None:
     pool.open()
     created: list[object] = []
     try:
-        gateway = GatewayExecutionClient.from_settings(settings)
+        gateway_settings = settings.model_copy(update={"execution_gateway_base_url": gateway_url})
+        gateway = GatewayExecutionClient.from_settings(gateway_settings)
         inputs = MinioTranscriptionInputs(
             endpoint=str(settings.object_storage_endpoint),
             bucket=settings.transcription_input_bucket,

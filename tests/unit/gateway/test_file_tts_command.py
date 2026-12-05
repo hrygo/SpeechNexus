@@ -147,7 +147,7 @@ def build(
             binding_policy=BINDING,
             builtin_voice_binding=BuiltinVoiceBinding("voice-demo", "1", "voice-rev-1", "Vivian"),
             max_payload_bytes=1024 * 1024,
-            **({} if now is None else {"now": now}),
+            now=now if now is not None else lambda: datetime.now(UTC),
         ),
         engine,
         encoder,

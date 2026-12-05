@@ -24,6 +24,7 @@ from speechnexus_backend.speech.application.transcription import (
 )
 from speechnexus_backend.speech.domain.admission import (
     AdmissionIdentity,
+    AdmissionRejectedError,
     AdmissionRequest,
     AdmitRecipe,
     ApprovedAdmissionRecipe,
@@ -40,6 +41,11 @@ from speechnexus_backend.speech.infrastructure.transcription_admission import (
     PostgresTranscriptionAdmissionFacts,
 )
 from speechnexus_backend.speech.infrastructure.transcription_recipe import TranscriptionRecipe
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    SpeechSlotWaitingError,
+    build_tts_slot_ticket,
+)
 from speechnexus_backend.speech.infrastructure.tts_submit import build_tts_submit
 
 _LOGGER = logging.getLogger(__name__)
@@ -75,6 +81,7 @@ class TtsRecipe:
     instance_id: str
     reserved_slots: int
     approved: ApprovedAdmissionRecipe
+    voice_revision_pin: tuple[str, int] | None = None
 
 
 class TtsFacts(Protocol):
@@ -153,6 +160,7 @@ class PostgresTtsAdmission:
         max_command_bytes: int = 65536,
         default_language: str | None = None,
         close: Callable[[], None] | None = None,
+        tts_slot_queue: PostgresTtsSlotQueue | None = None,
     ) -> None:
         if not 1024 <= max_command_bytes <= 1048576:
             raise ValueError("Speech command limit must be bounded")
@@ -165,6 +173,7 @@ class PostgresTtsAdmission:
         self._max_bytes = max_command_bytes
         self._default_language = default_language
         self._close = close
+        self._tts_slot_queue = tts_slot_queue
 
     def close(self) -> None:
         if self._close is not None:
@@ -172,7 +181,7 @@ class PostgresTtsAdmission:
             close()
 
     def admit(self, plan: SpeechPlan) -> SubmitExecutionRequest:
-        identity, job_id, event_id, event_digest, submit_id = _identities(plan.request_id)
+        identity = _identities(plan.request_id)[0]
         try:
             original = self._originals.read(identity)
         except SpeechUnavailableError:
@@ -219,11 +228,54 @@ class PostgresTtsAdmission:
                 identity.operation_id,
             )
             raise
-        binding = recipe.approved.stages[0].runtime_plan.binding
         deadline = min(
             facts.now_us + max(1, round(plan.timeout_seconds * 1000000)),
             recipe.approved.admission_expires_at_us,
         )
+        command = self._command(plan, facts, deadline)
+        if self._tts_slot_queue is not None:
+            try:
+                ticket = build_tts_slot_ticket(command)
+            except AdmissionRejectedError, ValueError:
+                raise SpeechUnavailableError("Speech recipe cannot share a TTS slot") from None
+            original_deadline = self._tts_slot_queue.enroll(ticket)
+            if original_deadline != deadline:
+                command = self._command(plan, facts, original_deadline)
+        result = self._service.admit_with_quota_refresh(
+            command, lambda: self._facts.read(plan, recipe).quota_version
+        )
+        if (
+            self._tts_slot_queue is not None
+            and result.outcome in ("rejected", "conflict")
+            and result.error_code in ("capacity_exhausted", "version_conflict")
+        ):
+            raise SpeechSlotWaitingError("Speech is waiting for the shared TTS slot")
+        if result.outcome == "unknown":
+            result = self._service.query(identity)
+        if result.outcome not in ("committed", "replayed") or result.fact is None:
+            _LOGGER.warning(
+                "Speech admission unavailable: operation=%s outcome=%s code=%s",
+                identity.operation_id,
+                result.outcome
+                if result.outcome in ("conflict", "rejected", "unknown")
+                else "other",
+                result.error_code
+                if isinstance(result.error_code, str) and result.error_code in _DIAGNOSTIC_CODES
+                else "unknown_code",
+            )
+            raise SpeechUnavailableError("Speech admission outcome is unavailable")
+        # Reload after commit so the returned command is exactly the stored body.
+        original = self._originals.read(identity)
+        if original is None:
+            raise SpeechUnavailableError("Speech admission has no original command")
+        return self._recover(plan, identity, original)
+
+    def _command(
+        self, plan: SpeechPlan, facts: LiveTranscriptionFacts, deadline: int
+    ) -> AdmitRecipe:
+        identity, job_id, event_id, event_digest, submit_id = _identities(plan.request_id)
+        recipe = self._recipe
+        binding = recipe.approved.stages[0].runtime_plan.binding
         stage = StageAllocation(
             recipe.stage_id,
             "lease-" + identity.operation_id.removeprefix("operation-"),
@@ -288,29 +340,7 @@ class PostgresTtsAdmission:
                 business.request_digest,
             ),
         )
-        result = self._service.admit_with_quota_refresh(
-            AdmitRecipe(request, business, recipe.approved),
-            lambda: self._facts.read(plan, recipe).quota_version,
-        )
-        if result.outcome == "unknown":
-            result = self._service.query(identity)
-        if result.outcome not in ("committed", "replayed") or result.fact is None:
-            _LOGGER.warning(
-                "Speech admission unavailable: operation=%s outcome=%s code=%s",
-                identity.operation_id,
-                result.outcome
-                if result.outcome in ("conflict", "rejected", "unknown")
-                else "other",
-                result.error_code
-                if isinstance(result.error_code, str) and result.error_code in _DIAGNOSTIC_CODES
-                else "unknown_code",
-            )
-            raise SpeechUnavailableError("Speech admission outcome is unavailable")
-        # Reload after commit so the returned command is exactly the stored body.
-        original = self._originals.read(identity)
-        if original is None:
-            raise SpeechUnavailableError("Speech admission has no original command")
-        return self._recover(plan, identity, original)
+        return AdmitRecipe(request, business, recipe.approved)
 
     def _recover(
         self, plan: SpeechPlan, identity: AdmissionIdentity, original: dict[str, Any]

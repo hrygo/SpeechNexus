@@ -56,6 +56,40 @@ paths:
                 $ref: "#/components/schemas/ExecutionControlErrorResponse"
         "503":
           $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/asr-readiness-observation:
+    get:
+      operationId: getAsrReadinessObservation
+      summary: Verify the running file ASR gateway's native model directory hop
+      description: |
+        The gateway uses the native generation credential and model from the same
+        private endpoint as its running file ASR worker. Within one deadline the
+        same configured model directory must refuse an anonymous GET with 401 or
+        403 and return the configured model on an authenticated GET. The gateway
+        samples the observation after both checks. It carries no engine endpoint,
+        credential, audio, controller process identity, qualification, or receipt.
+        An unavailable worker or an unverified native hop returns 503 with
+        control_store_unavailable and retry_transaction. Older gateways may return
+        404. Neither response supplies readiness evidence.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Fresh observation of this gateway's configured ASR engine hop.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsrReadinessObservation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
   /internal/v1/tts-readiness-observation:
     get:
       operationId: getTtsReadinessObservation
@@ -720,6 +754,12 @@ components:
         observed_at:
           type: string
           format: date-time
+    AsrReadinessObservation:
+      allOf:
+        - $ref: "#/components/schemas/NativeReadinessObservation"
+        - properties:
+            pool_id:
+              const: asr-batch
     TtsReadinessObservation:
       allOf:
         - $ref: "#/components/schemas/NativeReadinessObservation"

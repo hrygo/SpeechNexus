@@ -16,6 +16,7 @@ from speechnexus_node_controller.application.readiness import (
 from speechnexus_node_controller.application.runtime_control import (
     NodeRuntimeControlService,
 )
+from speechnexus_node_controller.application.variant_handoff import load_variant_handoff
 from speechnexus_node_controller.domain.ports import NodeRuntimePort
 from speechnexus_node_controller.domain.templates import (
     ApprovedTemplateRegistry,
@@ -69,6 +70,13 @@ def _build_dependencies(
     """Wire the approved templates, durable intent facts, and the selected driver."""
     approved = load_approved_templates(settings.approved_templates_file)
     templates = ApprovedTemplateRegistry(approved)
+    handoff = (
+        None
+        if settings.variant_handoff_file is None
+        else load_variant_handoff(settings.variant_handoff_file)
+    )
+    if handoff is not None and handoff.successor.target_node_id != settings.node_id:
+        raise ValueError("the handoff approval belongs to another controller node")
     credentials = (
         EngineCredentials(settings.engine_auth_root_key.get_secret_value())
         if settings.engine_auth_root_key is not None
@@ -96,12 +104,17 @@ def _build_dependencies(
     except BaseException:
         api.close()
         raise
+    runtime = build_runtime(store)
     service = NodeRuntimeControlService(
         node_id=settings.node_id,
         templates=templates,
         store=store,
         stop_checkpoints=store,
-        runtime=build_runtime(store),
+        runtime=runtime,
+        variant_handoff=handoff,
+        observe_handoff_limits=(
+            runtime.verify_handoff_limits if isinstance(runtime, KubernetesNodeRuntime) else None
+        ),
     )
     readiness = ReadinessService(
         [*probes, IntentStoreReadinessProbe(store)],

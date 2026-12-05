@@ -1402,7 +1402,7 @@ export interface components {
       display_name: string;
       description?: string;
       /**
-       * @description duplex profiles are valid only for realtime sessions that reserve both ASR and TTS resources atomically.
+       * @description Duplex profiles require a reviewed realtime ASR and TTS recipe. A deployment with a shared TTS slot reserves the ASR stages before session readiness and reserves the complete TTS operation on nexus.tts.start. Each reservation is atomic. Other deployments reserve the full duplex recipe before session readiness.
        * @enum {string}
        */
       kind: "asr" | "tts" | "duplex";
@@ -1735,7 +1735,7 @@ export interface components {
           display_name: string;
           description?: string;
           /**
-           * @description duplex profiles are valid only for realtime sessions that reserve both ASR and TTS resources atomically.
+           * @description Duplex profiles require a reviewed realtime ASR and TTS recipe. A deployment with a shared TTS slot reserves the ASR stages before session readiness and reserves the complete TTS operation on nexus.tts.start. Each reservation is atomic. Other deployments reserve the full duplex recipe before session readiness.
            * @enum {string}
            */
           kind: "asr" | "tts" | "duplex";

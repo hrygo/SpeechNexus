@@ -28,6 +28,10 @@ def _normalize(value: Any) -> Any:
 
 
 def template_digest(template: ApprovedRuntimeTemplate) -> str:
+    document = asdict(template)
+    if template.initial_cpu_limit_millicores is None:
+        # An existing approval hashes the legacy shape.
+        del document["initial_cpu_limit_millicores"]
     return runtime_document_digest(
-        {"format": "speechnexus-template-v1", "template": _normalize(asdict(template))}
+        {"format": "speechnexus-template-v1", "template": _normalize(document)}
     )

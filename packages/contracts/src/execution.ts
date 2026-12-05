@@ -22,6 +22,7 @@ export type Contracts = Pick<
   | "ExecutionAudioStagingResult"
   | "ExecutionAudioStagingResultResponse"
   | "TtsConfigurationEvidence"
+  | "AsrReadinessObservation"
   | "TtsReadinessObservation"
   | "RealtimeReadinessObservation"
 >;

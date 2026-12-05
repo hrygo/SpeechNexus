@@ -26,6 +26,10 @@ from speechnexus_node_controller.domain.intents import (
 
 _TEMPLATE_ID_PREFIX: Final = "template-"
 MIN_CONTAINER_MEMORY_BYTES: Final = 6 * 1024**2
+# Linux CFS requires a 1 ms quota at the default 100 ms period.
+MIN_CONTAINER_CPU_MILLICORES: Final = 10
+NANO_CPUS_PER_MILLICORE: Final = 1_000_000
+MAX_CONTAINER_CPU_MILLICORES: Final = (2**63 - 1) // NANO_CPUS_PER_MILLICORE
 _HEALTH_PATH: Final = re.compile(r"/[A-Za-z0-9_.~/-]*")
 _DIGEST: Final = re.compile(r"sha256:[0-9a-f]{64}")
 _ENVIRONMENT_NAME: Final = re.compile(r"[A-Z][A-Z0-9_]{0,63}")
@@ -193,6 +197,7 @@ class ApprovedRuntimeTemplate:
     environment: tuple[tuple[str, str], ...] = ()
     variant_slot: str | None = None
     load_budget_seconds: int | None = None
+    initial_cpu_limit_millicores: int | None = None
 
     def __post_init__(self) -> None:
         require_identifier(self.template_id, "template_id")
@@ -205,6 +210,12 @@ class ApprovedRuntimeTemplate:
             raise ValueError("a declared command must not be empty")
         if self.load_budget_seconds is not None and not 0 < self.load_budget_seconds <= 3600:
             raise ValueError("a declared load budget must be positive and at most 3600 seconds")
+        cpu_limit = self.initial_cpu_limit_millicores
+        if cpu_limit is not None and (
+            type(cpu_limit) is not int
+            or not MIN_CONTAINER_CPU_MILLICORES <= cpu_limit <= MAX_CONTAINER_CPU_MILLICORES
+        ):
+            raise ValueError("initial_cpu_limit_millicores is outside the supported CPU range")
         if not isinstance(self.engine_auth, EngineAuthKind):
             raise ValueError("engine_auth must select an approved native authentication mode")
         if self.engine_auth is EngineAuthKind.VLLM_API_KEY_V1:

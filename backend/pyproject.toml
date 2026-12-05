@@ -28,6 +28,7 @@ speechnexus-runtime-delivery-worker = "speechnexus_backend.runtime_delivery_work
 speechnexus-manage-runtime-intent = "speechnexus_backend.managed_runtime_intent:main"
 speechnexus-observe-managed-prepare = "speechnexus_backend.managed_runtime_observation:main"
 speechnexus-renew-managed-readiness = "speechnexus_backend.managed_runtime_renewal:main"
+speechnexus-amend-managed-budget = "speechnexus_backend.managed_runtime_budget:main"
 speechnexus-register-engine = "speechnexus_backend.engine_registration:main"
 speechnexus-adopt-generation = "speechnexus_backend.generation_adoption:main"
 speechnexus-asset-maintain = "speechnexus_backend.asset_worker:main"

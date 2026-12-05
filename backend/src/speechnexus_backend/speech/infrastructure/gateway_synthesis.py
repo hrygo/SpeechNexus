@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import math
 import time
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol, cast
 
@@ -23,6 +23,7 @@ from speechnexus_backend.speech.domain.speech_synthesis import SpeechAudio, Spee
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayConnectionError,
     GatewayExecutionClient,
+    GatewayExecutionError,
     GatewayRejectedError,
     GatewayResponseError,
     GatewayResultObjectError,
@@ -31,6 +32,7 @@ from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
 )
 from speechnexus_backend.speech.infrastructure.gateway_transcription import _GatewayLoop
 from speechnexus_backend.speech.infrastructure.transcription_submit import command_digest
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import SpeechSlotWaitingError
 
 
 class TtsAdmission(Protocol):
@@ -45,6 +47,39 @@ class TtsResultObjects(Protocol):
 
 class TtsCancellationStore(Protocol):
     def request_cancellation(self, operation_id: str, reason: Any) -> None: ...
+
+
+def _transient_gateway_error(error: GatewayExecutionError) -> bool:
+    if isinstance(error, (GatewayConnectionError, GatewayTimeoutError)):
+        return True
+    # Proxy-shaped failures have no gateway control error. A structured
+    # response carries the gateway's own recovery instruction.
+    return (
+        isinstance(error, GatewayServerError)
+        and error.status_code in (502, 503, 504)
+        and error.gateway_code is None
+        and error.recovery is None
+        and error.retryable is True
+    )
+
+
+def _needs_original_submit_query(error: GatewayExecutionError) -> bool:
+    if _transient_gateway_error(error) or error.recovery == "query_original":
+        return True
+    # An unusable success reply cannot establish whether the submit committed.
+    return (
+        isinstance(error, GatewayResponseError)
+        and error.request_may_have_run
+        and (error.status_code is None or 200 <= error.status_code < 300)
+    )
+
+
+def _original_submit_missing(error: GatewayExecutionError) -> bool:
+    return (
+        isinstance(error, GatewayRejectedError)
+        and error.status_code == 404
+        and error.gateway_code == "control_execution_not_found"
+    )
 
 
 class GatewaySynthesizer:
@@ -125,8 +160,13 @@ class GatewaySynthesizer:
         deadline = started + plan.timeout_seconds
         try:
             async with asyncio.timeout_at(deadline):
-                request = await asyncio.to_thread(self._admission.admit, plan)
-                return await self._execute(plan, request, deadline)
+                while True:
+                    try:
+                        request = await asyncio.to_thread(self._admission.admit, plan)
+                    except SpeechSlotWaitingError:
+                        await asyncio.sleep(self._poll_seconds)
+                    else:
+                        return await self._execute(plan, request, deadline)
         except TimeoutError, SpeechDeadlineExceededError:
             if self._cancellation is not None:
                 await asyncio.to_thread(self.cancel, plan.request_id, "deadline_exceeded")
@@ -156,6 +196,84 @@ class GatewaySynthesizer:
         except ValueError:
             raise SpeechUnavailableError("Stored speech deadline is invalid") from None
 
+    async def _read_gateway[T](
+        self,
+        read: Callable[[], Awaitable[T]],
+        deadline: float,
+        *,
+        waiting_for_submit: bool = False,
+    ) -> T:
+        async with asyncio.timeout_at(deadline):
+            while time.monotonic() < deadline:
+                try:
+                    return await read()
+                except GatewayExecutionError as error:
+                    if not _transient_gateway_error(error) and not (
+                        waiting_for_submit and _original_submit_missing(error)
+                    ):
+                        raise
+                    # The query may race an in-flight commit after an ambiguous reply.
+                    await asyncio.sleep(self._poll_seconds)
+        raise SpeechDeadlineExceededError
+
+    async def _verify_submit_authority(
+        self, plan: SpeechPlan, request: SubmitExecutionRequest, deadline: float
+    ) -> None:
+        if time.monotonic() >= deadline:
+            raise SpeechDeadlineExceededError from None
+        if plan.gateway_policy_digest is None or plan.native_speaker_id is None:
+            raise SpeechUnavailableError("Stored speech authority is unavailable") from None
+        evidence = await self._read_gateway(
+            self._gateway.query_tts_configuration_evidence, deadline
+        )
+        if (
+            evidence["gateway_policy_digest"] != plan.gateway_policy_digest
+            or evidence["native_speaker_id"] != plan.native_speaker_id
+            or evidence["voice_id"] != plan.voice_id
+            or evidence["voice_revision"] != str(plan.voice_revision)
+            or evidence["voice_revision_id"] != plan.voice_revision_id
+            or evidence["policy_revision_id"] != request["policy_revision_id"]
+            or evidence["binding_revision_id"] != request["binding_revision_id"]
+            or evidence["node_id"] != request["host_node_id"]
+            or evidence["gateway_id"] != request["gateway_id"]
+            or evidence["instance_id"] != request["instance_id"]
+            or evidence["instance_generation"] != request["instance_generation"]
+        ):
+            raise SpeechUnavailableError("Gateway speech authority is inconsistent") from None
+        if time.monotonic() >= deadline:
+            raise SpeechDeadlineExceededError from None
+
+    async def _submit_original(
+        self,
+        plan: SpeechPlan,
+        request: SubmitExecutionRequest,
+        query_original: Callable[[], Awaitable[Mapping[str, Any]]],
+        deadline: float,
+    ) -> Mapping[str, Any]:
+        for may_retry_unsent in (True, False):
+            await self._verify_submit_authority(plan, request, deadline)
+            try:
+                async with asyncio.timeout_at(deadline):
+                    return await self._gateway.submit(request)
+            except GatewayExecutionError as reply:
+                if not _needs_original_submit_query(reply):
+                    raise
+                try:
+                    return await self._read_gateway(
+                        query_original, deadline, waiting_for_submit=reply.request_may_have_run
+                    )
+                except GatewayRejectedError as read_error:
+                    if not (
+                        may_retry_unsent
+                        and isinstance(reply, (GatewayConnectionError, GatewayTimeoutError))
+                        and not reply.request_may_have_run
+                        and _original_submit_missing(read_error)
+                    ):
+                        raise
+                    # A failed connection never sent the earlier POST. Replay the frozen
+                    # request once after the successor confirms absence and authority.
+        raise AssertionError("unreachable original submit retry")
+
     async def _drive(
         self,
         plan: SpeechPlan,
@@ -164,38 +282,20 @@ class GatewaySynthesizer:
         execution_deadline: float,
     ) -> SpeechAudio:
         submit_id = request["submit_intent_id"]
+        dispatch_deadline = min(deadline, execution_deadline)
+
+        async def query_original() -> Mapping[str, Any]:
+            return await self._gateway.query(submit_id)
+
         try:
             try:
-                status: Mapping[str, Any] = await self._gateway.query(submit_id)
+                status = await self._read_gateway(query_original, deadline)
             except GatewayRejectedError as error:
-                if error.status_code != 404:
+                if not _original_submit_missing(error):
                     raise
-                # Only replay the complete command committed with this same identity.
-                if time.monotonic() >= min(deadline, execution_deadline):
-                    raise SpeechDeadlineExceededError from None
-                if plan.gateway_policy_digest is None or plan.native_speaker_id is None:
-                    raise SpeechUnavailableError("Stored speech authority is unavailable") from None
-                evidence = await self._gateway.query_tts_configuration_evidence()
-                if (
-                    evidence["gateway_policy_digest"] != plan.gateway_policy_digest
-                    or evidence["native_speaker_id"] != plan.native_speaker_id
-                    or evidence["voice_id"] != plan.voice_id
-                    or evidence["voice_revision"] != str(plan.voice_revision)
-                    or evidence["voice_revision_id"] != plan.voice_revision_id
-                    or evidence["policy_revision_id"] != request["policy_revision_id"]
-                    or evidence["binding_revision_id"] != request["binding_revision_id"]
-                    or evidence["node_id"] != request["host_node_id"]
-                    or evidence["gateway_id"] != request["gateway_id"]
-                    or evidence["instance_id"] != request["instance_id"]
-                    or evidence["instance_generation"] != request["instance_generation"]
-                ):
-                    raise SpeechUnavailableError(
-                        "Gateway speech authority is inconsistent"
-                    ) from None
-                if time.monotonic() >= min(deadline, execution_deadline):
-                    raise SpeechDeadlineExceededError from None
-                async with asyncio.timeout_at(min(deadline, execution_deadline)):
-                    status = await self._gateway.submit(request)
+                status = await self._submit_original(
+                    plan, request, query_original, dispatch_deadline
+                )
             while True:
                 if time.monotonic() >= deadline:
                     raise SpeechDeadlineExceededError
@@ -232,10 +332,12 @@ class GatewaySynthesizer:
                     raise SpeechUnavailableError("Speech execution outcome is unknown")
                 if time.monotonic() >= execution_deadline:
                     raise SpeechDeadlineExceededError
-                async with asyncio.timeout_at(min(deadline, execution_deadline)):
+                async with asyncio.timeout_at(dispatch_deadline):
                     await asyncio.sleep(self._poll_seconds)
-                    status = await self._gateway.query(submit_id)
-            receipt = await self._gateway.audio_staging_result(submit_id)
+                    status = await self._read_gateway(query_original, dispatch_deadline)
+            receipt = await self._read_gateway(
+                lambda: self._gateway.audio_staging_result(submit_id), deadline
+            )
             if time.monotonic() >= deadline:
                 raise SpeechDeadlineExceededError
             staging = receipt.get("staging_result")

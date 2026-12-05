@@ -36,6 +36,7 @@ from pydantic import SecretStr
 from speechnexus_contracts.execution import parse
 from speechnexus_contracts.execution_models import (
     ArtifactStorageReference,
+    AsrReadinessObservation,
     ExecutionAudioStagingResultResponse,
     ExecutionRecoveryStatusResponse,
     ExecutionStagingResultResponse,
@@ -321,6 +322,20 @@ class GatewayExecutionClient:
         payload = await self._send("GET", path, body=None, idempotent=True)
         try:
             return parse("TtsConfigurationEvidence", payload)
+        except ValueError:
+            raise self._invalid_response() from None
+
+    async def query_asr_readiness_observation(self) -> AsrReadinessObservation:
+        """Read fresh native directory evidence for the running file ASR worker."""
+        payload = await self._send(
+            "GET",
+            "/internal/v1/asr-readiness-observation",
+            body=None,
+            idempotent=True,
+            require_uncached=True,
+        )
+        try:
+            return parse("AsrReadinessObservation", payload)
         except ValueError:
             raise self._invalid_response() from None
 

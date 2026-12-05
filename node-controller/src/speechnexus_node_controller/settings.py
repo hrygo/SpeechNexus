@@ -58,6 +58,7 @@ class Settings(BaseSettings):
     component_token: SecretStr = Field(min_length=16)
     engine_auth_root_key: SecretStr | None = None
     approved_templates_file: Path
+    variant_handoff_file: Path | None = None
     intent_store_path: Path
     # Which node runtime adapter the composition root constructs: the local
     # container daemon, or engine Pods in this controller's own namespace. The
@@ -138,6 +139,8 @@ class Settings(BaseSettings):
         bound to one namespace and one ServiceAccount.
         """
         if self.runtime != KUBERNETES_RUNTIME:
+            if self.variant_handoff_file is not None:
+                raise ValueError("SPEECHNEXUS_CONTROLLER_VARIANT_HANDOFF_FILE requires runtime k8s")
             if self.kubernetes_node_name is not None:
                 raise ValueError(
                     "SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME requires "

@@ -19,6 +19,7 @@
     "ExecutionAudioStagingResult",
     "ExecutionAudioStagingResultResponse",
     "TtsConfigurationEvidence",
+    "AsrReadinessObservation",
     "TtsReadinessObservation",
     "RealtimeReadinessObservation"
   ],
@@ -2881,7 +2882,7 @@
         }
       }
     },
-    "TtsReadinessObservation": {
+    "AsrReadinessObservation": {
       "allOf": [
         {
           "$ref": "#/$defs/NativeReadinessObservation"
@@ -2889,7 +2890,7 @@
         {
           "properties": {
             "pool_id": {
-              "const": "tts-batch"
+              "const": "asr-batch"
             }
           }
         }
@@ -2943,6 +2944,20 @@
           "const": "vllm_gateway_model_directory_v1"
         }
       }
+    },
+    "TtsReadinessObservation": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NativeReadinessObservation"
+        },
+        {
+          "properties": {
+            "pool_id": {
+              "const": "tts-batch"
+            }
+          }
+        }
+      ]
     },
     "RealtimeReadinessObservation": {
       "allOf": [
@@ -3011,6 +3026,9 @@
     },
     {
       "$ref": "#/$defs/TtsConfigurationEvidence"
+    },
+    {
+      "$ref": "#/$defs/AsrReadinessObservation"
     },
     {
       "$ref": "#/$defs/TtsReadinessObservation"

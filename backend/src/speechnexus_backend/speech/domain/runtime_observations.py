@@ -383,7 +383,7 @@ def _base(instance: RuntimeInstance) -> PhysicalResources:
     if instance.base_budget_kind in ("peak", "q_peak"):
         return instance.plan.peak
     if instance.base_budget_kind in ("steady", "q_steady"):
-        return instance.plan.steady
+        return instance.capacity_budget.steady
     raise RuntimeRejectedError("reconciliation_required")
 
 

@@ -5,7 +5,7 @@ import base64
 import json
 import logging
 from collections.abc import Awaitable, Callable
-from contextlib import suppress
+from contextlib import AsyncExitStack, suppress
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -177,7 +177,8 @@ class _RealtimeSocket:
 
     def _media_command(self, kind: Literal["asr", "tts"]) -> dict[str, Any]:
         command = json.loads(self._connection.handoff.command_document)
-        if self._connection.session.plan.supports_public_duplex:
+        plan = self._connection.session.plan
+        if plan.supports_public_duplex and not plan.defers_duplex_tts:
             command = command["components"][kind]
         if not isinstance(command, dict):
             raise ValueError("Missing fixed realtime media command")
@@ -758,6 +759,17 @@ class _TtsCommand:
 type _TtsGatewayEvent = ExecutionStreamControlEvent | RealtimeOutputPcm | None
 
 
+def _require_tts_start(configuration: dict[str, Any], event: RealtimeEvent) -> None:
+    parameters = configuration["parameters"]["tts"]
+    if (
+        event.get("voice", configuration["voice"]) != configuration["voice"]
+        or event.get("text_commit_mode", parameters["text_commit_mode"])
+        != parameters["text_commit_mode"]
+        or event.get("audio_delivery", parameters["audio_delivery"]) != parameters["audio_delivery"]
+    ):
+        raise ValueError("TTS start differs from the admitted operation")
+
+
 class _TtsSocket(_RealtimeSocket):
     def __init__(
         self,
@@ -766,8 +778,16 @@ class _TtsSocket(_RealtimeSocket):
         connection: RealtimePublicConnection,
         *,
         output: _PublicOutput | None = None,
+        parent: RealtimePublicConnection | None = None,
     ) -> None:
         super().__init__(socket, service, connection, kind="tts", output=output)
+        if parent is not None:
+            if parent.admission.stream_epoch != connection.admission.stream_epoch:
+                raise RealtimePublicStreamError("The duplex stream epoch changed")
+            self._session_id = parent.session.session_id
+            self._operation_id = realtime_public_operation_id(
+                parent.session.plan, parent.handoff.operation_id, "tts"
+            )
         execution = connection.tts_execution or connection.execution
         if not isinstance(execution, RealtimeTtsExecutionStream):
             raise RealtimePublicStreamError("Gateway has no realtime text transport")
@@ -852,15 +872,8 @@ class _TtsSocket(_RealtimeSocket):
             return False
         if event["type"] == "nexus.tts.start":
             configuration = self._connection.session.plan.effective_configuration
-            parameters = configuration["parameters"]["tts"]
-            if (
-                self._utterance is not None
-                or event.get("voice", configuration["voice"]) != configuration["voice"]
-                or event.get("text_commit_mode", parameters["text_commit_mode"])
-                != parameters["text_commit_mode"]
-                or event.get("audio_delivery", parameters["audio_delivery"])
-                != parameters["audio_delivery"]
-            ):
+            _require_tts_start(configuration, event)
+            if self._utterance is not None:
                 raise ValueError("TTS start differs from the admitted operation")
             await self._start(event["utterance_id"], event_id)
             self._commands[event_id] = (digest, None)
@@ -1056,21 +1069,26 @@ class _DuplexSocket(_AsrSocket):
         self, socket: WebSocket, service: RealtimePublicStream, connection: RealtimePublicConnection
     ) -> None:
         super().__init__(socket, service, connection)
-        if connection.tts_execution is None:
+        self._deferred_tts = connection.session.plan.defers_duplex_tts
+        if connection.tts_execution is None and not self._deferred_tts:
             raise RealtimePublicStreamError("The approved duplex stream is incomplete")
-        self._speech = _TtsSocket(socket, service, connection, output=self._output)
+        self._speech = (
+            None
+            if self._deferred_tts
+            else _TtsSocket(socket, service, connection, output=self._output)
+        )
+        self._tts_operation_id = realtime_public_operation_id(
+            connection.session.plan, connection.handoff.operation_id, "tts"
+        )
         self._command_lanes: dict[str, str] = {}
         self._tts_cancel_requested = False
+        self._tts_finished = False
         self._tts_done = False
         self._tts_cancel_event_id: str | None = None
 
     def _tts_operation(self, session: RealtimeSession) -> RealtimeOperation | None:
         return next(
-            (
-                op
-                for op in session.public_operations
-                if op.operation_id == self._speech._operation_id
-            ),
+            (op for op in session.public_operations if op.operation_id == self._tts_operation_id),
             None,
         )
 
@@ -1081,25 +1099,32 @@ class _DuplexSocket(_AsrSocket):
             if session.close_mode is not None:
                 return session
             operation = self._tts_operation(session)
-            if (
-                operation is not None
-                and operation.cancellation_requested_at is not None
-                and (
-                    not self._tts_cancel_requested
-                    or (not self._tts_done and operation.status not in ("accepted", "running"))
-                )
-            ):
-                return session
+            if operation is not None:
+                terminal = operation.status not in ("accepted", "running")
+                if (
+                    operation.cancellation_requested_at is not None
+                    and not self._tts_cancel_requested
+                ):
+                    return session
+                if (
+                    terminal
+                    and not self._tts_done
+                    and (operation.cancellation_requested_at is not None or self._tts_finished)
+                ):
+                    return session
 
     async def _cancel_transport(self) -> None:
         # The ledger already fences this stage. The notification accelerates the
         # private stream exit without delaying ASR or claiming stop evidence.
+        speech = self._speech
+        if speech is None:
+            return
         with suppress(RealtimePublicStreamError, TimeoutError):
             async with asyncio.timeout(_STATUS_POLL_SECONDS):
-                await self._speech._tts.close("abort")
+                await speech._tts.close("abort")
 
     async def _read_tts_cancel(self) -> RealtimeOperation | None:
-        operation = await self._service.operation(self._speech._operation_id)
+        operation = await self._service.operation(self._tts_operation_id)
         if operation.session_id != self._session_id or operation.kind != "tts":
             raise RealtimePublicStreamError("The authority did not return the original TTS stage")
         return operation if operation.cancellation_requested_at is not None else None
@@ -1143,28 +1168,37 @@ class _DuplexSocket(_AsrSocket):
 
         try:
             async with asyncio.timeout(_CLOSE_REPLY_WINDOW_SECONDS):
+                speech = self._speech
                 if mode == "abort":
                     for task in (asr, tts):
                         if task is not None:
                             task.cancel()
                 if not session.cleanup_complete:
-                    await self._notify_streams(mode, self._speech._tts if tts is not None else None)
+                    await self._notify_streams(
+                        mode, speech._tts if tts is not None and speech is not None else None
+                    )
                 if mode == "drain":
                     readers = []
                     if asr is not None:
                         readers.append(drain(asr))
-                    if tts is not None:
-                        readers.append(drain(self._speech._drain(tts)))
+                    if tts is not None and speech is not None:
+                        readers.append(drain(speech._drain(tts)))
                     await asyncio.gather(*readers)
                 if not session.cleanup_complete:
                     session = await self._wait_for_close(settled=True)
         except TimeoutError:
             return
-        ids = {self._operation_id, self._speech._operation_id}
+        ids = {self._operation_id}
+        if not self._deferred_tts or self._tts_operation(session) is not None:
+            ids.add(self._tts_operation_id)
         emit = {self._operation_id} if self._tts_done else ids
         await self._terminals(session, event_id, expected=ids, emit=emit)
 
     async def serve(self) -> None:
+        async with AsyncExitStack() as streams:
+            await self._serve_duplex(streams)
+
+    async def _serve_duplex(self, streams: AsyncExitStack) -> None:
         await self._ready()
         handoff = self._connection.handoff
         preview_execution = self._connection.asr_preview_execution
@@ -1178,13 +1212,15 @@ class _DuplexSocket(_AsrSocket):
                     "attempt_id": handoff.attempt_id,
                     "stream_epoch": handoff.stream_epoch,
                     "asr_operation_id": self._operation_id,
-                    "tts_operation_id": self._speech._operation_id,
+                    "tts_operation_id": self._tts_operation_id,
                     "asr_preview_submit_intent_id": (
                         preview_execution.opened["submit_intent_id"]
                         if preview_execution is not None
                         else None
                     ),
-                    "tts_submit_intent_id": self._speech._tts.opened["submit_intent_id"],
+                    "tts_submit_intent_id": (
+                        self._speech._tts.opened["submit_intent_id"] if self._speech else None
+                    ),
                 },
                 separators=(",", ":"),
             ),
@@ -1195,24 +1231,29 @@ class _DuplexSocket(_AsrSocket):
         client = asyncio.create_task(self._socket.receive())
         closing = asyncio.create_task(self._watch_duplex())
         asr: asyncio.Task[None] | None = None
-        tts: asyncio.Task[_TtsGatewayEvent] | None = asyncio.create_task(
-            self._speech._tts.receive_tts()
+        tts: asyncio.Task[_TtsGatewayEvent] | None = (
+            asyncio.create_task(self._speech._tts.receive_tts())
+            if self._speech is not None
+            else None
         )
+        opening: asyncio.Task[RealtimePublicConnection] | None = None
+        deferred_start: RealtimeEvent | None = None
+        child_connection: RealtimePublicConnection | None = None
         queued_text: RealtimeEvent | None = None
         notification: asyncio.Task[None] | None = None
 
         def detach_tts() -> None:
-            nonlocal notification, tts, queued_text
+            nonlocal notification, tts, queued_text, opening
             self._tts_cancel_requested = True
             queued_text = None
-            if tts is not None:
-                tts.cancel()
-                # Keep the task for cleanup in finally, including a completed read with an error.
-                incoming = tts
-                tts = None
+            tasks = [task for task in (tts, opening) if task is not None]
+            tts, opening = None, None
+            if tasks:
+                for task in tasks:
+                    task.cancel()
 
                 async def notify() -> None:
-                    await asyncio.gather(incoming, return_exceptions=True)
+                    await asyncio.gather(*tasks, return_exceptions=True)
                     await self._cancel_transport()
 
                 notification = asyncio.create_task(notify())
@@ -1220,7 +1261,7 @@ class _DuplexSocket(_AsrSocket):
         try:
             while True:
                 waiting: set[asyncio.Task[Any]] = {client, closing}
-                waiting.update(task for task in (asr, tts) if task is not None)
+                waiting.update(task for task in (asr, tts, opening) if task is not None)
                 if preview is not None and preview.pending is not None:
                     waiting.add(preview.pending)
                 done, _ = await asyncio.wait(waiting, return_when=asyncio.FIRST_COMPLETED)
@@ -1229,8 +1270,9 @@ class _DuplexSocket(_AsrSocket):
                     if session.close_mode is not None:
                         await self._close_both(session, None, asr, tts)
                         return
-                    detach_tts()
                     if (operation := self._tts_operation(session)) is not None:
+                        if operation.cancellation_requested_at is not None:
+                            detach_tts()
                         await self._publish_tts_terminal(operation)
                     closing = asyncio.create_task(self._watch_duplex())
                 if asr is not None and asr in done:
@@ -1244,12 +1286,59 @@ class _DuplexSocket(_AsrSocket):
                             await self._preview_interrupted(failure), None, asr, tts
                         )
                         return
-                if tts is not None and tts in done:
+                if opening is not None and opening in done:
+                    ready, opening = opening, None
                     try:
-                        if await self._speech._gateway_event(tts.result()):
-                            tts = None
+                        child_connection = ready.result()
+                    except SessionRejectedError, SessionUnavailableError, RealtimePublicStreamError:
+                        operation = await self._read_tts_cancel()
+                        if operation is None:
+                            await self._service.cancel_tts_operation(
+                                self._tts_operation_id,
+                                None,
+                                connection_id=self._connection.admission.connection_id,
+                            )
+                            await self._send_error("realtime_session_unavailable")
                         else:
-                            tts = asyncio.create_task(self._speech._tts.receive_tts())
+                            await self._publish_tts_terminal(operation)
+                        detach_tts()
+                    else:
+                        if deferred_start is None:
+                            raise RealtimePublicStreamError("Missing original TTS start")
+                        self._speech = _TtsSocket(
+                            self._socket,
+                            self._service,
+                            child_connection,
+                            output=self._output,
+                            parent=self._connection,
+                        )
+                        tts = asyncio.create_task(self._speech._tts.receive_tts())
+                        await self._speech._apply(deferred_start, tts)
+                        _DUPLEX_LOG.info(
+                            "realtime_duplex_tts_ready %s",
+                            json.dumps(
+                                {
+                                    "session_id": self._session_id,
+                                    "tts_operation_id": self._tts_operation_id,
+                                    "tts_submit_intent_id": self._speech._tts.opened[
+                                        "submit_intent_id"
+                                    ],
+                                },
+                                separators=(",", ":"),
+                            ),
+                        )
+                speech = self._speech
+                if speech is not None and tts is not None and tts in done:
+                    try:
+                        if await speech._gateway_event(tts.result()):
+                            tts = None
+                            if child_connection is not None:
+                                await self._service.finish_duplex_tts(
+                                    self._connection, child_connection
+                                )
+                                self._tts_finished = True
+                        else:
+                            tts = asyncio.create_task(speech._tts.receive_tts())
                     except RealtimePublicStreamError:
                         # A REST cancellation can fence the private stream before the poll sees it.
                         operation = await self._read_tts_cancel()
@@ -1276,14 +1365,18 @@ class _DuplexSocket(_AsrSocket):
                         if event["type"] == "nexus.tts.cancel":
                             self._claim_command(event, "tts-cancel")
                             event_id = event.get("event_id")
-                            if (
-                                not isinstance(event_id, str)
-                                or event["utterance_id"] != self._speech._utterance
-                            ):
+                            utterance = (
+                                speech._utterance
+                                if speech is not None
+                                else deferred_start.get("utterance_id")
+                                if deferred_start
+                                else None
+                            )
+                            if not isinstance(event_id, str) or event["utterance_id"] != utterance:
                                 raise ValueError("Cancel must identify the current TTS utterance")
                             try:
                                 receipt = await self._service.cancel_tts_operation(
-                                    self._speech._operation_id,
+                                    self._tts_operation_id,
                                     event_id if is_realtime_idempotency_key(event_id) else None,
                                     connection_id=self._connection.admission.connection_id,
                                 )
@@ -1298,10 +1391,29 @@ class _DuplexSocket(_AsrSocket):
                         elif event["type"].startswith("nexus.tts."):
                             if self._tts_cancel_requested:
                                 raise RealtimeAsrInputError("tts_stage_cancel_requested")
-                            if tts is None or queued_text is not None:
-                                raise RealtimeAsrInputError("realtime_backpressure")
                             self._claim_command(event, "tts")
-                            queued_text = event
+                            if (
+                                self._deferred_tts
+                                and speech is None
+                                and event["type"] == "nexus.tts.start"
+                            ):
+                                _require_tts_start(
+                                    self._connection.session.plan.effective_configuration, event
+                                )
+                                child = await self._service.begin_duplex_tts(
+                                    self._connection, dict(event)
+                                )
+                                if deferred_start is None:
+                                    deferred_start = event
+                                    opening = asyncio.create_task(
+                                        streams.enter_async_context(
+                                            self._service.open_duplex_tts(child)
+                                        )
+                                    )
+                            else:
+                                if tts is None or queued_text is not None:
+                                    raise RealtimeAsrInputError("realtime_backpressure")
+                                queued_text = event
                         else:
                             self._claim_command(event, "asr")
                             asr = await self._apply(event, asr) or asr
@@ -1314,10 +1426,15 @@ class _DuplexSocket(_AsrSocket):
                     return
                 except ValueError, RecursionError:
                     await self._send_error("invalid_realtime_request")
-                if tts is not None and queued_text is not None and self._speech._pending is None:
+                if (
+                    speech is not None
+                    and tts is not None
+                    and queued_text is not None
+                    and speech._pending is None
+                ):
                     command, queued_text = queued_text, None
                     try:
-                        await self._speech._apply(command, tts)
+                        await speech._apply(command, tts)
                     except RealtimePublicStreamError:
                         operation = await self._read_tts_cancel()
                         if operation is None:
@@ -1327,7 +1444,11 @@ class _DuplexSocket(_AsrSocket):
                     except ValueError, RecursionError:
                         await self._send_error("invalid_realtime_request")
         finally:
-            tasks = [task for task in (client, closing, asr, tts, notification) if task is not None]
+            tasks = [
+                task
+                for task in (client, closing, asr, tts, opening, notification)
+                if task is not None
+            ]
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)

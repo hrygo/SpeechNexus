@@ -80,6 +80,10 @@ class PodState:
     engine_launch_digest: str | None = field(default=None, repr=False)
     container_started_at: str | None = None
     node_name: str | None = None
+    engine_cpu_limit: str | None = None
+    engine_memory_limit: str | None = None
+    applied_cpu_limit: str | None = None
+    applied_memory_limit: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -502,6 +506,8 @@ def _pod_state(payload: Any) -> PodState:
     spec = payload.get("spec")
     engine = _engine_container(spec, "containers")
     engine_status = _engine_container(status, "containerStatuses")
+    limits = _resource_limits(engine)
+    applied = _resource_limits(engine_status)
     engine_state = engine_status.get("state")
     running = engine_state.get("running") if isinstance(engine_state, dict) else None
     return PodState(
@@ -530,7 +536,17 @@ def _pod_state(payload: Any) -> PodState:
             _nonempty_string(running.get("startedAt")) if isinstance(running, dict) else None
         ),
         node_name=_nonempty_string(spec.get("nodeName")) if isinstance(spec, dict) else None,
+        engine_cpu_limit=_nonempty_string(limits.get("cpu")),
+        engine_memory_limit=_nonempty_string(limits.get("memory")),
+        applied_cpu_limit=_nonempty_string(applied.get("cpu")),
+        applied_memory_limit=_nonempty_string(applied.get("memory")),
     )
+
+
+def _resource_limits(container: dict[str, Any]) -> dict[str, Any]:
+    resources = container.get("resources")
+    limits = resources.get("limits") if isinstance(resources, dict) else None
+    return limits if isinstance(limits, dict) else {}
 
 
 def _pod_events(payload: Any, *, uid: str | None) -> tuple[PodEvent, ...]:

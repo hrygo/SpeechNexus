@@ -17,7 +17,13 @@ class SettlementCursor(Protocol):
     def fetchall(self) -> list[dict[str, Any]]: ...
 
 
-def insert_tts_settlement(cursor: SettlementCursor, request: Any, deadline_at_us: int) -> None:
+def insert_tts_settlement(
+    cursor: SettlementCursor,
+    request: Any,
+    deadline_at_us: int,
+    *,
+    require_uncancelled: bool = False,
+) -> None:
     """Caller verifies TTS authority and admission; conflicting roots fail closed.
 
     The operation's cancel/admission barrier is the ``coordination_keyed_locks`` row
@@ -61,6 +67,8 @@ def insert_tts_settlement(cursor: SettlementCursor, request: Any, deadline_at_us
     cancellation = cursor.fetchall()
     if len(cancellation) > 1:
         raise AdmissionRejectedError("reconciliation_required")
+    if cancellation and require_uncancelled:
+        raise AdmissionRejectedError("lease_not_active")
     reason = cancellation[0]["reason"] if cancellation else None
     values = (
         gateway["lease_id"],

@@ -92,6 +92,12 @@ def parse(
 
 @overload
 def parse(
+    name: Literal["AsrReadinessObservation"], value: Any
+) -> models.AsrReadinessObservation: ...
+
+
+@overload
+def parse(
     name: Literal["TtsReadinessObservation"], value: Any
 ) -> models.TtsReadinessObservation: ...
 

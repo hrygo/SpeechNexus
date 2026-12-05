@@ -14,6 +14,7 @@ from speechnexus_contracts.execution_models import SubmitExecutionRequest
 
 from speechnexus_backend.speech.application.admission import AdmissionService
 from speechnexus_backend.speech.application.speech_synthesis import (
+    SpeechDeadlineExceededError,
     SpeechOutputLimitExceededError,
     SpeechUnavailableError,
 )
@@ -30,6 +31,8 @@ from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayConnectionError,
     GatewayExecutionClient,
     GatewayRejectedError,
+    GatewayServerError,
+    GatewayTimeoutError,
 )
 from speechnexus_backend.speech.infrastructure.gateway_synthesis import GatewaySynthesizer
 from speechnexus_backend.speech.infrastructure.tts_admission import (
@@ -166,7 +169,12 @@ class Gateway:
 
     async def query(self, identity: str) -> Any:
         if self.committed is None:
-            raise GatewayRejectedError("not found", request_may_have_run=False, status_code=404)
+            raise GatewayRejectedError(
+                "not found",
+                request_may_have_run=True,
+                status_code=404,
+                gateway_code="control_execution_not_found",
+            )
         return self.committed
 
     async def query_tts_configuration_evidence(self) -> Any:
@@ -492,10 +500,26 @@ def test_new_admission_locks_before_retirement_and_qualification(
     assert events == ["original"]
 
 
-@pytest.mark.parametrize("wrong_digest", [False, True])
-@pytest.mark.parametrize("source_samples", [2400, 2401])
+@pytest.mark.parametrize(
+    ("wrong_digest", "source_samples", "outage"),
+    [
+        (False, 2400, None),
+        (True, 2400, None),
+        (False, 2401, None),
+        (True, 2401, None),
+        pytest.param(False, 2400, "preflight", id="recover-preflight"),
+        pytest.param(False, 2400, "lost-reply", id="recover-original-after-lost-reply"),
+        pytest.param(False, 2400, "pending-commit", id="wait-for-original-commit"),
+        pytest.param(False, 2400, "query-original", id="recover-original-on-gateway-instruction"),
+        pytest.param(False, 2400, "poll-and-receipt", id="recover-poll-and-result"),
+        pytest.param(False, 2400, "not-sent", id="retry-proven-unsent-submit"),
+        pytest.param(False, 2400, "never-sent", id="limit-proven-unsent-submit-retry"),
+        pytest.param(False, 2400, "wrong-replacement", id="reject-replaced-authority"),
+        pytest.param(False, 2400, "proxy-404", id="reject-unproven-absence"),
+    ],
+)
 def test_gateway_reads_complete_audio_for_admitted_identity(
-    wrong_digest: bool, source_samples: int
+    wrong_digest: bool, source_samples: int, outage: str | None
 ) -> None:
     from speechnexus_gateway.interfaces.execution_payloads import (
         derived_stream_id_for,
@@ -503,9 +527,71 @@ def test_gateway_reads_complete_audio_for_admitted_identity(
     )
 
     payload = b"\0\0" * 2400
+    pre_send_failure = outage in ("not-sent", "never-sent", "wrong-replacement", "proxy-404")
+    post_attempts: list[SubmitExecutionRequest] = []
 
     class SuccessGateway(Gateway):
+        query_count = 0
+        receipt_count = 0
+        authority_checks = 0
+        pending_commit: dict[str, Any] | None = None
+
+        async def query_tts_configuration_evidence(self) -> Any:
+            self.authority_checks += 1
+            evidence = await super().query_tts_configuration_evidence()
+            if outage == "wrong-replacement" and self.authority_checks == 2:
+                evidence["instance_generation"] = 2
+            return evidence
+
+        async def query(self, identity: str) -> Any:
+            assert identity == execution().submit_intent_id
+            self.query_count += 1
+            if outage == "preflight" and self.query_count <= 5:
+                if self.query_count == 1:
+                    raise GatewayConnectionError("connection down", request_may_have_run=False)
+                if self.query_count == 2:
+                    raise GatewayTimeoutError("query timed out", request_may_have_run=True)
+                raise GatewayServerError(
+                    "proxy temporarily unavailable",
+                    request_may_have_run=True,
+                    status_code=(502, 503, 504)[self.query_count - 3],
+                    retryable=True,
+                )
+            if pre_send_failure and self.committed is None:
+                if self.query_count == 2:
+                    raise GatewayConnectionError(
+                        "replacement is starting", request_may_have_run=False
+                    )
+                raise GatewayRejectedError(
+                    "submit absent on replacement",
+                    request_may_have_run=True,
+                    status_code=404,
+                    gateway_code=(
+                        None
+                        if outage == "proxy-404" and self.query_count > 1
+                        else "control_execution_not_found"
+                    ),
+                    retryable=False,
+                )
+            if outage in ("lost-reply", "poll-and-receipt") and self.query_count == 2:
+                raise GatewayTimeoutError("original query timed out", request_may_have_run=True)
+            if self.pending_commit is not None:
+                if self.query_count == 2:
+                    raise GatewayRejectedError(
+                        "original commit still in flight",
+                        request_may_have_run=True,
+                        status_code=404,
+                        gateway_code="control_execution_not_found",
+                        retryable=False,
+                    )
+                self.committed = self.pending_commit
+                self.pending_commit = None
+            return await super().query(identity)
+
         async def submit(self, request: SubmitExecutionRequest) -> Any:
+            post_attempts.append(request)
+            if outage == "never-sent" or (pre_send_failure and len(post_attempts) == 1):
+                raise GatewayConnectionError("connection refused", request_may_have_run=False)
             self.submissions.append(request)
             keys = (
                 "submit_intent_id",
@@ -527,10 +613,35 @@ def test_gateway_reads_complete_audio_for_admitted_identity(
             )
             self.committed = {key: cast(dict[str, Any], request)[key] for key in keys}
             self.committed["execution_state"] = "succeeded"
+            if outage == "lost-reply":
+                raise GatewayConnectionError("lost reply after commit", request_may_have_run=True)
+            if outage == "pending-commit":
+                self.pending_commit, self.committed = self.committed, None
+                raise GatewayTimeoutError("timed out during commit", request_may_have_run=True)
+            if outage == "poll-and-receipt":
+                return {**self.committed, "execution_state": "executing"}
+            if outage == "query-original":
+                raise GatewayServerError(
+                    "commit result uncertain",
+                    request_may_have_run=True,
+                    status_code=503,
+                    gateway_code="control_outcome_unknown",
+                    recovery="query_original",
+                    retryable=False,
+                )
             return self.committed
 
         async def audio_staging_result(self, identity: str) -> dict[str, Any]:
+            self.receipt_count += 1
+            if outage == "poll-and-receipt" and self.receipt_count == 1:
+                raise GatewayServerError(
+                    "proxy temporarily unavailable",
+                    request_may_have_run=True,
+                    status_code=503,
+                    retryable=True,
+                )
             request = self.submissions[0]
+            assert identity == request["submit_intent_id"]
             digest = submit_request_from_payload(
                 request, output_stream_id=derived_stream_id_for(request)
             ).request_digest
@@ -562,12 +673,17 @@ def test_gateway_reads_complete_audio_for_admitted_identity(
             return payload
 
     gateway = SuccessGateway()
-    adapter = GatewaySynthesizer(cast(GatewayExecutionClient, gateway), Admission(), Results())
+    adapter = GatewaySynthesizer(
+        cast(GatewayExecutionClient, gateway), Admission(), Results(), poll_seconds=0.001
+    )
     bounded = replace(plan(), max_audio_ms=100, max_source_pcm_bytes=4800, max_payload_bytes=4800)
+    refused = outage in ("never-sent", "wrong-replacement", "proxy-404")
     try:
-        if wrong_digest:
-            with pytest.raises(SpeechUnavailableError):
+        if wrong_digest or refused:
+            with pytest.raises(SpeechUnavailableError) as denied:
                 adapter.synthesize(bounded)
+            if outage == "wrong-replacement":
+                assert str(denied.value) == "Gateway speech authority is inconsistent"
         elif source_samples > 2400:
             with pytest.raises(SpeechOutputLimitExceededError):
                 adapter.synthesize(bounded)
@@ -575,8 +691,68 @@ def test_gateway_reads_complete_audio_for_admitted_identity(
             audio = adapter.synthesize(bounded)
             assert audio.payload == payload
             assert audio.duration_ms == 100
-        assert len(gateway.submissions) == 1
-        assert len(reads) == (0 if wrong_digest or source_samples > 2400 else 1)
+        frozen = build_tts_submit(bounded, execution())
+        assert gateway.submissions == ([] if refused else [frozen])
+        assert post_attempts == (
+            [frozen, frozen] if outage in ("not-sent", "never-sent") else [frozen]
+        )
+        assert gateway.authority_checks == (
+            2 if outage in ("not-sent", "never-sent", "wrong-replacement") else 1
+        )
+        assert (
+            gateway.query_count
+            == {
+                None: 1,
+                "preflight": 6,
+                "lost-reply": 3,
+                "pending-commit": 3,
+                "query-original": 2,
+                "poll-and-receipt": 3,
+                "not-sent": 3,
+                "never-sent": 4,
+                "wrong-replacement": 3,
+                "proxy-404": 3,
+            }[outage]
+        )
+        assert gateway.receipt_count == (0 if refused else 2 if outage == "poll-and-receipt" else 1)
+        assert len(reads) == (0 if refused or wrong_digest or source_samples > 2400 else 1)
+    finally:
+        adapter.close()
+
+
+@pytest.mark.parametrize("fault", ["permanent", "timeout"])
+def test_preflight_gateway_failure_does_not_submit(fault: str) -> None:
+    class UnavailableGateway(Gateway):
+        query_count = 0
+
+        async def query(self, identity: str) -> Any:
+            assert identity == execution().submit_intent_id
+            self.query_count += 1
+            if fault == "permanent":
+                raise GatewayServerError(
+                    "control store needs reconciliation",
+                    request_may_have_run=True,
+                    status_code=503,
+                    gateway_code="control_reconciliation_required",
+                    recovery="reconcile",
+                    retryable=False,
+                )
+            raise GatewayConnectionError("connection down", request_may_have_run=False)
+
+    gateway = UnavailableGateway()
+    adapter = GatewaySynthesizer(
+        cast(GatewayExecutionClient, gateway), Admission(), cast(Any, object()), poll_seconds=0.001
+    )
+    try:
+        if fault == "permanent":
+            with pytest.raises(SpeechUnavailableError):
+                adapter.synthesize(plan())
+            assert gateway.query_count == 1
+        else:
+            with pytest.raises(SpeechDeadlineExceededError):
+                adapter.synthesize(replace(plan(), timeout_seconds=0.05))
+            assert gateway.query_count > 1
+        assert gateway.submissions == []
     finally:
         adapter.close()
 
@@ -693,6 +869,25 @@ def test_original_404_never_submits_without_matching_live_authority(missing: boo
         adapter.close()
 
 
+def test_initial_proxy_404_does_not_trigger_an_execution_submit() -> None:
+    class ProxyNotFoundGateway(Gateway):
+        async def query(self, identity: str) -> Any:
+            raise GatewayRejectedError(
+                "proxy not found", request_may_have_run=True, status_code=404
+            )
+
+    gateway = ProxyNotFoundGateway()
+    adapter = GatewaySynthesizer(
+        cast(GatewayExecutionClient, gateway), Admission(), cast(Any, object())
+    )
+    try:
+        with pytest.raises(SpeechUnavailableError):
+            adapter.synthesize(plan())
+        assert gateway.submissions == []
+    finally:
+        adapter.close()
+
+
 def test_old_intent_with_existing_execution_does_not_refresh_authority() -> None:
     old = replace(plan(), gateway_policy_digest=None, native_speaker_id=None)
 
@@ -759,7 +954,12 @@ def test_expired_original_is_queried_before_recovery_decision(state: str) -> Non
         async def query(self, identity: str) -> Any:
             self.queries += 1
             if state == "missing":
-                raise GatewayRejectedError("not found", request_may_have_run=False, status_code=404)
+                raise GatewayRejectedError(
+                    "not found",
+                    request_may_have_run=True,
+                    status_code=404,
+                    gateway_code="control_execution_not_found",
+                )
             if state == "wrong_identity":
                 return {**request, "lease_id": "lease-other", "execution_state": "succeeded"}
             return {**request, "execution_state": state}

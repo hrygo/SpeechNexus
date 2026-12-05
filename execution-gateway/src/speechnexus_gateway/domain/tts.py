@@ -157,6 +157,13 @@ class RealtimeTtsExecutionTarget(TtsExecutionTarget):
 
 
 @dataclass(frozen=True, slots=True)
+class SharedFileTtsExecutionTarget(TtsExecutionTarget):
+    """File synthesis on the same physical target as the PCM stream."""
+
+    _pool_id: ClassVar[str] = RealtimeTtsExecutionTarget._pool_id
+
+
+@dataclass(frozen=True, slots=True)
 class BuiltinVoiceBinding:
     """Restrict one public voice revision to one native speaker; grants no qualification."""
 

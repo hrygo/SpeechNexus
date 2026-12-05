@@ -15,6 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from speechnexus_node_controller.domain.intents import MemoryArchitecture
 from speechnexus_node_controller.domain.templates import (
+    MAX_CONTAINER_CPU_MILLICORES,
+    MIN_CONTAINER_CPU_MILLICORES,
     MIN_CONTAINER_MEMORY_BYTES,
     ApprovedRuntimeTemplate,
     EngineAuthKind,
@@ -63,6 +65,9 @@ class _TemplateModel(BaseModel):
     allowed_pool_ids: list[str] = Field(min_length=1)
     max_peak_memory_bytes: int = Field(gt=0)
     container_memory_limit_bytes: int = Field(ge=MIN_CONTAINER_MEMORY_BYTES, strict=True)
+    initial_cpu_limit_millicores: int | None = Field(
+        default=None, ge=MIN_CONTAINER_CPU_MILLICORES, le=MAX_CONTAINER_CPU_MILLICORES, strict=True
+    )
     readiness: _ReadinessRuleModel
     command: list[str] | None = None
     gpu_device_count: int = Field(default=0, ge=0)
@@ -95,6 +100,7 @@ def _to_template(model: _TemplateModel) -> ApprovedRuntimeTemplate:
         allowed_pool_ids=frozenset(model.allowed_pool_ids),
         max_peak_memory_bytes=model.max_peak_memory_bytes,
         container_memory_limit_bytes=model.container_memory_limit_bytes,
+        initial_cpu_limit_millicores=model.initial_cpu_limit_millicores,
         readiness=ReadinessRule(
             kind=model.readiness.kind,
             port=model.readiness.port,

@@ -133,9 +133,10 @@ def _prepare(intent: RenewalIntent, node_document: str, gateway_document: str) -
     validate_profile("runtime", "RuntimeContinuityObservationResponse", node)
     original = prepare_observation(node["observation"])
     pool_id = original.observation.binding.pool_id
-    profile = (
-        "TtsReadinessObservation" if pool_id == "tts-batch" else "RealtimeReadinessObservation"
-    )
+    profile = {
+        "asr-batch": "AsrReadinessObservation",
+        "tts-batch": "TtsReadinessObservation",
+    }.get(pool_id, "RealtimeReadinessObservation")
     validate_profile("execution", profile, gateway)
     if original.observation.native_runtime_evidence is None or not isinstance(gateway, dict):
         raise ValueError("invalid readiness provenance")

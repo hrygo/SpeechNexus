@@ -10,6 +10,10 @@ from speechnexus_backend.speech.infrastructure.quarantine_release_schema import 
     TABLE,
     UPDATE_COLUMNS,
 )
+from speechnexus_backend.speech.infrastructure.realtime_deferred_tts_sql import (
+    DEFERRED_TTS,
+    DEFERRED_TTS_COLUMNS,
+)
 from speechnexus_backend.speech.infrastructure.realtime_sessions_postgres import _SESSION_COLUMNS
 from speechnexus_backend.speech.infrastructure.realtime_tts_cancellation_sql import (
     TTS_CANCELLATION_COLUMNS,
@@ -25,6 +29,7 @@ _RELEASE_PROJECTIONS = FULL_READ - {TABLE, "execution_stop_evidence"}
 CLEANUP_FULL_READ = _RELEASE_PROJECTIONS | {_CONNECTIONS, _CLOSURES}
 CLEANUP_READ_COLUMNS = {
     _SESSIONS: frozenset(_SESSION_COLUMNS.split(", ")),
+    DEFERRED_TTS: frozenset(DEFERRED_TTS_COLUMNS),
     TTS_CANCELLATIONS: frozenset(TTS_CANCELLATION_COLUMNS),
     "resource_pools": READ_COLUMNS["resource_pools"],
     "submit_intents": frozenset(

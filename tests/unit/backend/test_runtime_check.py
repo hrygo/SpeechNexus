@@ -329,6 +329,32 @@ class ImageParityCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "problem")
         self.assertIn(f"compute container {name!r} runs None", " ".join(result.problems))
 
+    def test_named_compute_pin_requires_running_and_rendered_image(self) -> None:
+        document = _healthy_host_facts()
+        name = "speechnexus-cluster-compute-gateway-1"
+        image = "speechnexus-python:approved-gateway"
+        controller = "speechnexus-node-controller:72986f61"
+        document["versions_env"] += (
+            "WORKLOAD_IMAGE_PINS=" + json.dumps({"compute": {name: image}}) + "\n"
+        )
+        document["compute_env"] = f"PYTHON_IMAGE={image}\nCONTROLLER_IMAGE={controller}\n"
+        document["compute_containers"][0] = {"Names": name, "Image": image}
+        document["compute_compose_images"] = {name: image, "controller": controller}
+
+        def check() -> runtime_check.CheckResult:
+            return runtime_check.check_image_parity(
+                runtime_check.HostFacts.from_document(document), repo_root=ROOT
+            )
+
+        self.assertEqual(check().status, "ok")
+        document["compute_compose_images"][name] = "speechnexus-python:stale"
+        self.assertIn("active Compose service", " ".join(check().problems))
+        del document["compute_compose_images"][name]
+        self.assertIn("cannot render", " ".join(check().problems))
+        document["compute_compose_images"][name] = image
+        document["compute_containers"][0]["Image"] = "speechnexus-python:stale"
+        self.assertIn("runs 'speechnexus-python:stale'", " ".join(check().problems))
+
     def test_a_web_pod_on_a_tag_nothing_declared_is_named(self) -> None:
         document = _healthy_host_facts()
         document["versions_env"] += "WORKBENCH_WEB_IMAGE=speechnexus-workbench-web:4e8bb0d0\n"

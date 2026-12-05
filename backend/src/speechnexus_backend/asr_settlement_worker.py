@@ -88,16 +88,16 @@ def worker_settings(settings: Settings) -> AsrSettlementWorkerSettings:
     # The gateway origin is a pure settings judgement, so it is decided before the
     # private recipe is read: a deployment that cannot present the credential must
     # fail before it touches a file or a database.
-    if settings.execution_gateway_base_url is None:
+    gateway_url = settings.file_asr_gateway_url
+    if gateway_url is None:
         raise ValueError("ASR settlement requires SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL")
     if settings.execution_gateway_component_credential is None:
         raise ValueError(
             "ASR settlement requires SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
         )
-    gateway_url = str(settings.execution_gateway_base_url)
     require_safe_gateway_origin(
-        gateway_url,
-        allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
+        str(gateway_url),
+        allow_plaintext_origin=settings.file_asr_gateway_plaintext_origin,
         label="ASR settlement gateway",
     )
     recipe: TranscriptionRecipe = load_transcription_recipe(settings.transcription_recipe_file)
@@ -111,9 +111,9 @@ def worker_settings(settings: Settings) -> AsrSettlementWorkerSettings:
         poll_seconds=settings.asr_settlement_poll_seconds,
         batch_size=settings.asr_settlement_batch_size,
         storage_timeout_seconds=settings.asr_settlement_storage_timeout_seconds,
-        gateway_url=gateway_url,
+        gateway_url=str(gateway_url),
         gateway_credential=settings.execution_gateway_component_credential,
-        allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
+        allow_plaintext_origin=settings.file_asr_gateway_plaintext_origin,
         gateway_timeout_seconds=settings.execution_gateway_timeout_seconds,
         gateway_retries=settings.execution_gateway_max_retries,
     )

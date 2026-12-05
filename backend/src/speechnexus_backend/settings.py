@@ -221,6 +221,8 @@ class Settings(BaseSettings):
     realtime_public_trusted_proxy_ips: tuple[str, ...] = ()
 
     transcription_recipe_file: Path | None = None
+    transcription_gateway_base_url: AnyHttpUrl | None = None
+    transcription_gateway_allow_plaintext_origin: str = ""
     transcription_input_bucket: str | None = Field(default=None, min_length=3, max_length=63)
     transcription_poll_seconds: float = Field(default=0.25, gt=0, le=30)
     transcription_max_audio_ms: int = Field(default=120_000, ge=100, le=3_600_000)
@@ -235,6 +237,7 @@ class Settings(BaseSettings):
     asr_settlement_storage_timeout_seconds: float = Field(default=3, gt=0, le=30)
 
     speech_enabled: Literal["true", "false"] = "true"
+    speech_shared_tts_slot_enabled: bool = False
     speech_recipe_file: Path | None = None
     speech_settlement_database_url: SecretStr | None = Field(default=None, min_length=1)
     speech_default_language: str | None = Field(
@@ -246,6 +249,17 @@ class Settings(BaseSettings):
     speech_max_command_bytes: int = Field(default=65_536, ge=1024, le=1_048_576)
     speech_max_output_audio_ms: int = Field(default=120_000, ge=100, le=3_600_000)
     speech_max_payload_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
+
+    @property
+    def file_asr_gateway_url(self) -> AnyHttpUrl | None:
+        return self.transcription_gateway_base_url or self.execution_gateway_base_url
+
+    @property
+    def file_asr_gateway_plaintext_origin(self) -> str:
+        return (
+            self.transcription_gateway_allow_plaintext_origin
+            or self.execution_gateway_allow_plaintext_origin
+        )
 
     @field_validator(
         "profile_writer_database_url",
@@ -279,6 +293,7 @@ class Settings(BaseSettings):
         "realtime_gateway_ca_file",
         "profile_publication_evidence_file",
         "transcription_recipe_file",
+        "transcription_gateway_base_url",
         "transcription_input_bucket",
         "speech_recipe_file",
         "speech_settlement_database_url",
@@ -374,6 +389,7 @@ class Settings(BaseSettings):
         # consumer (no qualified voice, ASR-only): an opt-in that can never
         # match is a configuration defect, not a dormant setting.
         plaintext_origin_opt_in(self.execution_gateway_allow_plaintext_origin)
+        plaintext_origin_opt_in(self.transcription_gateway_allow_plaintext_origin)
         return self
 
     @model_validator(mode="after")
@@ -385,7 +401,11 @@ class Settings(BaseSettings):
             raise ValueError("Configure one explicit binding writer mode")
         if (self.object_storage_access_key is None) != (self.object_storage_secret_key is None):
             raise ValueError("Configure both object-storage keys together")
-        gateway_url = self.execution_gateway_base_url or self.realtime_gateway_base_url
+        gateway_url = (
+            self.execution_gateway_base_url
+            or self.realtime_gateway_base_url
+            or self.transcription_gateway_base_url
+        )
         if (gateway_url is None) != (self.execution_gateway_component_credential is None):
             raise ValueError("Configure both execution-gateway URL and credential together")
         for host in self.asset_allowed_hosts:

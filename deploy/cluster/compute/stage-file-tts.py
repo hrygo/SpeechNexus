@@ -90,12 +90,14 @@ def _enabled() -> bool:
     return True
 
 
-def _check_engine(endpoint_payload: bytes, asr_path: Path) -> None:
+def _check_engine(endpoint_payload: bytes, asr_path: Path, *, shared_realtime_slot: bool) -> None:
     with tempfile.NamedTemporaryFile() as descriptor:
         descriptor.write(endpoint_payload)
         descriptor.flush()
         try:
-            engine = load_controlled_tts_endpoint(Path(descriptor.name))
+            engine = load_controlled_tts_endpoint(
+                Path(descriptor.name), shared_realtime_slot=shared_realtime_slot
+            )
         except ValueError:
             _refuse(
                 f"invalid {_TTS_ENDPOINT_NAME}; check the controlled target and "
@@ -145,7 +147,14 @@ def _payloads(source: Path) -> dict[str, bytes]:
                 f"in {_GATEWAY_CONFIG_DIRECTORY}"
             )
         payloads[_CA_NAME] = _read_private(private / _CA_NAME)
-    _check_engine(payloads[_TTS_ENDPOINT_NAME], source / _ASR_ENDPOINT_NAME)
+    shared_realtime_slot = config.get("shared_realtime_slot", False)
+    if not isinstance(shared_realtime_slot, bool):
+        _refuse(f"{_CONFIG_NAME} shared_realtime_slot must be a boolean")
+    _check_engine(
+        payloads[_TTS_ENDPOINT_NAME],
+        source / _ASR_ENDPOINT_NAME,
+        shared_realtime_slot=shared_realtime_slot,
+    )
     return payloads
 
 

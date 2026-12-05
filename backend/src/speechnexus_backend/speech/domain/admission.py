@@ -695,7 +695,7 @@ def decide_admission(
                 or pool_by_id[stage.pool_id].service_class != plan.service_class
             ):
                 raise AdmissionRejectedError("policy_or_resource_disabled")
-            vector = plan.per_slot.scaled(stage.reserved_slots)
+            vector = instance.capacity_budget.per_slot.scaled(stage.reserved_slots)
             vector.require_architecture(host.memory_architecture)
             host_deltas[host.node_id] = host_deltas[host.node_id].add(vector)
             slot_deltas[stage.instance_key] += stage.reserved_slots

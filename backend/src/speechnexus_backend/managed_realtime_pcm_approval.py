@@ -143,6 +143,7 @@ def _approval_facts(
     source: dict[str, Any],
     model: dict[str, Any],
     revision: int,
+    binding_codepoint_limit: int,
     checked_us: int,
     expiry: datetime,
 ) -> dict[str, Any]:
@@ -154,7 +155,10 @@ def _approval_facts(
         "revision": auth["voice_revision"],
         "object": "nexus.voice_revision",
         "display_name": auth["native_speaker_id"],
-        "capabilities": caps,
+        "capabilities": {
+            **caps,
+            "max_input_codepoints": min(caps["max_input_codepoints"], binding_codepoint_limit),
+        },
         "validation": {
             "validation_id": auth["report_id"],
             "status": "passed",
@@ -310,12 +314,17 @@ def approve_managed_realtime_pcm(
             expiry = min(source["expires_at"], release.expires_at, checked_at + timedelta(days=1))
             if expiry <= checked_at:
                 raise ValueError
+            domains = json.loads(definition[1])["parameter_domains"]["tts"]
+            binding_codepoint_limit = domains["max_input_codepoints"]
+            if type(binding_codepoint_limit) is not int or binding_codepoint_limit < 1:
+                raise ValueError
             facts = _approval_facts(
                 dict(auth),
                 pair,
                 source,
                 json.loads(artifact_pin)["model"],
                 revision,
+                binding_codepoint_limit,
                 checked_us,
                 expiry,
             )

@@ -174,6 +174,7 @@ class FakeDockerEngine:
             memory_peak_bytes=container.memory_peak_bytes,
             memory_limit_bytes=container.host_config.get("Memory"),
             memory_swap_limit_bytes=container.host_config.get("MemorySwap"),
+            nano_cpus=container.host_config.get("NanoCpus"),
             network_mode=container.host_config.get("NetworkMode"),
             command=container.command,
             environment=tuple(merged),

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from speechnexus_backend.speech.application.speech_synthesis import BindingFact
 from speechnexus_backend.speech.domain.admission import AdmissionRejectedError
 from speechnexus_backend.speech.domain.publications import (
     Publication,
@@ -64,6 +65,12 @@ class QualifiedPostgresSpeechFacts(PostgresSpeechFacts):
         qualification has no evidence would turn the 404 into "TTS is not enabled
         for this deployment", which is a different and less accurate statement.
         """
+        pin = self._recipe.voice_revision_pin
+        if pin is not None:
+            return (
+                self.latest_binding(self._recipe.model_id) is not None
+                and self._voice(*pin) is not None
+            )
         rows = self._read(
             "SELECT q.voice_id,q.revision FROM speech_builtin_voice_qualifications q "
             "WHERE q.binding_revision_id=? "
@@ -108,8 +115,16 @@ class QualifiedPostgresSpeechFacts(PostgresSpeechFacts):
         except Exception:
             raise PublicationUnavailableError("Voice authority is unavailable") from None
 
+    def latest_binding(self, model_id: str) -> BindingFact | None:
+        if self._recipe.voice_revision_pin is not None and model_id == self._recipe.model_id:
+            return self._published_binding(model_id, self._recipe.approved.binding_revision_id)
+        return super().latest_binding(model_id)
+
     def latest_publication(self, kind: PublicationKind, object_id: str) -> Publication | None:
         if kind == "voice":
+            pin = self._recipe.voice_revision_pin
+            if pin is not None and object_id == pin[0]:
+                return self._voice(*pin)
             return self._voice(object_id, None)
         return super().latest_publication(kind, object_id)
 
@@ -183,7 +198,7 @@ class QualifiedPostgresSpeechFacts(PostgresSpeechFacts):
                     ):
                         return None
                     try:
-                        require_builtin_voice(
+                        authority = require_builtin_voice(
                             cursor,
                             voice_id=voice.object_id,
                             revision=voice.revision,
@@ -196,6 +211,8 @@ class QualifiedPostgresSpeechFacts(PostgresSpeechFacts):
                             policy_revision_id=recipe.approved.policy_revision_id,
                         )
                     except AdmissionRejectedError:
+                        return None
+                    if "complete" not in authority["qualified_capabilities"]["modes"]:
                         return None
                     return voice
         except PublicationUnavailableError:

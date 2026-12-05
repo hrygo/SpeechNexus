@@ -276,6 +276,7 @@ def _assert_cannot_write_managed_approval(
         )
 
 
+@pytest.mark.parametrize("catalog", [400, 32], indirect=True)
 async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
     catalog: tuple[RealtimeTtsAdmission, _RealtimeLedger],
     probe_dsn: SecretStr,
@@ -286,6 +287,8 @@ async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
     setup, ledger = catalog
     db = setup.database
     schema = db.schema
+    binding_limit = ledger.definition["parameter_domains"]["tts"]["max_input_codepoints"]
+    public_limit = min(len(PROBE_TEXT), binding_limit)
     _bound_profile_to_pcm_probe(db)
     public = setup.store()
     with pytest.raises(SessionRejectedError, match="voice_not_published"):
@@ -294,6 +297,9 @@ async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
     full_auth = _authorization(setup, ledger, "full_pcm")
     cancel_auth = _authorization(setup, ledger, "cancel_after_first_pcm")
     for auth in (full_auth, cancel_auth):
+        # The private probe always observes the full approved sentence.
+        plan = auth["session_plan"]
+        plan["limits"]["input_credit_codepoints"] = len(PROBE_TEXT)
         _issue(db, auth)
     full_path = _write_private(tmp_path / "full-authorization.json", full_auth)
     cancel_path = _write_private(tmp_path / "cancel-authorization.json", cancel_auth)
@@ -460,6 +466,8 @@ async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
             approved = db.admin.execute(f"SELECT * FROM {_APPROVALS}").fetchall()
             assert len(approved) == 1 and approved[0]["approval_id"] == _APPROVAL
             facts = approved[0]["facts"]
+            assert facts["qualified_capabilities"]["max_input_codepoints"] == len(PROBE_TEXT)
+            assert facts["public_document"]["capabilities"]["max_input_codepoints"] == public_limit
             authority = facts["managed_realtime_pcm"]
             assert authority["observations"] == {
                 evidence.mode: {
@@ -499,6 +507,25 @@ async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
             with pytest.raises(BuiltinVoicePublicationRejectedError, match="capabilities_mismatch"):
                 ledger.publish(publisher, approval_id=_APPROVAL)
             assert ledger.count("speech_builtin_voice_qualifications") == 0
+        if binding_limit < len(PROBE_TEXT):
+            document = facts["public_document"]
+            overflow = facts | {
+                "public_document": document
+                | {
+                    "capabilities": document["capabilities"]
+                    | {"max_input_codepoints": binding_limit + 1}
+                }
+            }
+            update_facts = f"UPDATE {_APPROVALS} SET facts=%s WHERE approval_id=%s"
+            db.admin.execute(update_facts, (Jsonb(overflow), _APPROVAL))
+            try:
+                with pytest.raises(
+                    BuiltinVoicePublicationRejectedError, match="capabilities_mismatch"
+                ):
+                    ledger.publish(publisher, approval_id=_APPROVAL)
+                assert ledger.count("speech_builtin_voice_qualifications") == 0
+            finally:
+                db.admin.execute(update_facts, (Jsonb(facts), _APPROVAL))
         assert ledger.publish(publisher, approval_id=_APPROVAL) == {
             "status": "created",
             "voice_id": VOICE,
@@ -507,7 +534,7 @@ async def test_managed_pcm_pair_approves_publishes_and_admits_public_tts(
 
     session = public.create(setup.intent)
     assert session.plan.supports_public_tts
-    assert session.plan.limits["input_credit_codepoints"] == len(PROBE_TEXT)
+    assert session.plan.limits["input_credit_codepoints"] == public_limit
     scope = (setup.deployment_id, session.session_id, "public-approved-pcm")
     with _missing_observation(db, cancel_auth["authorization_id"]):
         with pytest.raises(SessionRejectedError, match="voice_not_published"):

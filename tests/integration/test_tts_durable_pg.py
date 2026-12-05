@@ -34,6 +34,7 @@ from tests.unit.backend.test_tts_durable_intent import plan
 from speechnexus_backend.speech.application.admission import AdmissionService
 from speechnexus_backend.speech.application.speech_synthesis import SpeechUnavailableError
 from speechnexus_backend.speech.infrastructure.admission_grants import (
+    shared_tts_slot_grants,
     tts_voice_admission_grants,
 )
 from speechnexus_backend.speech.infrastructure.admission_postgres import (
@@ -58,6 +59,10 @@ from speechnexus_backend.speech.infrastructure.tts_admission import (
 )
 from speechnexus_backend.speech.infrastructure.tts_settlement_schema import (
     tts_settlement_writer_grants,
+)
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    SpeechSlotWaitingError,
 )
 from speechnexus_portable_sql.keyed_lock import acquire, voice_lock_key
 
@@ -111,7 +116,9 @@ def database() -> Iterator[JobDatabase]:
         admin.close()
 
 
-def adapter(admission: AdmissionDatabase, *, seed: bool = True) -> PostgresTtsAdmission:
+def adapter(
+    admission: AdmissionDatabase, *, seed: bool = True, shared_slot: bool = False
+) -> PostgresTtsAdmission:
     db = admission.runtime.foundation.database
     if seed:
         _seed(admission)
@@ -127,12 +134,18 @@ def adapter(admission: AdmissionDatabase, *, seed: bool = True) -> PostgresTtsAd
             db.query(grant)
     pool = admission.runtime.pool
     assert pool is not None
+    queue = None
+    if shared_slot:
+        for grant in shared_tts_slot_grants(db.schema, admission.runtime.foundation.speech_role):
+            db.query(grant)
+        queue = PostgresTtsSlotQueue(pool)
     # The transaction/retirement test does not claim this synthetic callback is qualification.
     port = PostgresAdmissionTransactions(
         pool,
         max_command_bytes=1_048_576,
         timeout_seconds=10,
         require_builtin_voice=lambda *a, **k: None,
+        tts_slot_queue=queue,
     )
     recipe = TtsRecipe(
         "model-test",
@@ -145,7 +158,11 @@ def adapter(admission: AdmissionDatabase, *, seed: bool = True) -> PostgresTtsAd
         ),
     )
     return PostgresTtsAdmission(
-        PostgresTtsFacts(pool), AdmissionService(port), PostgresOriginalTtsCommands(pool), recipe
+        PostgresTtsFacts(pool),
+        AdmissionService(port),
+        PostgresOriginalTtsCommands(pool),
+        recipe,
+        tts_slot_queue=queue,
     )
 
 
@@ -471,6 +488,7 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
 ) -> None:
     from speechnexus_backend.speech.application.leases import LeaseService
     from speechnexus_backend.speech.application.tts_settlement import TtsSettlementWorker
+    from speechnexus_backend.speech.domain.lease_release import ReleaseLease
     from speechnexus_backend.speech.infrastructure.leases_postgres import PostgresLeaseTransactions
     from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
     from speechnexus_backend.speech.infrastructure.settlement_worker_verifier import (
@@ -481,10 +499,13 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
     )
     from speechnexus_backend.tts_settlement_worker import _verify_worker
 
-    service = adapter(admission_database)
+    service = adapter(admission_database, shared_slot=stopped)
     first = service.admit(plan())
     db = admission_database.runtime.foundation.database
-    db.query("UPDATE speech_tts_settlement SET deadline_at_us=1")
+    db.query(
+        "UPDATE speech_tts_settlement SET deadline_at_us=1 WHERE lease_id=%s", (first["lease_id"],)
+    )
+    next_plan = replace(plan(), request_id="request-second")
     if stopped:
         from datetime import datetime
 
@@ -492,6 +513,18 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
         from tests.integration.test_gateway_observation import observed_request
         from tests.integration.test_gateway_stop_evidence import evidence_for, new_pool
 
+        from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema import (
+            coordination_keyed_lock_grants,
+        )
+        from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema import (
+            gateway_binding_barrier_grants,
+        )
+        from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema import (
+            gateway_cancellation_fence_grants,
+        )
+        from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+            gateway_realtime_fence_grants,
+        )
         from speechnexus_gateway.domain.submission import (
             ExecutionState,
             RecordStop,
@@ -503,6 +536,12 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
         from speechnexus_gateway.infrastructure.submit_postgres import PostgresSubmissionLedger
         from speechnexus_gateway.infrastructure.submit_sql import from_unix_micros
 
+        runtime = admission_database.command.approved_recipe.stages[0].runtime_plan
+        db.query("UPDATE workspace_quotas SET max_attempts=8 WHERE workspace_id='workspace-test'")
+        for slot in range(1, runtime.max_slots):
+            service.admit(replace(plan(), request_id=f"request-hold-{slot}"))
+        with pytest.raises(SpeechSlotWaitingError):
+            service.admit(next_plan)
         fields = {
             key: first[key]
             for key in (
@@ -536,11 +575,35 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
         intent = SubmissionIntent(
             identity, at, at, submit.request_digest, output_stream_id=submit.output_stream_id
         )
-        gateway_pool = new_pool(admission_database.runtime.foundation)
+        foundation = admission_database.runtime.foundation
+        for grants in (
+            gateway_binding_barrier_grants,
+            gateway_cancellation_fence_grants,
+            coordination_keyed_lock_grants,
+            gateway_realtime_fence_grants,
+        ):
+            for statement in grants(db.schema, foundation.gateway_role):
+                db.query(statement)
+        gateway_pool = new_pool(foundation)
         try:
-            ledger = PostgresSubmissionLedger(gateway_pool)
-            ledger.add(intent, request_document=submit.request_document)
+            ledger = PostgresSubmissionLedger(gateway_pool, enforce_binding_barrier=True)
+            assert ledger.add(intent, request_document=submit.request_document) is None
+            stored = ledger.get(identity.submit_intent_id)
+            assert stored is not None
+            assert not ledger.is_realtime_tts_submit(stored)
+            assert ledger.list_unfinished(
+                gateway_id=identity.gateway_id, host_node_id=identity.host_node_id, limit=1
+            ) == [stored]
             ledger.record_execution_observation(observed_request(intent))
+            pool = admission_database.runtime.pool
+            assert pool is not None
+            leases = PostgresLeaseTransactions(pool)
+            active = leases.query_lease(first["lease_id"]).fact
+            assert active is not None
+            release = ReleaseLease(first["lease_id"], active.version)
+            assert leases.release_lease(release).error_code == "execution_cleanup_pending"
+            with pytest.raises(SpeechSlotWaitingError):
+                service.admit(next_plan)
             ledger.record_stop(
                 RecordStop(
                     evidence_for(
@@ -583,8 +646,12 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
         )
         result = await worker.run_once()
         assert result.released == 1
-        assert db.query("SELECT settled_at_us FROM speech_tts_settlement")[0]["settled_at_us"]
-        second = service.admit(replace(plan(), request_id="request-second"))
+        assert db.query(
+            "SELECT settled_at_us FROM speech_tts_settlement WHERE lease_id=%s",
+            (first["lease_id"],),
+        )[0]["settled_at_us"]
+        assert (await worker.run_once()).released == 0
+        second = service.admit(next_plan)
         assert second["lease_id"] != first["lease_id"]
         db.query(f'GRANT UPDATE (target_document) ON speech_tts_settlement TO "{role}"')
         with pytest.raises(ValueError, match="worker boundary"):

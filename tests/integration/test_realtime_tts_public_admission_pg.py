@@ -291,7 +291,7 @@ class RealtimeTtsAdmission:
         path.touch(mode=0o600)
         path.write_bytes(self.recipe_file.read_bytes())
 
-    def store(self) -> PostgresRealtimeSessions:
+    def store(self, *, shared_tts_slot: bool = False) -> PostgresRealtimeSessions:
         policy = PostgresRealtimeSessionPolicy(tts_recipe=self.recipe)
         return PostgresRealtimeSessions(
             self.database.pool,
@@ -300,6 +300,7 @@ class RealtimeTtsAdmission:
             prepare_connection=PostgresRealtimeAdmissionPlanner(
                 (self.recipe,), max_command_bytes=_MAX_COMMAND_BYTES
             ),
+            shared_tts_slot=shared_tts_slot,
         )
 
     @property
@@ -401,6 +402,49 @@ def test_admission_exposes_the_original_pcm_command_to_gateway(
         "gateway_policy_digest": setup.tts_policy.digest,
         "command_digest": canonical_digest(command),
     }
+
+
+def test_pcm_uses_the_shared_file_queue_and_cancels_without_a_lease(
+    realtime_tts_admission: RealtimeTtsAdmission,
+) -> None:
+    from speechnexus_backend.speech.domain.realtime_sessions import RealtimeTtsSlotWaitingError
+    from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+        PostgresTtsSlotQueue,
+        TtsSlotTicket,
+    )
+
+    setup = realtime_tts_admission
+    store = setup.store(shared_tts_slot=True)
+    queued = store.create(setup.intent)
+    successor = store.create(setup.intent)
+    file_deadline = to_epoch_us(queued.expires_at)
+    older_file = TtsSlotTicket(
+        "older-file-tts", "tts-realtime", "sha256:" + "7" * 64, file_deadline
+    )
+    PostgresTtsSlotQueue(setup.database.pool).enroll(older_file)
+
+    with pytest.raises(RealtimeTtsSlotWaitingError):
+        store.reserve_connection(setup.deployment_id, queued.session_id, _CONNECTION)
+    assert setup.database.admin.execute(
+        "SELECT count(*) AS n FROM admission_leases"
+    ).fetchone() == {"n": 0}
+    assert store.cancel(setup.deployment_id, queued.session_id, "abort", None).status == "closed"
+    setup.database.admin.execute(
+        "INSERT INTO speech_tts_cancellation (operation_id, reason, requested_at_us) "
+        "VALUES (%s, 'client_cancelled', %s)",
+        (older_file.operation_id, to_epoch_us(queued.created_at)),
+    )
+    original = store.reserve_connection(setup.deployment_id, successor.session_id, _CONNECTION)
+    assert (
+        store.query_connection(setup.deployment_id, successor.session_id, _CONNECTION) == original
+    )
+    handoff = store.read_stream_handoff(setup.deployment_id, successor.session_id, _CONNECTION)
+    (submit,) = build_realtime_submit_requests(handoff)
+    assert submit["pool_id"] == "tts-realtime"
+    assert submit["command"]["task_kind"] == "tts_realtime"
+    assert setup.database.admin.execute(
+        "SELECT count(*) AS n FROM admission_leases"
+    ).fetchone() == {"n": 1}
 
 
 @pytest.mark.parametrize("realtime_tts_admission", ["complete"], indirect=True)

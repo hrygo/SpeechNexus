@@ -30,7 +30,7 @@
 
 #### 部署顺序：迁移（含授权重放）先于新构建
 
-先把库迁到 head（当前是 `0091_realtime_pcm_observations`，其中包含
+先把库迁到 head（当前是 `0093_runtime_budget_revisions`，其中包含
 `0064` 加上的 `bucket_no` 与 `due_at`），重放下节三个身份的 `coordination_jobs` INSERT 授权，
 **再**启动新构建。新构建的 Job 写入在 INSERT 里固定提供 `bucket_no` 与 `due_at`
 （`backend/src/speechnexus_backend/speech/infrastructure/job_writer_columns.py:29`），
@@ -88,6 +88,10 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 | `0089_realtime_tts_retirement` | 保存原发送单元的退役确认及流末 PCM 水位。回退保留两类事实 |
 | `0090_realtime_qual_profiles` | 加入受管实时资格的 ASR PCM 与 TTS 配置投影，保留原公开受管资格与回执。 |
 | `0091_realtime_pcm_observations` | 追加原生 PCM 审计观察。按原运行身份回放资格、网关读取与发布权限。 |
+| `0092_tts_slot_waiters` | 保存同步 TTS 与实时 TTS 的共享槽顺序、原截止时间和双工的延后 TTS 身份。 |
+| `0093_runtime_budget_revisions` | 保存同代预算修订和原准备身份。镜像回退保留修订账本。 |
+| `shared_tts_slot_grants` | API 读取共享候选队列并提交原文件 TTS 排队身份。 |
+| `runtime_budget_amendment_grants` | 独立 `sn_managed_runtime_budget` 读取原准备证据并追加同代预算修订。 |
 | `managed_realtime_pcm_approval_grants` | 资格发布者按批准范围读取原生观察并发布受管实时资格。 |
 | `qualification_readiness_reader_grants` | 资格身份按列读取同代有效就绪证据。 |
 | `realtime_qualification_observer_grants` | 观察者读取原操作与停止证据并追加 PCM 观察。 |
@@ -106,7 +110,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
   'select version_num from speech.alembic_version'
 ```
 
-第二段的期望输出是 `0091_realtime_pcm_observations`。迁移身份是独立 DDL 身份
+第二段的期望输出是 `0093_runtime_budget_revisions`。迁移身份是独立 DDL 身份
 （`SPEECHNEXUS_MIGRATION_DATABASE_URL`），不要用 `sn_api`。`0058`–`0063` 六个 revision 的
 `downgrade` 全部显式 `raise`（计划是删除凭据、账本是删除事实、索引是轮询读的访问路径），
 回退没有 `alembic downgrade` 这条路径，只能显式处理数据后手工回收。`0064` 只删自己加的
@@ -123,6 +127,9 @@ canonical 列，`0065` 把 `last_event_seq` 归零（并防御性清掉 `bucket_
 `0071` 的 `downgrade` 只 DROP `runtime_generation_adoptions`：这张表只有收养命令写，删表不改变账本的头、实例行或池的 fencing epoch —— 已经发生的收养仍然是事实，只是失去它自己的审计行，所以真实回退前先导出这张表。
 
 迁移后在启动新构建前用集群角色清单重放对应授权，并在启用实时 lane 的部署中配置独立的实时 session 与 cleanup 身份。
+使用共享槽的部署在启动新 API 前执行 `provision-roles.py --shared-tts-slot-grants-only`。
+已到 `0093` 的部署执行 `speechnexus-job-migrate --schema speech` 应保持原 revision 和账本。
+同代预算修订通过 `provision-roles.py --managed-budget-only` 配发独立身份。
 
 | 授权声明 | 用途 |
 | --- | --- |

@@ -7,6 +7,7 @@ import logging
 import random
 import time
 from collections.abc import Callable
+from functools import partial
 from typing import cast
 
 from speechnexus_contracts.execution import parse
@@ -44,6 +45,11 @@ from speechnexus_backend.speech.infrastructure.transcription_submit import (
     deadline_text,
 )
 from speechnexus_backend.speech.infrastructure.tts_settlement_sql import insert_tts_settlement
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    build_tts_slot_ticket,
+    require_tts_slot_turn,
+)
 from speechnexus_portable_sql.psycopg_driver import portable_error
 from speechnexus_portable_sql.vendor import PoolClosed, PoolTimeout, TooManyRequests, psycopg
 
@@ -73,6 +79,7 @@ class PostgresAdmissionTransactions:
         max_attempts: int = 3,
         enforce_binding_disable: bool = False,
         require_builtin_voice: Callable[..., object] | None = None,
+        tts_slot_queue: PostgresTtsSlotQueue | None = None,
     ) -> None:
         integer(max_command_bytes, minimum=1)
         if not 0 < timeout_seconds <= 30 or not 1 <= max_attempts <= 3:
@@ -83,6 +90,7 @@ class PostgresAdmissionTransactions:
         self._max_attempts = max_attempts
         self._enforce_binding_disable = enforce_binding_disable
         self._require_builtin_voice = require_builtin_voice
+        self._tts_slot_queue = tts_slot_queue
 
     def admit_recipe(self, command: AdmitRecipe) -> AdmissionResult:
         identity = command.request.identity
@@ -130,8 +138,16 @@ class PostgresAdmissionTransactions:
             if revision_is_disabled(cursor, binding_id, request.binding_revision_id):
                 raise AdmissionRejectedError("policy_or_resource_disabled")
         self._lock_tts_voice(cursor, prepared)
+        check_waiter = None
+        if is_tts and self._tts_slot_queue is not None:
+            ticket = build_tts_slot_ticket(prepared.command)
+            check_waiter = partial(require_tts_slot_turn, cursor, ticket, clock=cursor.clock)
         return admit_in_transaction(
-            cursor, prepared, clock=cursor.clock, max_command_bytes=self._max_bytes
+            cursor,
+            prepared,
+            clock=cursor.clock,
+            max_command_bytes=self._max_bytes,
+            check_waiter=check_waiter,
         )
 
     def _lock_tts_voice(
@@ -243,11 +259,16 @@ class PostgresAdmissionTransactions:
         """Revalidate new TTS authority after every potentially blocking transaction step."""
         self._lock_tts_voice(cursor, prepared, recheck=True)
 
-    def _record_settlement(self, cursor: _DeadlineCursor, prepared: PreparedAdmission) -> None:
+    def _record_settlement(
+        self, cursor: _DeadlineCursor, prepared: PreparedAdmission, *, new: bool
+    ) -> None:
         body = json.loads(prepared.command.business_command.document)
         if _is_tts_business(body):
             insert_tts_settlement(
-                cursor, body["gateway_request"], prepared.command.request.deadline_at_us
+                cursor,
+                body["gateway_request"],
+                prepared.command.request.deadline_at_us,
+                require_uncancelled=new and self._tts_slot_queue is not None,
             )
 
     def _run(
@@ -276,7 +297,9 @@ class PostgresAdmissionTransactions:
                         if prepared is not None:
                             result = self._admit(cursor, prepared)
                             if result.outcome in ("committed", "replayed"):
-                                self._record_settlement(cursor, prepared)
+                                self._record_settlement(
+                                    cursor, prepared, new=result.outcome == "committed"
+                                )
                             if result.outcome == "committed":
                                 # Original replays must never depend on today's qualification.
                                 # The voice lock remains held, and settlement may itself wait.

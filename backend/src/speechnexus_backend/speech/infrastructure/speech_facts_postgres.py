@@ -54,14 +54,14 @@ class SpeechFactsView:
             "JOIN speech_published_binding_revisions AS v ON v.binding_id = p.object_id "
             "AND v.revision = p.revision AND v.revision_id = p.revision_id "
             "WHERE p.kind = 'binding' AND p.object_id = ? "
-            "AND (p.revision_id = ? OR (CAST(? AS text) IS NULL AND EXISTS "
+            "AND (p.revision_id = ? OR (? AND EXISTS "
             "(SELECT 1 FROM speech_publication_heads AS h WHERE h.kind = p.kind "
             "AND h.object_id = p.object_id AND h.revision = p.revision "
             "AND h.revision_id = p.revision_id))) "
             "AND NOT EXISTS (SELECT 1 FROM speech_publication_retirements AS retired "
             "WHERE retired.kind = p.kind AND retired.object_id = p.object_id "
             "AND retired.revision = p.revision AND retired.revision_id = p.revision_id)",
-            (model_id, revision_id, revision_id),
+            (model_id, revision_id, revision_id is None),
         )
         if not rows:
             return None

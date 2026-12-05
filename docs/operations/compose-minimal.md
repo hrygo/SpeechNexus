@@ -522,7 +522,7 @@ curl -fsS http://127.0.0.1:59000/minio/health/live
 上述命令经 Compose 服务名 `postgres` 进入容器，因此不绑定容器名：项目名取自 §1 的
 `COMPOSE_PROJECT_NAME`，容器实际叫 `<项目名>-postgres-1`，直接写死它会得到
 `No such container`。用户与数据库名对应默认配置；若部署值不同，先核对实际名称再查询。
-仓库当前迁移链的 head 为 `0091_realtime_pcm_observations`。查询结果须与实际部署制品的唯一 head 一致。
+仓库当前迁移链的 head 为 `0093_runtime_budget_revisions`。查询结果须与实际部署制品的唯一 head 一致。
 升级环境按制品发布清单重放授权，再启动新版本。当前候选的实时角色见
 [未发布变更](../releases/unreleased.md#1-数据库迁移)。
 

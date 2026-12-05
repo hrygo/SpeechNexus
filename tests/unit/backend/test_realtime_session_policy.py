@@ -119,7 +119,7 @@ class CatalogueCursor:
                 }
             ]
         elif "FROM speech_publications AS p " in query:
-            assert parameters == ("stream-asr", None, None)
+            assert parameters == ("stream-asr", None, True)
             self._result = [
                 {
                     "kind": "binding",

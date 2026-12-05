@@ -426,6 +426,18 @@ ROWS: tuple[Row, ...] = (
         probes=probe((BACKEND, ("Settings.asset_credentials_are_paired",))),
     ),
     Row(
+        keys=("SPEECHNEXUS_TRANSCRIPTION_GATEWAY_BASE_URL",),
+        prerequisite="配置文件 ASR 及执行网关组件凭据，HTTP 地址须符合明文 origin 规则",
+        behaviour=NAMED,
+        disposition="文件提交与结算共用专用网关的 origin 校验",
+        evidence=(
+            "tests/unit/backend/test_gateway_plaintext_origin.py::"
+            "test_file_asr_submit_and_settlement_use_the_same_gateway"
+        ),
+        names_keys=False,
+        probes=probe((BACKEND, ("Settings.asset_credentials_are_paired",))),
+    ),
+    Row(
         keys=(
             "SPEECHNEXUS_BINDING_WRITER_DATABASE_URL",
             "SPEECHNEXUS_BINDING_DEFAULTS_WRITER_DATABASE_URL",
@@ -621,6 +633,18 @@ ROWS: tuple[Row, ...] = (
         ),
         probes=probe((CONTROLLER, ("Settings.validate_kubernetes_driver_identity",))),
         message_keys=("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME",),
+    ),
+    Row(
+        keys=("SPEECHNEXUS_CONTROLLER_VARIANT_HANDOFF_FILE",),
+        prerequisite="SPEECHNEXUS_CONTROLLER_RUNTIME=k8s，文件固定原 Pod 和后继准备意图",
+        behaviour=NAMED,
+        disposition="拒绝 Docker 驱动和超出许可的后继准备意图",
+        evidence=(
+            "tests/unit/controller/test_kubernetes_runtime.py::"
+            "test_variant_handoff_checks_the_resident_pod_and_exact_intent"
+        ),
+        probes=probe((CONTROLLER, ("Settings.validate_kubernetes_driver_identity",))),
+        message_keys=("SPEECHNEXUS_CONTROLLER_VARIANT_HANDOFF_FILE",),
     ),
     Row(
         keys=(

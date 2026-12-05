@@ -378,7 +378,8 @@ def _read_matching_submit(
     return existing
 
 
-def _declares_realtime_tts(request_document: str) -> bool:
+def declares_realtime_tts(request_document: str) -> bool:
+    """Recognize a realtime text stream in the frozen submit command."""
     try:
         return requests_realtime_tts(json.loads(request_document)["execution_request"]["command"])
     except KeyError, RecursionError, TypeError, ValueError:
@@ -413,7 +414,7 @@ def create_submit_in_transaction(
     _lock_authority_rows(cursor, identity)
     tts_realtime = identity.pool_id == TTS_REALTIME_POOL_ID and (
         (enforce_binding_barrier and has_realtime_submit_pin(cursor, identity))
-        or _declares_realtime_tts(request_document)
+        or declares_realtime_tts(request_document)
     )
     realtime = identity.pool_id == ASR_REALTIME_POOL_ID or tts_realtime
     if realtime:

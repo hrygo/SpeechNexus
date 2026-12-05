@@ -18,6 +18,9 @@ from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema impor
 from speechnexus_backend.speech.infrastructure.gateway_query_grants import (
     gateway_keyed_lock_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+    gateway_realtime_fence_grants,
+)
 from speechnexus_portable_sql.keyed_lock import (
     COORDINATION_KEYED_LOCK_TABLE,
     acquire_in,
@@ -31,9 +34,8 @@ pytestmark = [
 ]
 
 
-def test_gateway_submit_waits_for_disable_then_never_dispatches(
-    foundation: Foundation, gateway: LiveGateway
-) -> None:
+@pytest.fixture
+def enforced_gateway(foundation: Foundation, gateway: LiveGateway) -> LiveGateway:
     db = foundation.database
     create_binding(db.admin, DEFINITION)
     db.query("UPDATE speech_binding_revisions SET revision_id='binding-test'")
@@ -41,13 +43,21 @@ def test_gateway_submit_waits_for_disable_then_never_dispatches(
         "INSERT INTO speech_publications (kind,object_id,revision,revision_id,published_at_us) "
         "VALUES ('binding','tts-quality','1','binding-test',1)"
     )
-    # 网关侧的授权面:绑定屏障 + 键锁行(两者在部署里由 provision-roles 一起下发)。
     for statement in (
         *gateway_binding_barrier_grants(db.schema, foundation.gateway_role),
         *gateway_keyed_lock_grants(db.schema, foundation.gateway_role),
+        *gateway_realtime_fence_grants(db.schema, foundation.gateway_role),
     ):
         db.query(statement)
     gateway.ledger._enforce_binding_barrier = True
+    return gateway
+
+
+def test_gateway_submit_waits_for_disable_then_never_dispatches(
+    foundation: Foundation, enforced_gateway: LiveGateway
+) -> None:
+    db = foundation.database
+    gateway = enforced_gateway
     identity = identity_for(LEASE, submit_intent_id="intent-http")
     with ThreadPoolExecutor(max_workers=1) as executor:
         # `transaction()` 显式开事务块:行锁必须落在事务里,提交才放锁(与生产路径一致)。
@@ -98,22 +108,10 @@ def test_gateway_submit_waits_for_disable_then_never_dispatches(
 
 
 def test_existing_submit_remains_replayable_after_disable(
-    foundation: Foundation, gateway: LiveGateway
+    foundation: Foundation, enforced_gateway: LiveGateway
 ) -> None:
     db = foundation.database
-    create_binding(db.admin, DEFINITION)
-    db.query("UPDATE speech_binding_revisions SET revision_id='binding-test'")
-    db.query(
-        "INSERT INTO speech_publications (kind,object_id,revision,revision_id,published_at_us) "
-        "VALUES ('binding','tts-quality','1','binding-test',1)"
-    )
-    # 网关侧的授权面:绑定屏障 + 键锁行(两者在部署里由 provision-roles 一起下发)。
-    for statement in (
-        *gateway_binding_barrier_grants(db.schema, foundation.gateway_role),
-        *gateway_keyed_lock_grants(db.schema, foundation.gateway_role),
-    ):
-        db.query(statement)
-    gateway.ledger._enforce_binding_barrier = True
+    gateway = enforced_gateway
     identity = identity_for(LEASE, submit_intent_id="intent-http")
     command = contract_command()
     assert gateway.submit(identity, command).status_code == 200
@@ -136,7 +134,7 @@ def test_existing_submit_remains_replayable_after_disable(
 
 @pytest.mark.parametrize("different_request", [False, True])
 def test_submit_waiting_for_disable_recovers_concurrent_original_identity(
-    foundation: Foundation, gateway: LiveGateway, different_request: bool
+    foundation: Foundation, enforced_gateway: LiveGateway, different_request: bool
 ) -> None:
     from dataclasses import replace
     from datetime import UTC, datetime
@@ -150,19 +148,7 @@ def test_submit_waiting_for_disable_recovers_concurrent_original_identity(
     from speechnexus_gateway.infrastructure.submit_sql import create_submit_in_transaction
 
     db = foundation.database
-    create_binding(db.admin, DEFINITION)
-    db.query("UPDATE speech_binding_revisions SET revision_id='binding-test'")
-    db.query(
-        "INSERT INTO speech_publications (kind,object_id,revision,revision_id,published_at_us) "
-        "VALUES ('binding','tts-quality','1','binding-test',1)"
-    )
-    # 网关侧的授权面:绑定屏障 + 键锁行(两者在部署里由 provision-roles 一起下发)。
-    for statement in (
-        *gateway_binding_barrier_grants(db.schema, foundation.gateway_role),
-        *gateway_keyed_lock_grants(db.schema, foundation.gateway_role),
-    ):
-        db.query(statement)
-    gateway.ledger._enforce_binding_barrier = True
+    gateway = enforced_gateway
     command = contract_command()
     identity = replace(
         identity_for(LEASE, submit_intent_id="intent-http"), command_digest=command_digest(command)

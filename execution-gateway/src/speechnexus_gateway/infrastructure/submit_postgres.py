@@ -760,7 +760,12 @@ class PostgresSubmissionLedger:
         return self._run(
             read_only=False,
             work=lambda cursor: redact_execution_command_in_transaction(
-                cursor, permit, clock=cast(_DeadlineCursor, cursor).clock
+                cursor,
+                permit,
+                clock=cast(_DeadlineCursor, cursor).clock,
+                read_realtime_pin=has_realtime_submit_pin
+                if self._enforce_binding_barrier
+                else None,
             ),
         )
 

@@ -294,6 +294,37 @@ async def _settle_once(
 
 
 @pytest.mark.asyncio
+async def test_unsubmitted_asr_lease_is_retained_until_its_deadline(
+    admission_database: AdmissionDatabase,
+) -> None:
+    admission = admission_database
+    db = admission.runtime.foundation.database
+    _grant_writer(admission)
+    result = _admitted(admission, "request-asr-before-submit")
+    route = {
+        "lease_id": result.lease_id,
+        "gateway_id": result.gateway_id,
+        "host_node_id": result.host_node_id,
+    }
+
+    assert await _settle_once(db, **route) == (0, 0, 0)
+    assert db.query(
+        "SELECT lease_state FROM admission_leases WHERE lease_id=%s", (result.lease_id,)
+    ) == [{"lease_state": "reserved"}]
+    assert db.query(
+        "SELECT settled_at_us FROM speech_asr_settlement WHERE lease_id=%s", (result.lease_id,)
+    ) == [{"settled_at_us": None}]
+
+    # Move only the isolated fixture past the deadline so the test needs no sleep.
+    db.query("UPDATE admission_leases SET deadline_at_us=1 WHERE lease_id=%s", (result.lease_id,))
+    assert await _settle_once(db, **route) == (1, 1, 0)
+    assert db.query(
+        "SELECT lease_state FROM admission_leases WHERE lease_id=%s", (result.lease_id,)
+    ) == [{"lease_state": "released"}]
+    assert await _settle_once(db, **route) == (0, 0, 0)
+
+
+@pytest.mark.asyncio
 async def test_succeeded_without_engine_terminal_response_stays_occupied(
     admission_database: AdmissionDatabase,
 ) -> None:

@@ -473,6 +473,7 @@ class JobRoleProvisioningTests(unittest.TestCase):
                 "cancellation_reconciliation_grants",
                 "deletion_plan_grants",
                 "deletion_execution_grants",
+                "realtime_tts_deletion_grants",
             ),
             "dispatch": (
                 "job_runtime_grants",

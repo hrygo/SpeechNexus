@@ -16,9 +16,9 @@ for either (#1291):
 Both are silent until the receipt runs out, which is the failure #1253/#1286 already
 spent a round on. This script removes the literal from the operator's hands:
 
-    # after a generation change, before the gateway is restarted
+    # after a generation change, use the credential-free input
     SPEECHNEXUS_DATABASE_URL=... python3 deploy/cluster/render-endpoint.py \
-        --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
+        --file "$engine_target_input"
 
     # in any check: exit 1 when the file disagrees with the ledger
     ... --file ... --check
@@ -26,6 +26,16 @@ spent a round on. This script removes the literal from the operator's hands:
 ``--check`` is the drift detector: it reads the ledger and the file and answers
 whether they agree, so a stale file is a failed check rather than a puzzling
 ``stale_instance_generation`` in the gateway log. It never writes.
+
+For each new generation, render the credential-free target, then derive its
+credential before staging the private descriptor.
+
+For ``asr-realtime`` and ``tts-realtime``, the ledger also verifies the node,
+Gateway, pool and binding pins for the explicitly configured instance. The head
+can already identify a preparing generation. Runtime readiness and pool owner
+authority are checked separately at admission. Render a realtime descriptor's
+generation in the credential-free input, then obtain credentials for that exact
+generation before staging the final private descriptor.
 """
 
 from __future__ import annotations
@@ -36,11 +46,21 @@ import os
 import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
+from shlex import quote
 from typing import Any
 
 DEFAULT_SCHEMA = "speech"
 
 _GENERATION_QUERY = "SELECT current_generation FROM runtime_instance_heads WHERE instance_id = %s"
+_REALTIME_HEAD_QUERY = (
+    "SELECT h.current_generation, e.host_node_id, e.gateway_id, e.pool_id, e.binding_revision_id "
+    "FROM runtime_instance_heads AS h JOIN engine_instances AS e "
+    "ON e.instance_id = h.instance_id AND e.instance_generation = h.current_generation "
+    "WHERE h.instance_id = %s"
+)
+_REALTIME_POOLS = ("asr-realtime", "tts-realtime")
+_ROUTING_FIELDS = ("host_node_id", "gateway_id", "pool_id", "binding_revision_id")
+_CREDENTIAL_FREE_FIELDS = {"protocol", "target", "address", "port", "served_model"}
 
 
 class LedgerError(RuntimeError):
@@ -57,8 +77,8 @@ def generation_from_head(head: Mapping[str, Any] | None) -> int:
     if head is None:
         raise LedgerError("the ledger has no head row for this instance")
     generation = head.get("current_generation")
-    if not isinstance(generation, int) or generation < 1:
-        raise LedgerError(f"the ledger's current_generation is not a generation: {generation!r}")
+    if type(generation) is not int or generation < 1:
+        raise LedgerError("the ledger's current_generation is invalid")
     return generation
 
 
@@ -72,6 +92,11 @@ def with_generation(document: Mapping[str, Any], generation: int) -> dict[str, A
     target = document.get("target")
     if not isinstance(target, Mapping):
         raise LedgerError("the endpoint document has no target object")
+    if "bearer_token" in document and disagreements(document, generation):
+        raise LedgerError(
+            "generation changes require a credential-free controlled input. "
+            "Derive authentication for that generation before staging the final descriptor."
+        )
     rewritten = dict(document)
     rewritten["target"] = {**target, "instance_generation": generation}
     return rewritten
@@ -83,7 +108,7 @@ def disagreements(document: Mapping[str, Any], generation: int) -> list[str]:
     if not isinstance(target, Mapping):
         return ["the endpoint document has no target object"]
     recorded = target.get("instance_generation")
-    if recorded == generation:
+    if type(recorded) is int and recorded == generation:
         return []
     return [
         f"target.instance_generation is {recorded!r}, the ledger's current_generation "
@@ -100,14 +125,20 @@ def check_report(
 ) -> dict[str, Any]:
     """The one-line JSON the scheduled check prints, in agreement and in drift.
 
-    ``repair`` is a command an operator can paste, not a description: the alarm is
-    only useful if reading it is enough to fix the state (#1280). The file is
-    rewritten from the ledger, never the other way round -- the ledger is the
-    definition point.
+    Authenticated endpoints require a new credential after a generation change.
     """
     target = document.get("target")
     recorded = target.get("instance_generation") if isinstance(target, Mapping) else None
     instance_id = target.get("instance_id") if isinstance(target, Mapping) else None
+    command = f"python3 deploy/cluster/render-endpoint.py --file {quote(str(path))}"
+    repair = f"{command} && {command} --check"
+    if "bearer_token" in document or (
+        isinstance(target, Mapping) and target.get("pool_id") in _REALTIME_POOLS
+    ):
+        repair = (
+            "verify the placement pins, render a credential-free input and derive authentication "
+            f"for the ledger generation. Verify the final descriptor with {command} --check"
+        )
     return {
         "event": "endpoint_generation_drift" if disagreements else "endpoint_generation_ok",
         "file": str(path),
@@ -115,21 +146,45 @@ def check_report(
         "file_generation": recorded,
         "ledger_generation": ledger_generation,
         "problems": list(disagreements),
-        "repair": (
-            f"python3 deploy/cluster/render-endpoint.py --file {path} "
-            f"&& python3 deploy/cluster/render-endpoint.py --file {path} --check"
-        ),
+        "repair": repair,
     }
 
 
-def read_ledger_generation(*, database_url: str, schema: str, instance_id: str) -> int:
-    """Read the head row. Kept thin: the rules live in the pure functions above."""
+def _read_ledger_row(
+    query: str, *, database_url: str, schema: str, instance_id: str
+) -> Mapping[str, Any] | None:
     import psycopg  # imported here so the pure functions stay importable without a driver
 
     with psycopg.connect(database_url, autocommit=True, row_factory=psycopg.rows.dict_row) as conn:
         conn.execute("SELECT set_config('search_path', %s, false)", (f"{schema},pg_catalog",))
-        row = conn.execute(_GENERATION_QUERY, (instance_id,)).fetchone()
+        return conn.execute(query, (instance_id,)).fetchone()
+
+
+def read_ledger_generation(*, database_url: str, schema: str, instance_id: str) -> int:
+    """Read the head generation for a batch endpoint."""
+    row = _read_ledger_row(
+        _GENERATION_QUERY, database_url=database_url, schema=schema, instance_id=instance_id
+    )
     return generation_from_head(row)
+
+
+def read_realtime_ledger_generation(
+    *, database_url: str, schema: str, target: Mapping[str, Any]
+) -> tuple[int, list[str]]:
+    """Read the explicitly pinned instance's current generation and route from one snapshot."""
+    head = _read_ledger_row(
+        _REALTIME_HEAD_QUERY,
+        database_url=database_url,
+        schema=schema,
+        instance_id=target["instance_id"],
+    )
+    if head is None:
+        raise LedgerError("the ledger has no head row for this instance")
+    return generation_from_head(head), [
+        f"target.{field} disagrees with the ledger for the current generation"
+        for field in _ROUTING_FIELDS
+        if target.get(field) != head[field]
+    ]
 
 
 def _arguments(argv: Sequence[str]) -> argparse.Namespace:
@@ -172,24 +227,45 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         return 2
     schema = options.schema or os.environ.get("SPEECHNEXUS_DATABASE_SCHEMA") or DEFAULT_SCHEMA
-    document = json.loads(options.file.read_text(encoding="utf-8"))
+    try:
+        document = json.loads(options.file.read_text(encoding="utf-8"))
+    except (OSError, ValueError, RecursionError) as _error:
+        print(f"{options.file}: could not read endpoint JSON", file=sys.stderr)
+        return 2
+    if not isinstance(document, Mapping):
+        print(f"{options.file}: the endpoint document must be a JSON object", file=sys.stderr)
+        return 2
     target = document.get("target")
     if not isinstance(target, Mapping) or not target.get("instance_id"):
         print(f"{options.file}: no target.instance_id to look up", file=sys.stderr)
         return 2
+    realtime = target.get("pool_id") in _REALTIME_POOLS
+    routing_problems: list[str] = []
     try:
-        generation = read_ledger_generation(
-            database_url=database_url,
-            schema=schema,
-            instance_id=str(target["instance_id"]),
-        )
+        if realtime:
+            recorded = target.get("instance_generation")
+            if (
+                document.get("protocol") != "vllm_api_key_v1"
+                or not isinstance(target["instance_id"], str)
+                or (recorded is not None and (type(recorded) is not int or recorded < 1))
+            ):
+                raise LedgerError("invalid controlled realtime endpoint identity")
+            generation, routing_problems = read_realtime_ledger_generation(
+                database_url=database_url, schema=schema, target=target
+            )
+        else:
+            generation = read_ledger_generation(
+                database_url=database_url,
+                schema=schema,
+                instance_id=str(target["instance_id"]),
+            )
     except LedgerError as error:
         print(f"{options.file}: {error}", file=sys.stderr)
         return 1
-    except Exception as error:  # any driver error means "cannot answer"
-        print(f"{options.file}: the ledger is unreadable: {error}", file=sys.stderr)
+    except Exception:  # Driver diagnostics can contain connection parameters.
+        print(f"{options.file}: the ledger is unreadable", file=sys.stderr)
         return 1
-    problems = disagreements(document, generation)
+    problems = routing_problems + disagreements(document, generation)
     if options.check:
         if options.json:
             print(
@@ -211,7 +287,25 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 1
         print(f"{options.file}: instance_generation {generation} agrees with the ledger")
         return 0
-    rewritten = with_generation(document, generation)
+    if routing_problems:
+        for problem in routing_problems:
+            print(f"{options.file}: {problem}", file=sys.stderr)
+        return 1
+    if realtime and (
+        document.keys() != _CREDENTIAL_FREE_FIELDS
+        or target.keys() - {"instance_id", "instance_generation", *_ROUTING_FIELDS}
+    ):
+        print(
+            f"{options.file}: realtime generation requires a credential-free controlled input. "
+            "Derive authentication for that generation before staging the final descriptor.",
+            file=sys.stderr,
+        )
+        return 1
+    try:
+        rewritten = with_generation(document, generation)
+    except LedgerError as error:
+        print(f"{options.file}: {error}", file=sys.stderr)
+        return 1
     options.file.write_text(
         json.dumps(rewritten, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )

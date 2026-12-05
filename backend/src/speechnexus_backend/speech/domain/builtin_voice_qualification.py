@@ -7,6 +7,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from speechnexus_portable_sql.realtime_fence import (
+    QUALIFICATION_REALTIME_PROBE_TEXT,
+    QUALIFICATION_REALTIME_SAMPLE_RATE_HZ,
+    QUALIFICATION_REALTIME_TERMINAL_EVENTS,
+)
+
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _DIGITS = re.compile(r"[1-9][0-9]{0,18}\Z")
 _FIELDS = frozenset(
@@ -66,6 +72,12 @@ _PROBE_CHECKS = frozenset(
     }
 )
 _PROBE_VERIFIER = ("builtin-customvoice-v1", "1")
+MANAGED_PCM_VERIFIER = ("builtin-customvoice-realtime-pcm-v1", "1")
+MANAGED_PCM_REQUIRED_CHECKS = (_PROBE_CHECKS - {"wav_complete"}) | {
+    "pcm_complete",
+    "pcm_cancel_after_first_frame",
+}
+_MANAGED_PCM_FIELDS = _FIELDS | {"managed_realtime_pcm"}
 
 # The operator-attested variant replaces the probe evidence digest with the
 # digest of the declaration bundle and carries the attestation that produced it.
@@ -106,6 +118,17 @@ _OPERATOR_ATTESTATION_FIELDS = frozenset(
 )
 
 
+def managed_pcm_capabilities() -> dict[str, Any]:
+    """The two fixed probes certify one bounded PCM capability."""
+    return {
+        "languages": ["en"],
+        "sample_rates_hz": [QUALIFICATION_REALTIME_SAMPLE_RATE_HZ],
+        "audio_formats": ["pcm"],
+        "modes": ["chunked"],
+        "max_input_codepoints": len(QUALIFICATION_REALTIME_PROBE_TEXT),
+    }
+
+
 @dataclass(frozen=True, slots=True)
 class BuiltinVoiceFacts:
     """Validation is structural; only a separate trusted producer may attest facts."""
@@ -117,11 +140,14 @@ class BuiltinVoiceFacts:
         if type(v) is not dict:
             raise ValueError("incomplete qualification facts")
         if set(v) == _OPERATOR_FIELDS:
-            operator = True
             digest_fields, free_fields = _OPERATOR_DIGEST_FIELDS, _OPERATOR_FIELDS
+            expected_verifier, required = _OPERATOR_VERIFIER, _OPERATOR_CHECKS
+        elif set(v) == _MANAGED_PCM_FIELDS:
+            digest_fields, free_fields = _DIGEST_FIELDS, _MANAGED_PCM_FIELDS
+            expected_verifier, required = MANAGED_PCM_VERIFIER, MANAGED_PCM_REQUIRED_CHECKS
         elif set(v) == _FIELDS:
-            operator = False
             digest_fields, free_fields = _DIGEST_FIELDS, _FIELDS
+            expected_verifier, required = _PROBE_VERIFIER, _PROBE_CHECKS
         else:
             raise ValueError("incomplete qualification facts")
         for name in free_fields - {
@@ -131,6 +157,7 @@ class BuiltinVoiceFacts:
             "checked_at_us",
             "expires_at_us",
             "attestation",
+            "managed_realtime_pcm",
         }:
             if not isinstance(v[name], str) or not v[name] or len(v[name]) > 512:
                 raise ValueError("invalid qualification fact")
@@ -150,19 +177,19 @@ class BuiltinVoiceFacts:
             raise ValueError("invalid qualification validity")
         checks = v["required_checks"]
         verifier = (v["verifier_id"], v["verifier_version"])
-        expected_verifier = _OPERATOR_VERIFIER if operator else _PROBE_VERIFIER
-        required = _OPERATOR_CHECKS if operator else _PROBE_CHECKS
         if verifier != expected_verifier:
             raise ValueError("unsupported verifier")
         if not isinstance(checks, list) or len(checks) != len(required) or set(checks) != required:
             raise ValueError("invalid required checks")
-        if operator:
+        if verifier == _OPERATOR_VERIFIER:
             self._require_attestation(v)
         if type(v["qualified_capabilities"]) is not dict:
             raise ValueError("invalid qualified capabilities")
         document = v["public_document"]
         if type(document) is not dict:
             raise ValueError("invalid voice document")
+        if verifier == MANAGED_PCM_VERIFIER:
+            self._require_managed_pcm(v)
         if document.get("source") != {
             "type": "builtin",
             "draft_id": None,
@@ -189,6 +216,39 @@ class BuiltinVoiceFacts:
             "checked_at_us"
         ]:
             raise ValueError("voice validation time mismatch")
+
+    @staticmethod
+    def _require_managed_pcm(v: dict[str, Any]) -> None:
+        authority = v["managed_realtime_pcm"]
+        caps = managed_pcm_capabilities()
+        if (
+            type(authority) is not dict
+            or set(authority) != {"fencing_token", "observations"}
+            or not isinstance(authority["fencing_token"], str)
+            or not _DIGITS.fullmatch(authority["fencing_token"])
+            or v["qualified_capabilities"] != caps
+            or v["public_document"].get("capabilities") != caps
+        ):
+            raise ValueError("invalid managed PCM qualification facts")
+        observations = authority["observations"]
+        if type(observations) is not dict or set(observations) != set(
+            QUALIFICATION_REALTIME_TERMINAL_EVENTS
+        ):
+            raise ValueError("invalid managed PCM observation references")
+        authorization_ids = set()
+        for reference in observations.values():
+            if (
+                type(reference) is not dict
+                or set(reference) != {"authorization_id", "evidence_digest"}
+                or not isinstance(reference["authorization_id"], str)
+                or not 1 <= len(reference["authorization_id"]) <= 128
+                or not isinstance(reference["evidence_digest"], str)
+                or not _DIGEST.fullmatch(reference["evidence_digest"])
+            ):
+                raise ValueError("invalid managed PCM observation reference")
+            authorization_ids.add(reference["authorization_id"])
+        if len(authorization_ids) != len(observations):
+            raise ValueError("managed PCM requires distinct observations")
 
     @staticmethod
     def _require_attestation(v: dict[str, Any]) -> None:

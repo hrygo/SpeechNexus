@@ -15,6 +15,18 @@ from typing import Any, Protocol
 
 import httpx
 
+from speechnexus_node_controller.domain.intents import NativeRuntimeIdentity
+
+
+def _started_at(container_id: str, value: object) -> str | None:
+    """Accept a real daemon start and retain its nanoseconds for comparison."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return NativeRuntimeIdentity(container_id, container_id, value).started_at
+    except ValueError:
+        return None
+
 
 class DockerUnavailableError(Exception):
     """The daemon socket did not answer."""
@@ -53,6 +65,8 @@ class ContainerState:
     command: tuple[str, ...] | None = field(default=None, repr=False)
     environment: tuple[str, ...] = field(default=(), repr=False)
     image_id: str | None = None
+    started_at: str | None = None
+    restarting: bool = False
 
 
 class DockerEngineApi(Protocol):
@@ -195,7 +209,7 @@ class DockerApi:
         return ContainerState(
             container_id=container_id,
             status=str(state.get("Status", "unknown")),
-            running=bool(state.get("Running", False)),
+            running=state.get("Running") is True,
             exit_code=state.get("ExitCode") if isinstance(state.get("ExitCode"), int) else None,
             labels={str(key): str(value) for key, value in labels.items()},
             network_addresses=_network_addresses(payload),
@@ -216,6 +230,12 @@ class DockerApi:
                 else ()
             ),
             image_id=payload.get("Image"),
+            started_at=(
+                _started_at(container_id, state.get("StartedAt"))
+                if payload.get("Id") == container_id
+                else None
+            ),
+            restarting=state.get("Restarting", False) is not False,
         )
 
     def wait_container(self, container_id: str, *, timeout_seconds: float) -> int:

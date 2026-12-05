@@ -23,7 +23,9 @@ date: 2026-10-23
 | SpeechNexus 增强层 | 音色创作、版本 / 预设、durable Job、能力 / 资源、管理；实时 nexus 扩展 | 公开增强 DTO / SDK；不依赖工作台 |
 | 工作台应用层 | 项目、会议 / 助手 / 提词 / 有声书编排 | 可选 `/v1/workbench` 和契约声明的 `/v2/workbench`；不宣称 OpenAI 兼容 |
 
-Realtime 契约定义两条连接路径：预创建 SpeechNexus 会话后使用 `session_id`，或标准 SDK 直接以 `model` 打开仅转写的兼容会话。当前生产组合根尚未装配公开 Realtime WebSocket 路由及真实实时执行链；下文的实时协议与示例描述目标，不证明入口可用。两种路径都只兼容本文声明的 ASR 事件和配置子集；不承诺依赖 `response.*`、conversation history 或 tool call 的 OpenAI Realtime 客户端无修改可用。音色设计 / 克隆不冒充标准 speech 参数。完整 SDK 调用与增强边界见 [OpenAI 兼容与增强边界](openai-compatibility.md)。
+Realtime 契约定义预创建会话的 `session_id` 入口和标准 SDK 的 `model` 转写入口。生产组合根可显式启用 `session_id` 入口，
+经公开 TLS WebSocket 使用已审批的 ASR、TTS 或双工配方。ASR 使用 `asr_review`，可配置 `asr_preview` 提供提交前预览。
+`model` 转写入口属于目标协议范围。标准兼容范围以本文声明的 ASR 事件和字段为准。[OpenAI 兼容与增强边界](openai-compatibility.md)
 
 ```text
 SpeechCommand
@@ -145,7 +147,7 @@ ASR `input` 的目标是只接受所选工作空间存在、功能策略允许�
 
 `GET /v1/nexus/pronunciation-sets` 与 `POST /v1/nexus/pronunciation-sets` 由独立的 `pronunciation_sets` 契约面提供：列表按 `id` 键集分页，`head_revision` 是家族最新不可变修订，`status` 只在该精确修订存在 `speech_publications` 行时为 `published`（空集合为 200）；创建默认 `publish: true`，在同一事务写入不可变修订、发布账本行和选中 head，失败全回滚，`publish: false` 只写私有草稿。未配置发布身份时，无已提交回执的新发布请求在落库前返回 422 `pronunciation_publication_not_supported`；已提交发布按相同幂等键重放仍返回 200（只读命令回执，不新写修订或账本），并发双击发布只有一个 CAS 赢家。默认指针选择、TTS 消费和发布状态的准入过滤仍未实现，这两条路由只在成功发布时构成该修订的发布事实，不构成执行资格证据。
 
-TTS Job 可选 `model_binding={id,revision}` 固定精确版本：新意图要求该版本是当前已发布、未退役的权威指针，支持 `tts_file`，且其逻辑模型与 `model` 一致；不满足时明确拒绝，不回退其他版本。省略时当前实现将 `model` 作为 binding 对象 ID，选择其当前未退役发布版本。相同幂等键的原请求先按原身份重放，即使发布指针后来改变；结果未知时保留原键和完整请求协调，不能更换版本重试。Job 已接受不证明已执行；生产派发 planner 已在派发运行时装配（`backend/src/speechnexus_backend/job_dispatch_runtime.py:318`），完整异步链仍须在真实部署联验，见[公开 Job 派发器](../components/production-jobs.md#公开-job-派发器del-96-第一步)。以下是契约形状示例，资源和时间均为示意。
+TTS Job 可选 `model_binding={id,revision}` 固定精确版本：新意图要求该版本是当前已发布、未退役的权威指针，支持 `tts_file`，且其逻辑模型与 `model` 一致；不满足时明确拒绝，不回退其他版本。省略时当前实现将 `model` 作为 binding 对象 ID，选择其当前未退役发布版本。相同幂等键的原请求先按原身份重放，即使发布指针后来改变；结果未知时保留原键和完整请求协调，不能更换版本重试。Job 已接受不证明已执行；生产派发 planner 已在派发运行时装配（`backend/src/speechnexus_backend/job_dispatch_runtime.py:311`），完整异步链仍须在真实部署联验，见[公开 Job 派发器](../components/production-jobs.md#公开-job-派发器del-96-第一步)。以下是契约形状示例，资源和时间均为示意。
 
 ```json
 {
@@ -175,7 +177,7 @@ TTS Job 可选 `model_binding={id,revision}` 固定精确版本：新意图要�
 
 `status` 取值为 `queued | running | retry_wait | cancelling | succeeded | failed | cancelled | expired`；cleanup_state 单独报告 not_required / pending / complete / quarantined，未清理的 Operation 以引用返回。取消确认超时为 failed / cancellation_unconfirmed，资源继续隔离，旧执行清理前 retry 返回 execution_cleanup_pending。
 
-`result` 始终存在，非 `succeeded` 状态必须为 null。成功时其判别字段 `kind` 必须与 Job 一致：ASR 返回 transcript Artifact，TTS 返回 audio Artifact，音色 design / clone 返回 draft revision 与 preview Artifact，voice preview 返回 preview Artifact，voice validation 返回完整校验结果与 validation-report Artifact；所有成功结果都携带 receipt。`artifacts` 至少包含结果引用的主产物，结果内 Artifact ID 必须引用 `artifacts` 中的同 kind 项。输入过期或任务超过执行前队列期限，转为 `expired` 且 `cleanup_state=not_required`；成功结果达到保留期限时仍保留成功终态，只将 artifact 标为过期；读取该 Job 时 `artifacts` 仍按已提交且可服务的 Artifact 投影，因此内容已过期或被清理的既有 Job 读取返回 `503 artifact_service_unavailable`，终态与结果引用不被改写，也不重建内容。
+`result` 始终存在，非 `succeeded` 状态必须为 null。成功时其判别字段 `kind` 必须与 Job 一致：ASR 返回 transcript Artifact，TTS 返回 audio Artifact，音色 design / clone 返回 draft revision 与 preview Artifact，voice preview 返回 preview Artifact，voice validation 返回完整校验结果与 validation-report Artifact；所有成功结果都携带 receipt。`artifacts` 至少包含结果引用的主产物，结果内 Artifact ID 必须引用 `artifacts` 中的同 kind 项。输入过期或任务超过执行前队列期限，转为 `expired` 且 `cleanup_state=not_required`；成功结果达到保留期限时仍保留成功终态，只将 artifact 标为过期；读取该 Job 时 `artifacts` 仍按已提交且可服务的 Artifact 投影，因此内容已过期或被清理的既有 Job 读取返回 `503 job_unavailable`，终态与结果引用不被改写，也不重建内容。
 
 已提交 Artifact 与 Job 结果共享同一 receipt；`JobArtifact.artifact_id` 在单个成功结果中唯一，结果引用的主 Artifact 必须存在、kind 匹配且 `receipt_id` 等于结果 receipt。Artifact / JobArtifact / SavedAsset / ExportArtifact 的内容字节数必须大于零，不能用空文件冒充已提交制品。`job.succeeded` 也须满足这些跨数组规则；生产者须在写入事件前校验，当前证据及 schema 覆盖限制见 §1.6。
 
@@ -368,7 +370,18 @@ preview / validation 的 input 固定 voice_draft_id / draft_revision；preview 
 
 创建会话时提交可选 workspace_id / client_reference、profile、modalities（asr、tts 或两者）、逻辑模型和输出需求。REST 校验部署入口、参数、资源状态、版本与能力，固定配置并建立 created 会话；未在 `expires_in_s` 内连接即过期，该值允许 5–300 秒，默认 30 秒。此时不占推理槽。
 
+会话 REST 在显式装配 PostgreSQL 服务时支持创建、读取和未准入取消。创建固定生产级已发布 profile、精确模型绑定及发布证据，
+当前可创建的会话使用 24 kHz 单声道 PCM，ASR 使用手动分段和整段复核，TTS 使用已核准的固定音色。创建与取消按 `(deployment_id, workspace_id, operation_family, key)`
+写入原回执，同键同请求重放返回原状态。同键异请求返回 `409 idempotency_conflict`。未知写入结果仅允许带原键重放，
+无键返回不可重试的 `409 realtime_session_keyless_outcome_unknown`。连接期限由 PostgreSQL 时间判定；未准入取消可在同一事务关闭并返回 200。
+默认部署的 REST 返回 `403 realtime_feature_disabled`。显式装配的部署可使用预创建会话连接 `/v1/realtime`。双工还需提供审核固定的双工 profile 与两份独立执行配方。ASR 与 TTS 可分布在不同宿主，准备和私有 WSS 均使用各阶段原准入记录的 Gateway 与宿主。部署配置见[集群手册](../../deploy/cluster/README.md#公开实时会话准入配置)。
+
 标准 OpenAI Realtime SDK 可省略 REST 会话创建，直接连接 `/v1/realtime?model={model}`。该兼容模式只建立 transcription-only 会话，使用部署默认工作空间、ASR 预设和音频格式；连接握手时完成准入并返回标准 `session.created`。它不接受 TTS、nexus 假设 / 辅助事件或双工能力。需要固定 profile、workspace、音色或 TTS 时，调用方必须先创建 nexus 会话。连接请求必须且只能提供 `session_id` 或 `model` 之一；`session_id` 是路由标识，不是凭据，服务密钥通过 Authorization 头传递，不放在 URL 中。
+
+标准模式的公开名称、预设和模型绑定版本由 `SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS` 固定，PCM 按原手动分段配方进入复核。
+`session.update` 可以确认已生效的配置；改动模型、PCM 格式或启用 VAD 时按现有事件返回错误。标准客户端在复核已结束时以
+`1000` 正常关闭 WebSocket，原会话执行持久 `drain`。断线或复核仍在途时由原连接的清理路径协调。关闭回执丢失时沿用原会话和 `drain`。
+整体终态与结算可用 `session.created` 返回的会话 ID 经 REST 读回。
 
 首期浏览器无登录 cookie、access token 或用户会话，使用同源入口并校验 WebSocket Origin / Host；SDK 直接连接部署地址。若部署选择共享服务密钥，SDK 使用 Authorization Bearer，浏览器经同源部署代理注入服务端凭据。密钥不进入 URL、页面包、localStorage、日志或 WS 子协议。session_id 只用于路由；连接时检查存在性、工作空间、过期和是否已有活跃连接，不把它当作用户所有权或隐式秘密。
 
@@ -383,13 +396,36 @@ created → admitting → active → draining → closed
 
 会话 REST 投影必须让生命周期与清理事实同时可判定：`created` / `admitting` 返回非空 `connection_url`、`cleanup_state=not_required`、无终态 operation、`closed_at=null`；`active` / `draining` 仍返回连接地址但 `cleanup_state=pending`。`closed` / `failed` / `expired` 的 `connection_url` 为 null 且 `closed_at` 非空；`expired` 固定 `cleanup_state=not_required` 且没有终态 operation。`failed` 必须带结构化 `error`，其余状态 `error=null`；失败前后资源清理仍分别使用 not_required / pending / complete / quarantined，不由会话状态替代。终态 operation 的 `succeeded` 必须引用 receipt；`cancelled` 仍只允许 not_required / complete。`terminal_operations` 中的 operation_id 必须唯一，且每条引用必须解析为同一 session_id 的 Operation；kind、status、cleanup_state 与成功 receipt id 必须和 Operation 投影完全一致。生产者不能在会话中嵌入其他会话或仅存在于事件中的临时 Operation。会话 schema 只校验引用结构及部分状态组合，无法核验 ID 唯一性和跨资源归属 / 投影一致性；契约测试的辅助检查不证明生产者已实现这些验证。
 
+ASR 配方以原会话准入连接关联一个 Operation。原配方所需的 Gateway 流全部确认 `stream.opened` 后，公开流发送一次
+`nexus.session.ready`。REST 观察到任一原 ASR 阶段的有效原生派发后投影 `active` 与 `Operation.running`。配方包含
+`asr_preview` 时，已接受的 PCM 按公开样本时钟送往独立预览阶段。达到原准入窗后，开放段的 `nexus.transcription.hypothesis`
+带识别前缀区间、稳定的 `segment_id` 与 `item_id`、单调递增的修订。提交沿用这两个 ID，由已有 `asr_review` 阶段处理冻结的段，
+并以该阶段核验后的结果发布终稿。
+
+持久 `drain` 阻止新段派发，原连接仍可接收已经派发且终态经核验的段终稿。WebSocket 在关闭回复窗口内先转发可取得的段终稿，
+再按原租约和配方额度的结算状态发出 `nexus.operation.done` 与 `nexus.session.closed`。ASR Operation 等待完整 ASR 配方的原租约
+结算，由复核阶段的有效事实决定终态及成功回执。`GET /v1/nexus/operations/{operation_id}` 和会话终态引用共用持久停止事实。
+成功回执使用固定的公开配置与原复核执行证据生成稳定标识，未知的引擎观测值列入 `unknown`。回复窗口到期或传输中断后，
+客户端可通过原会话和 Operation ID 恢复终态。段文本只走原流。
+
+双工在同一个公开 WebSocket 使用统一的事件 `seq`，各方向沿用各自的媒体时钟和额度。全部阶段共享原准入尝试，ASR 和 TTS 各有
+可查询的公开 Operation ID。TTS 音频传输结束后，会话仍接收 ASR 命令。会话级 `nexus.session.close` 作用于全部阶段，
+WebSocket 与 REST 都从对应的停止和释放事实投影终态。
+
+`nexus.tts.cancel` 取消当前 `utterance_id` 对应的原 TTS 阶段。调用方也可对其公开 Operation 发送无正文的 `POST /v1/nexus/operations/{operation_id}/cancellations`。取消持久受理后，Gateway 拒绝该阶段的新工作，ASR 继续运行。已签发原生发送许可时，TTS 租约等待原实例代次的可信停止及释放证据。通过 `nexus.operation.done` 或原 Operation 读回独立终态。命令与重放的细节见 [实时事件契约](../../contracts/realtime-events.schema.json) 和 [公开 HTTP 契约](../../contracts/speech-openapi.yaml)。
+
 ### 2.2 标准子集与命名空间
 
 ASR 客户端事件仅支持 `session.update`、`input_audio_buffer.append`、`input_audio_buffer.commit`、`input_audio_buffer.clear`。ASR 服务端事件支持 `session.created`、`session.updated`、`input_audio_buffer.committed`、`input_audio_buffer.cleared`、可用时的 `input_audio_buffer.speech_started` / `input_audio_buffer.speech_stopped`、`conversation.item.input_audio_transcription.delta`、`conversation.item.input_audio_transcription.completed`、`conversation.item.input_audio_transcription.failed` 与 `error`。下文 completed / failed 在明确 ASR 语境中是上述完整名称的简称。[官方事件参考](https://developers.openai.com/api/reference/resources/realtime/server-events)
 
 `session.update` 仅接受声明的 transcription 字段：`session.type=transcription` 及 `session.audio.input` 下的 `format`、`transcription`、`turn_detection`；PCM 投影为 `{type: "audio/pcm", rate: 24000}`，与当前 OpenAI Realtime transcription session 形状一致。`session.created` / `session.updated` 回显 `object=realtime.transcription_session` 的同一形状，并把绑定、profile、limits 与 config revision 放在可选 `nexus` 对象。与 `nexus.session.update` 映射到同一个配置命令，禁止两套配置状态。首期 active 会话仅允许 ASR 策略白名单在下一段边界变更，固定模型、音色、格式 / 采样率与 TTS 配方不可热换；标准事件未带 expected revision 时由单连接内串行命令按当前 revision 处理。回显实际 config_revision 与生效段，尚未生效的值不能用于当前段。P0 固化字段 schema，不接受未声明的 `include`、`response.*`、conversation history、semantic VAD 或 tool call 事件。[官方客户端字段](https://developers.openai.com/api/reference/resources/realtime/client-events)
 
-`commit` 表示关闭当前输入段并请求其最终结果；`clear` 只丢弃尚未提交的输入缓冲，不撤销已接受的 operation。重复 commit 用客户端 event_id 去重，无新音频且不是已知重试时返回 `empty_audio_buffer`。有实际音频但无语音时，最终 transcript 可以为空。`no_speech` 是设计上的原因语义，当前标准 completed 事件 schema 未声明 reason 字段；客户端不能依赖该字段，若需对外传递原因须先补齐契约。
+`commit` 表示关闭当前输入段并请求其最终结果。`clear` 丢弃当前开放输入缓冲及其预览，保留绝对样本水位和已提交结果。
+启用预览时，每次有效清空都结束该开放段，清空确认后新输入使用新的段 ID，旧段的迟到预览在转发前丢弃。
+重复同一清空命令返回相同服务端 `input_audio_buffer.cleared.event_id`，附当前输入 ACK，消费者据此去重。
+重复 commit 用客户端 event_id 去重，无新音频且未匹配原命令时返回 `empty_audio_buffer`。
+实际输入包含音频且无语音时，completed 可以携带空 `transcript`。`no_speech` 是设计中的原因语义。
+标准 completed 沿用契约字段，新增对外原因字段须更新契约。
 
 后端 vLLM Realtime 的事件形状、commit 顺序与输入格式不必与公开接口相同；adapter 转换而非透传。[vLLM 实时转写接口](https://docs.vllm.ai/en/stable/serving/online_serving/speech_to_text/#realtime-api)
 
@@ -419,9 +455,10 @@ TTS、可替换预览、辅助结果与资源控制使用下表的 SpeechNexus �
 | C→S `nexus.session.close` | `event_id`、`mode=drain/abort`；停止接收新 operation |
 | S→C `nexus.session.closed` | 会话终态、清理状态及 `operations` 引用；每项含 operation_id、kind、status 和可选 receipt_id，不包含各 operation 的 cleanup_state；schema 不保证列表完整 |
 
-公开事件 schema 只将 `text_credit` 定义为非负整数，未规定计量单位；字符额度是目标语义。当前工作台消费者保守地按 UTF-8 字节扣减并一次只允许一个未确认 append，多字节文本的可发送量因此可能低于字符额度。生产者和消费者须在正式实时链验收前明确并核对单位；内部执行文本流另有字符位置契约，不能直接混用。
+公开 `text_credit` 的计量见 [事件契约的 `TtsTextCredit`](../../contracts/realtime-events.schema.json)。例如 `甲😀` 消耗两个额度。工作台一次发送一个尚待确认的 append，JSON 消息仍受 UTF-8 字节上限约束。公开 `accepted_through_text_seq` 随已接受的 append 推进；内部执行流对 append、commit、finish 共用命令序列，并使用累计字符偏移和绝对额度。公开剩余额度从执行流可接受的剩余额度和公开缓冲约束取可用值，重放旧 ACK 不推进公开水位。
 
-事件 schema 在 `nexus.session.update.overrides` 中同时声明 `asr` 和 `tts` 的结构；这只验证字段形状，不能证明活动会话允许更改 TTS 配方。活动会话仍受上文的固定配置与 ASR 白名单限制，服务端须另行执行语义校验；公开 Realtime 路由尚未装配，该限制目前是目标要求。
+事件 schema 在 `nexus.session.update.overrides` 中同时声明 `asr` 和 `tts` 的结构。现行会话全程使用准入时固定的配置，
+运行中更新按上文的 ASR 白名单保留在目标协议范围。
 
 标准 OpenAI ASR server event 只保留 OpenAI 声明的字段（`event_id`、`item_id`、`content_index` 等），不附加 SpeechNexus 私有 envelope；客户端用 `item_id` 关联同一段的 completed / failed，通过 `nexus.operation.done` 取得整体 Operation 身份。所有 `nexus.*` server event 附 `event_id`、连接内递增 `seq`、`session_id`、`stream_epoch` 和时间；目标语义要求与命令有关的事件附 `client_event_id`，与执行有关的事件附 `operation_id`；基础事件 schema 将这两个字段设为可省略或 null；部分事件虽要求 `operation_id` 字段存在，仍允许 null。结构校验因此不能普遍证明关联存在，生产者和消费者须另行核验。nexus 客户端命令必带 event_id；标准 ASR 事件的 event_id 可省略，但省略时不能安全重发 append。带 event_id 的命令在会话生命周期内唯一，重复同内容返回原接受结果，重复不同内容拒绝。术语 `S→C` 和 `C→S` 只描述传输方向。
 

@@ -130,6 +130,56 @@
         }
       }
     },
+    "getRuntimeContinuityObservation": {
+      "path": "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation",
+      "method": "get",
+      "request": "HttpRequest_getRuntimeContinuityObservation",
+      "parameters": {
+        "path": {
+          "node_id": "string",
+          "intent_id": "string"
+        },
+        "query": {},
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_200",
+          "headers": {
+            "x-request-id": "string",
+            "cache-control": "string"
+          },
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_401",
+          "headers": {},
+          "json": true
+        },
+        "404": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_404",
+          "headers": {},
+          "json": true
+        },
+        "409": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_409",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_422",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getRuntimeContinuityObservation_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
     "getVerifiedInstanceStop": {
       "path": "/internal/v1/nodes/{node_id}/instances/{instance_id}/generations/{instance_generation}/verified-stop",
       "method": "get",
@@ -206,6 +256,13 @@
     "HttpResponse_getRuntimeQualificationObservation_404",
     "HttpResponse_getRuntimeQualificationObservation_409",
     "HttpResponse_getRuntimeQualificationObservation_422",
+    "HttpRequest_getRuntimeContinuityObservation",
+    "HttpResponse_getRuntimeContinuityObservation_200",
+    "HttpResponse_getRuntimeContinuityObservation_401",
+    "HttpResponse_getRuntimeContinuityObservation_404",
+    "HttpResponse_getRuntimeContinuityObservation_409",
+    "HttpResponse_getRuntimeContinuityObservation_422",
+    "HttpResponse_getRuntimeContinuityObservation_503",
     "HttpRequest_getVerifiedInstanceStop",
     "HttpResponse_getVerifiedInstanceStop_200",
     "HttpResponse_getVerifiedInstanceStop_401",
@@ -1125,6 +1182,44 @@
         }
       }
     },
+    "RuntimeContinuityObservationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation", "proof_kind", "served_model", "verified_at"],
+      "properties": {
+        "observation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuntimeQualificationObservationResponse"
+            },
+            {
+              "required": ["native_runtime_evidence"],
+              "properties": {
+                "native_runtime_evidence": {
+                  "type": "object"
+                }
+              }
+            }
+          ]
+        },
+        "proof_kind": {
+          "const": "vllm_native_model_directory_v1"
+        },
+        "served_model": {
+          "$ref": "#/$defs/External_internal_execution_control_openapi_yaml_served_model",
+          "description": "Exact private model alias matched in the authenticated model directory."
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Node time after the bounded authenticated catalog read and the final process identity check."
+        }
+      }
+    },
+    "External_internal_execution_control_openapi_yaml_served_model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
     "HttpRequest_submitRuntimeInstanceIntent": {
       "type": "object",
       "additionalProperties": false,
@@ -1460,6 +1555,148 @@
       "required": ["body"]
     },
     "HttpResponse_getRuntimeQualificationObservation_422": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeControlErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getRuntimeContinuityObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {
+            "node_id": {
+              "$ref": "#/$defs/Identifier"
+            },
+            "intent_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": ["node_id", "intent_id"],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": ["path"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            },
+            "cache-control": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeContinuityObservationResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeControlErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_404": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeControlErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeControlErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_422": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RuntimeControlErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getRuntimeContinuityObservation_503": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

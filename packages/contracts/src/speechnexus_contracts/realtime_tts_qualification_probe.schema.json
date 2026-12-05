@@ -1,0 +1,335 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RealtimeTtsQualificationProbeContracts",
+  "x-nexus-bindings-version": "1.0.0",
+  "x-nexus-entrypoints": ["RealtimeTtsQualificationAuthorization"],
+  "$defs": {
+    "Root": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "title": "RealtimeTtsQualificationAuthorization",
+      "description": "Single-use authority for one private managed PCM probe. The fixed session and two text events bind the original admission and Gateway send. Its evidence requires verification before builtin voice qualification can be published.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "purpose",
+        "authorization_id",
+        "source_approval_id",
+        "voice_id",
+        "voice_revision",
+        "voice_revision_id",
+        "native_speaker_id",
+        "binding_id",
+        "binding_revision_id",
+        "manifest_id",
+        "policy_revision_id",
+        "gateway_policy_digest",
+        "host_node_id",
+        "gateway_id",
+        "instance_id",
+        "instance_generation",
+        "operation_id",
+        "attempt_id",
+        "expires_at_us",
+        "manifest_digest",
+        "report_id",
+        "report_digest",
+        "model_artifact_digest",
+        "image_digest",
+        "template_id",
+        "template_config_digest",
+        "template_digest",
+        "controller_artifact_digest",
+        "controller_revision",
+        "native_authority",
+        "database",
+        "schema",
+        "installation_id",
+        "deployment_id",
+        "workspace_id",
+        "connection_id",
+        "session_id",
+        "fencing_token",
+        "mode",
+        "text_event_digests",
+        "session_plan"
+      ],
+      "properties": {
+        "purpose": {
+          "const": "builtin_voice_realtime_qualification"
+        },
+        "authorization_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_authorization_id"
+        },
+        "source_approval_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_source_approval_id"
+        },
+        "voice_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_voice_id"
+        },
+        "voice_revision": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_voice_revision"
+        },
+        "voice_revision_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_voice_revision_id"
+        },
+        "native_speaker_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_native_speaker_id"
+        },
+        "binding_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_binding_id"
+        },
+        "binding_revision_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_binding_revision_id"
+        },
+        "manifest_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_manifest_id"
+        },
+        "policy_revision_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_policy_revision_id"
+        },
+        "gateway_policy_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_gateway_policy_digest"
+        },
+        "host_node_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_host_node_id"
+        },
+        "gateway_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_gateway_id"
+        },
+        "instance_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_instance_id"
+        },
+        "instance_generation": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_instance_generation"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_operation_id"
+        },
+        "attempt_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_attempt_id"
+        },
+        "expires_at_us": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_expires_at_us"
+        },
+        "manifest_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_manifest_digest"
+        },
+        "report_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_report_id"
+        },
+        "report_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_report_digest"
+        },
+        "model_artifact_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_model_artifact_digest"
+        },
+        "image_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_image_digest"
+        },
+        "template_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_template_id"
+        },
+        "template_config_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_template_config_digest"
+        },
+        "template_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_template_digest"
+        },
+        "controller_artifact_digest": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_controller_artifact_digest"
+        },
+        "controller_revision": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_controller_revision"
+        },
+        "native_authority": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_native_authority"
+        },
+        "database": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_database"
+        },
+        "schema": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_schema"
+        },
+        "installation_id": {
+          "$ref": "#/$defs/External_internal_builtin_voice_qualification_schema_json_installation_id"
+        },
+        "deployment_id": {
+          "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+        },
+        "connection_id": {
+          "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+        },
+        "session_id": {
+          "type": "string",
+          "pattern": "^sess_[0-9a-f]{32}$"
+        },
+        "fencing_token": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9007199254740991
+        },
+        "mode": {
+          "enum": ["full_pcm", "cancel_after_first_pcm"]
+        },
+        "text_event_digests": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+          }
+        },
+        "session_plan": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["effective_configuration", "limits", "command"],
+          "properties": {
+            "effective_configuration": {
+              "type": "object"
+            },
+            "limits": {
+              "type": "object"
+            },
+            "command": {
+              "type": "object"
+            }
+          }
+        }
+      }
+    },
+    "External_internal_builtin_voice_qualification_schema_json_authorization_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_shared_identifiers_schema_json_Identifier": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]$",
+      "minLength": 3,
+      "maxLength": 128,
+      "description": "Opaque stable resource identifier. Prefixes are descriptive, not authorization claims."
+    },
+    "External_internal_builtin_voice_qualification_schema_json_source_approval_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_voice_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_voice_revision": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Revision"
+    },
+    "External_shared_identifiers_schema_json_Revision": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,18}$",
+      "maxLength": 19,
+      "description": "Monotonic decimal revision represented as a string."
+    },
+    "External_internal_builtin_voice_qualification_schema_json_voice_revision_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_native_speaker_id": {
+      "const": "Vivian"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_binding_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_binding_revision_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_manifest_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_policy_revision_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_gateway_policy_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_shared_identifiers_schema_json_Sha256Digest": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_host_node_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_gateway_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_instance_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_instance_generation": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "External_internal_builtin_voice_qualification_schema_json_operation_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_attempt_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_expires_at_us": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "UTC Unix microseconds; new admission must occur before this time."
+    },
+    "External_internal_builtin_voice_qualification_schema_json_manifest_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_report_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_report_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_model_artifact_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_image_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_template_id": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_template_config_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_template_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_controller_artifact_digest": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Sha256Digest"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_controller_revision": {
+      "$ref": "#/$defs/External_shared_identifiers_schema_json_Identifier"
+    },
+    "External_internal_builtin_voice_qualification_schema_json_native_authority": {
+      "const": true
+    },
+    "External_internal_builtin_voice_qualification_schema_json_database": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "External_internal_builtin_voice_qualification_schema_json_schema": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "External_internal_builtin_voice_qualification_schema_json_installation_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128
+    },
+    "RealtimeTtsQualificationAuthorization": {
+      "$ref": "#/$defs/Root"
+    }
+  },
+  "anyOf": [
+    {
+      "$ref": "#/$defs/RealtimeTtsQualificationAuthorization"
+    }
+  ]
+}

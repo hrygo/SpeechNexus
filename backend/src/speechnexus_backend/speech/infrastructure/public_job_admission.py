@@ -58,6 +58,7 @@ from speechnexus_backend.speech.domain.public_jobs import (
     canonical_digest,
     identifier,
 )
+from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt
 from speechnexus_backend.speech.domain.runtime_intents import (
     ApprovedRuntimePlan,
     RuntimeHost,
@@ -83,6 +84,10 @@ from speechnexus_backend.speech.infrastructure.admission_sql import (
 )
 from speechnexus_backend.speech.infrastructure.admission_sql import (
     _quota as _admission_quota_row,
+)
+from speechnexus_backend.speech.infrastructure.effective_readiness import (
+    READINESS_PROJECTION_INSTANCE_QUERY,
+    effective_readiness_document,
 )
 from speechnexus_backend.speech.infrastructure.qualification_source_evidence import (
     STATE_EVIDENCED,
@@ -510,8 +515,10 @@ class _CustomVoiceFacts:
     reference_text: str
 
 
-def _require_evidenced_qualification(cursor: _Cursor, voice: dict[str, Any]) -> None:
-    """Refuse a builtin qualification whose source has no evidence, by name.
+def _require_evidenced_qualification(
+    cursor: _Cursor, voice: dict[str, Any], binding_revision_id: str
+) -> bool:
+    """Validate an existing builtin qualification for complete delivery on this binding.
 
     The public code stays ``voice_not_published`` -- "this revision is not usable"
     is exactly the case, and it is deterministic rather than a retry -- but the
@@ -519,25 +526,34 @@ def _require_evidenced_qualification(cursor: _Cursor, voice: dict[str, Any]) -> 
     a publication that is in fact already there (#877/#880 naming rule).
     """
     cursor.execute(
-        "SELECT 1 FROM speech_builtin_voice_qualifications q "
-        "WHERE q.voice_id=? AND q.revision=? AND q.revision_id=?",
-        (voice["id"], str(voice["revision"]), voice["revision_id"]),
-    )
-    if not cursor.fetchall():
-        return
-    cursor.execute(
-        "SELECT "
+        "SELECT q.binding_revision_id, q.document, "
         f"({qualification_source_state_sql('q')}) AS source_state "
         "FROM speech_builtin_voice_qualifications q "
         "WHERE q.voice_id=? AND q.revision=? AND q.revision_id=?",
         (voice["id"], str(voice["revision"]), voice["revision_id"]),
     )
     rows = cursor.fetchall()
+    if not rows:
+        return False
     state = rows[0].get("source_state") if len(rows) == 1 else None
     if state != STATE_EVIDENCED:
         raise PublicJobAdmissionRejectedError(
             "voice_not_published", source_refusal_detail(str(state))
         )
+    row = rows[0]
+    document = row["document"]
+    caps = document.get("capabilities") if isinstance(document, dict) else None
+    modes = caps.get("modes") if isinstance(caps, dict) else None
+    if row["binding_revision_id"] != binding_revision_id:
+        raise PublicJobAdmissionRejectedError(
+            "voice_not_published",
+            "the qualified builtin voice belongs to a different binding revision",
+        )
+    if not isinstance(modes, list) or "complete" not in modes:
+        raise PublicJobAdmissionRejectedError(
+            "voice_not_published", "the builtin voice is not qualified for complete audio delivery"
+        )
+    return True
 
 
 def _custom_voice(
@@ -547,6 +563,7 @@ def _custom_voice(
     workspace_id: str,
     binding_id: str,
     binding_revision: str,
+    binding_revision_id: str,
     storage_bucket: str,
     now_us: int,
 ) -> _CustomVoiceFacts | None:
@@ -573,15 +590,8 @@ def _custom_voice(
             # is evidenced: a published row with an `unverified` provenance would
             # otherwise reach the shared speaker without a controller observation
             # and without an accepted operator declaration.
-            cursor.execute(
-                "SELECT 1 FROM speech_builtin_voice_qualifications q "
-                "WHERE q.voice_id=? AND q.revision=? AND q.revision_id=?",
-                (voice["id"], str(voice["revision"]), voice["revision_id"]),
-            )
-            qualified = bool(cursor.fetchall())
-            if not qualified:
+            if not _require_evidenced_qualification(cursor, voice, binding_revision_id):
                 raise PublicJobAdmissionRejectedError("voice_not_published")
-            _require_evidenced_qualification(cursor, voice)
             return None
         # Older synthetic fixtures and operator-authored builtin ids are not
         # ``vrev-*``. A remaining draft still proves the missing row was custom.
@@ -597,7 +607,7 @@ def _custom_voice(
         # its evidence: an `unverified` provenance row means the voice was published
         # with nothing backing its source, so the shared speaker must not serve it.
         # The absence of a qualification row keeps the historical builtin path.
-        _require_evidenced_qualification(cursor, voice)
+        _require_evidenced_qualification(cursor, voice, binding_revision_id)
         return None
     if len(rows) != 1:
         raise PublicJobAdmissionRejectedError("job_unavailable")
@@ -1042,6 +1052,7 @@ def build_public_job_admission(
             workspace_id=job.workspace_id,
             binding_id=model_id,
             binding_revision=str(binding_revision),
+            binding_revision_id=binding_revision_id,
             storage_bucket=storage_bucket,
             now_us=now_us,
         )
@@ -1515,25 +1526,40 @@ def _readiness_runtime(
         "SELECT * FROM runtime_instance_intents WHERE target_node_id=? AND intent_id=?",
         (instance_row["host_node_id"], prepare_id),
     )
+    projection = _readiness_one(
+        cursor,
+        READINESS_PROJECTION_INSTANCE_QUERY,
+        (instance_row["instance_id"], instance_row["instance_generation"]),
+    )
     # Ask the shared judgement before building the record: ``_record`` refuses an
     # unusable receipt too, but with one collapsed code, and the reason is exactly
     # what an operator needs (#1246). The same function decides both exits, so this
     # cannot disagree with the operator report.
     window = DEFAULT_READINESS_WARNING_SECONDS * 1_000_000
     reason: str | None = None
+    document: str | None = None
+    renewed_at_us: int | None = None
+    readiness_state = READINESS_INVALID
     try:
         prepared_stored, stored_plan, _creator = decode_record(intent["request_document"])
     except ValueError, TypeError, KeyError:
         reason = "the stored intent request does not decode"
     else:
-        verdict = stored_readiness_verdict(
-            intent["readiness_document"],
-            request=prepared_stored.request,
-            plan=stored_plan,
-            now_us=now_us,
-            warning_us=window,
-        )
-        reason = verdict.reason
+        try:
+            document, renewed_at_us = effective_readiness_document(
+                projection, prepared_stored.request, stored_plan, now_us=now_us
+            )
+            verdict = stored_readiness_verdict(
+                document,
+                request=prepared_stored.request,
+                plan=stored_plan,
+                now_us=now_us,
+                warning_us=window,
+            )
+            readiness_state = verdict.state
+            reason = verdict.reason
+        except (ValueError, TypeError, KeyError, RecursionError) as error:
+            reason = f"the latest readiness renewal is invalid ({type(error).__name__})"
     if reason is not None:
         # The public answer stays collapsed; the log is where the collapsed answer
         # stops being a dead end.
@@ -1543,29 +1569,17 @@ def _readiness_runtime(
             instance_row["instance_generation"],
             reason,
         )
+    if document is None or readiness_state in (READINESS_MISSING, READINESS_INVALID):
+        raise PublicJobAdmissionRejectedError(
+            "job_unavailable" if readiness_state == READINESS_MISSING else "reconciliation_required"
+        )
     record = _record(intent)
     instance = _runtime_instance(instance_row, record)
     if record.observation_document is None:
         raise PublicJobAdmissionRejectedError("job_unavailable")
     observation = decode_observation(record.observation_document).observation
-    verdict = stored_readiness_verdict(
-        record.readiness_document,
-        request=record.request,
-        plan=record.approved_plan,
-        now_us=now_us,
-        warning_us=window,
-    )
-    readiness_state = verdict.state
-    if verdict.state in (READINESS_MISSING, READINESS_INVALID):
-        # ``missing`` is "nothing was recorded", ``invalid`` is "what was recorded
-        # cannot be used": the caller records the refusal either way, and keeping
-        # the two codes apart keeps a storage gap apart from a stored state that
-        # needs reconciling.
-        readiness = None
-    else:
-        readiness = validate_stored_readiness(
-            record.readiness_document or "", record.request, record.approved_plan
-        )
+    readiness = validate_stored_readiness(document, record.request, record.approved_plan)
+    voided_at_us = projection["readiness_voided_at_us"]
     cursor.execute(
         "SELECT COALESCE(SUM(l.reserved_slots), 0) AS slots FROM admission_leases AS l "
         "JOIN admission_attempts AS a ON a.operation_id = l.operation_id "
@@ -1575,10 +1589,6 @@ def _readiness_runtime(
         (instance.instance_id, instance.instance_generation),
     )
     batch = int(cursor.fetchall()[0]["slots"])
-    if readiness is None:
-        raise PublicJobAdmissionRejectedError(
-            "job_unavailable" if verdict.state == READINESS_MISSING else "reconciliation_required"
-        )
     cursor.execute(
         "SELECT * FROM host_nodes WHERE host_node_id=?",
         (instance_row["host_node_id"],),
@@ -1593,6 +1603,8 @@ def _readiness_runtime(
             readiness,
             batch,
             "the unreleased admission_leases of this instance generation",
+            readiness_voided_at_us=None if voided_at_us is None else int(voided_at_us),
+            readiness_renewed_at_us=renewed_at_us,
         ),
         host,
         readiness_state,
@@ -1680,12 +1692,16 @@ def _instance_report(
     runtime: AdmissionRuntime, readiness_state: str, now_us: int
 ) -> ReadinessInstanceReport:
     instance = runtime.instance
+    voided = void_invalidates_receipt(
+        voided_at_us=runtime.readiness_voided_at_us,
+        receipt_verified_at_us=runtime.readiness.verified_at_us,
+    )
     return ReadinessInstanceReport(
         instance.instance_id,
         instance.instance_generation,
-        readiness_state,
-        runtime.readiness.expires_at_us,
-        (runtime.readiness.expires_at_us - now_us) // 1_000_000,
+        READINESS_INVALID if voided else readiness_state,
+        None if voided else runtime.readiness.expires_at_us,
+        None if voided else (runtime.readiness.expires_at_us - now_us) // 1_000_000,
         instance.plan.max_slots,
         instance.held_slots,
         instance.quarantined_slots,

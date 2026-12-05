@@ -8,6 +8,7 @@ from speechnexus_gateway.domain.command_redaction import (
     CommandDeletionTombstone,
     CommandRedactionResult,
 )
+from speechnexus_gateway.domain.realtime_stream import TTS_REALTIME_POOL_ID
 from speechnexus_gateway.domain.submission import (
     InvalidExecutionRequestError,
     LeaseState,
@@ -20,6 +21,7 @@ from speechnexus_gateway.infrastructure.submit_sql import (
     lock_submit_intent,
     to_unix_micros,
 )
+from speechnexus_portable_sql.command_redaction import submit_command_tombstone_sql
 
 
 def redact_execution_command_in_transaction(
@@ -27,6 +29,8 @@ def redact_execution_command_in_transaction(
 ) -> CommandRedactionResult:
     request = permit.request
     current = lock_submit_intent(cursor, request.submit_intent_id, lock_lease=True)
+    if current.identity.pool_id == TTS_REALTIME_POOL_ID:
+        raise InvalidExecutionRequestError("realtime TTS needs a confirmed operation deletion")
     cursor.execute(
         "SELECT l.lease_state, s.request_document IS NOT NULL AS document_present, "
         "s.command_redacted_at_us, s.command_deletion_job_id, s.command_deletion_evidence_digest "
@@ -65,12 +69,7 @@ def redact_execution_command_in_transaction(
         return result
     redacted_at_us = to_unix_micros(result.tombstone.redacted_at)
     cursor.execute(
-        "UPDATE submit_intents SET request_document = NULL, command_redacted_at_us = ?, "
-        "command_deletion_job_id = ?, command_deletion_evidence_digest = ?, "
-        "updated_at_us = ?, version = version + 1 "
-        "WHERE submit_intent_id = ? AND version = ? AND request_document IS NOT NULL "
-        "AND command_redacted_at_us IS NULL AND command_deletion_job_id IS NULL "
-        "AND command_deletion_evidence_digest IS NULL",
+        submit_command_tombstone_sql(),
         (
             redacted_at_us,
             request.deletion_job_id,

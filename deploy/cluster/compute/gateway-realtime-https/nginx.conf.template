@@ -1,0 +1,98 @@
+worker_processes 1;
+pid /tmp/gateway-realtime.pid;
+lock_file /tmp/gateway-realtime.lock;
+error_log stderr crit;
+
+events {}
+
+http {
+    access_log off;
+    server_tokens off;
+    client_body_temp_path /tmp/gateway-client;
+    proxy_temp_path /tmp/gateway-proxy;
+    fastcgi_temp_path /tmp/gateway-fastcgi;
+    uwsgi_temp_path /tmp/gateway-uwsgi;
+    scgi_temp_path /tmp/gateway-scgi;
+
+    map $http_upgrade $upstream_connection {
+        default upgrade;
+        "" "";
+    }
+
+    map "$upstream_connection:$realtime_recovery" $upstream_proto {
+        default "";
+        "upgrade:0" https;
+        ":1" https;
+    }
+
+    upstream execution_gateway {
+        server 127.0.0.1:8010;
+    }
+
+    server {
+        listen @GATEWAY_REALTIME_TLS_BIND_IP@:18444 ssl;
+        ssl_certificate /run/speechnexus-tls/tls.crt;
+        ssl_certificate_key /run/speechnexus-tls/tls.key;
+        ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_session_tickets off;
+
+        proxy_http_version 1.1;
+        proxy_set_header Host $proxy_host;
+        proxy_set_header Authorization $http_authorization;
+        proxy_set_header Connection $upstream_connection;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header X-Forwarded-Proto $upstream_proto;
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
+        proxy_redirect off;
+        proxy_next_upstream off;
+        proxy_buffering off;
+        proxy_request_buffering off;
+
+        set $realtime_recovery 0;
+        # Locations use a normalized URI. Require the same raw path, without
+        # a query string, to preserve the private clients' on-wire contract.
+        if ($request_uri != $uri) { return 404; }
+
+        location = /internal/v1/executions/realtime/prepare {
+            if ($request_method != POST) { return 404; }
+            if ($http_upgrade != "") { return 400; }
+            proxy_pass http://execution_gateway;
+        }
+
+        location = /internal/v1/executions/realtime/stream {
+            if ($request_method != GET) { return 404; }
+            if ($http_upgrade !~* ^websocket$) { return 400; }
+            if ($http_connection !~* "(^|,)\s*upgrade\s*(,|$)") { return 400; }
+            proxy_pass http://execution_gateway;
+            proxy_send_timeout 1800s;
+            proxy_read_timeout 1800s;
+        }
+
+        location ~ ^/internal/v1/executions/realtime/[^/]+/recovery$ {
+            if ($request_method != GET) { return 404; }
+            if ($http_accept != "application/vnd.speechnexus.execution-recovery.v1+json") { return 404; }
+            if ($http_upgrade != "") { return 400; }
+            set $realtime_recovery 1;
+            proxy_pass http://execution_gateway;
+        }
+
+        location ~ ^/internal/v1/executions/realtime/[^/]+/abort-intents$ {
+            if ($request_method != POST) { return 404; }
+            if ($http_upgrade != "") { return 400; }
+            set $realtime_recovery 1;
+            proxy_pass http://execution_gateway;
+        }
+
+        location ~ ^/internal/v1/realtime-readiness-observation/(asr-realtime|tts-realtime)$ {
+            if ($request_method != GET) { return 404; }
+            if ($http_upgrade != "") { return 400; }
+            proxy_pass http://execution_gateway;
+            proxy_read_timeout 8s;
+        }
+
+        location / {
+            return 404;
+        }
+    }
+}

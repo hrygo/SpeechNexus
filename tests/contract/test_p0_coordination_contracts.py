@@ -400,12 +400,17 @@ def test_internal_execution_and_runtime_control_openapi_specs_are_valid() -> Non
     validate(exec_doc)
     assert set(exec_doc["paths"]) == {
         "/internal/v1/tts-configuration-evidence",
+        "/internal/v1/tts-readiness-observation",
+        "/internal/v1/realtime-readiness-observation/{pool_id}",
         "/internal/v1/executions/submit",
+        "/internal/v1/executions/realtime/prepare",
         "/internal/v1/executions/{submit_intent_id}",
         "/internal/v1/executions/{submit_intent_id}/staging-result",
         "/internal/v1/executions/{submit_intent_id}/audio-staging-result",
         "/internal/v1/executions/{submit_intent_id}/abort",
         "/internal/v1/executions/{submit_intent_id}/abort-intents",
+        "/internal/v1/executions/realtime/{submit_intent_id}/recovery",
+        "/internal/v1/executions/realtime/{submit_intent_id}/abort-intents",
         "/internal/v1/gateways/{gateway_id}/fencing-barrier",
         "/internal/v1/instances/{instance_id}/drain",
     }
@@ -416,6 +421,7 @@ def test_internal_execution_and_runtime_control_openapi_specs_are_valid() -> Non
         "/internal/v1/nodes/{node_id}/instance-intents",
         "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}",
         "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/qualification-observation",
+        "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation",
         "/internal/v1/nodes/{node_id}/instances/{instance_id}/head",
         "/internal/v1/nodes/{node_id}/instances/{instance_id}/generations/"
         "{instance_generation}/verified-stop",

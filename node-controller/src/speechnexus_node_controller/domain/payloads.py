@@ -19,6 +19,7 @@ from speechnexus_node_controller.domain.intents import (
     MemoryArchitecture,
     MemoryHold,
     NativeRuntimeEvidence,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeActionKind,
     RuntimeInstanceIntent,
@@ -46,6 +47,7 @@ INTENT_RECORD_STATE_FIELDS: Final = frozenset(
         "created_at",
         "updated_at",
         "native_runtime_evidence",
+        "native_runtime_identity",
         "nothing_was_created",
     }
 )
@@ -111,22 +113,26 @@ def intent_response_payload(
 
 def intent_record_payload(intent: RuntimeInstanceIntent) -> dict[str, Any]:
     """Project one recorded intent onto its durable store record."""
-    return {
-        "request": request_payload(intent.request),
-        "state": {
-            "intent_state": intent.intent_state.value,
-            "observed_instance_state": intent.observed_instance_state.value,
-            "memory_hold": intent.memory_hold.value,
-            "observed_peak_memory": vector_payload(intent.observed_peak_memory),
-            "stop_evidence": stop_evidence_payload(intent.stop_evidence),
-            "error_code": intent.error_code.value if intent.error_code is not None else None,
-            "version": intent.version,
-            "created_at": intent.created_at.isoformat(),
-            "updated_at": intent.updated_at.isoformat(),
-            "native_runtime_evidence": native_evidence_payload(intent.native_runtime_evidence),
-            "nothing_was_created": intent.nothing_was_created,
-        },
+    state: dict[str, Any] = {
+        "intent_state": intent.intent_state.value,
+        "observed_instance_state": intent.observed_instance_state.value,
+        "memory_hold": intent.memory_hold.value,
+        "observed_peak_memory": vector_payload(intent.observed_peak_memory),
+        "stop_evidence": stop_evidence_payload(intent.stop_evidence),
+        "error_code": intent.error_code.value if intent.error_code is not None else None,
+        "version": intent.version,
+        "created_at": intent.created_at.isoformat(),
+        "updated_at": intent.updated_at.isoformat(),
+        "native_runtime_evidence": native_evidence_payload(intent.native_runtime_evidence),
+        "nothing_was_created": intent.nothing_was_created,
     }
+    if (identity := intent.native_runtime_identity) is not None:
+        state["native_runtime_identity"] = {
+            "sandbox_id": identity.sandbox_id,
+            "container_id": identity.container_id,
+            "started_at": identity.started_at,
+        }
+    return {"request": request_payload(intent.request), "state": state}
 
 
 def native_evidence_payload(evidence: NativeRuntimeEvidence | None) -> dict[str, Any] | None:
@@ -210,8 +216,23 @@ def parse_intent_record(record: Mapping[str, Any]) -> RuntimeInstanceIntent:
         error_code=_optional_error_code(state.get("error_code")),
         version=_integer(state, "version"),
         native_runtime_evidence=parse_native_evidence(state.get("native_runtime_evidence")),
+        native_runtime_identity=parse_native_identity(state.get("native_runtime_identity")),
         # Records written before the field existed simply created something.
         nothing_was_created=_flag(state.get("nothing_was_created")),
+    )
+
+
+def parse_native_identity(value: object) -> NativeRuntimeIdentity | None:
+    if value is None:
+        return None
+    payload = _as_mapping(value, "native_runtime_identity")
+    _require_known_fields(
+        payload, {"sandbox_id", "container_id", "started_at"}, "native_runtime_identity"
+    )
+    return NativeRuntimeIdentity(
+        _string(payload, "sandbox_id"),
+        _string(payload, "container_id"),
+        _string(payload, "started_at") if payload.get("started_at") is not None else None,
     )
 
 

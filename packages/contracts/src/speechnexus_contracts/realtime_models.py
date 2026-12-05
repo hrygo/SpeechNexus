@@ -38,6 +38,10 @@ class RealtimeConstraints(TypedDict):
     allow_degradation: NotRequired[bool]
 
 
+class RealtimeSessionCancelRequest(TypedDict):
+    mode: Literal["drain", "abort"]
+
+
 type RealtimeSessionStatus = Literal[
     "created", "admitting", "active", "draining", "closed", "failed", "expired"
 ]
@@ -198,4 +202,6 @@ class RealtimeSessionCreateRequest(TypedDict):
     expires_in_s: NotRequired[int]
 
 
-type RealtimeContracts = RealtimeSessionCreateRequest | RealtimeSession | PcmDescriptor
+type RealtimeContracts = (
+    RealtimeSessionCreateRequest | RealtimeSessionCancelRequest | RealtimeSession | PcmDescriptor
+)

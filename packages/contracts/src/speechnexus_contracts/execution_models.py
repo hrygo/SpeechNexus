@@ -155,6 +155,7 @@ class ExecutionControlErrorResponse(TypedDict):
     error: Error
 
 
+type RealtimeReadinessPool = Literal["asr-realtime", "tts-realtime"]
 type Identifier = ExternalSharedIdentifiersSchemaJsonIdentifier
 type PoolId = ExternalSharedIdentifiersSchemaJsonPoolId
 type Sha256Digest = ExternalSharedIdentifiersSchemaJsonSha256Digest
@@ -318,6 +319,30 @@ class TtsConfigurationEvidence(TypedDict):
     observed_at: str
 
 
+class NativeReadinessObservation(TypedDict):
+    pool_id: PoolId
+    target_node_id: Identifier
+    gateway_id: Identifier
+    instance_id: Identifier
+    instance_generation: int
+    binding_revision_id: Identifier
+    served_model: str
+    verified_at: str
+    proof_kind: Literal["vllm_gateway_model_directory_v1"]
+
+
+class RealtimeReadinessObservation(TypedDict):
+    pool_id: RealtimeReadinessPool
+    target_node_id: Identifier
+    gateway_id: Identifier
+    instance_id: Identifier
+    instance_generation: int
+    binding_revision_id: Identifier
+    served_model: str
+    verified_at: str
+    proof_kind: Literal["vllm_gateway_model_directory_v1"]
+
+
 class ExternalVoiceResourceSchemaJsonPronunciationEntry(TypedDict):
     grapheme: str
     phonemes: str
@@ -417,6 +442,18 @@ class ExecutionAbortRecovery(TypedDict):
     execution_request_digest: Sha256Digest
     document_state: Literal["verified", "redacted"]
     receipt: AbortRecoveryReceipt | None
+
+
+class TtsReadinessObservation(TypedDict):
+    pool_id: Literal["tts-batch"]
+    target_node_id: Identifier
+    gateway_id: Identifier
+    instance_id: Identifier
+    instance_generation: int
+    binding_revision_id: Identifier
+    served_model: str
+    verified_at: str
+    proof_kind: Literal["vllm_gateway_model_directory_v1"]
 
 
 type ExternalInternalExecutionCommandSchemaJsonPronunciationEntry = (
@@ -627,4 +664,6 @@ type ExecutionContracts = (
     | ExecutionAudioStagingResult
     | ExecutionAudioStagingResultResponse
     | TtsConfigurationEvidence
+    | TtsReadinessObservation
+    | RealtimeReadinessObservation
 )

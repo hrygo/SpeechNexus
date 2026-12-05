@@ -5,12 +5,14 @@ PROFILES = frozenset(
         "admin",
         "workbench",
         "execution",
+        "execution_stream",
         "runtime",
         "realtime",
         "realtime_events",
         "scenario_profiles",
         "model_bindings",
         "builtin_voice_qualification",
+        "realtime_tts_qualification_probe",
         "release_evidence",
         "audio_inspection",
         "zero_dispatch",
@@ -21,6 +23,7 @@ PROFILES = frozenset(
 )
 HTTP_PROFILES = frozenset(
     (
+        "realtime_tts_engine",
         "pronunciation_read",
         "pronunciation_sets",
         "voice_catalogue",

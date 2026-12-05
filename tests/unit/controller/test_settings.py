@@ -213,6 +213,31 @@ def test_kubernetes_identity_must_be_a_dns_label(
         Settings(**required_settings)
 
 
+@pytest.mark.parametrize("node_name", ["compute-1.example", "", "Bad_Name"])
+def test_kubernetes_node_name_loads_the_exact_downward_api_value(
+    required_settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch, node_name: str
+) -> None:
+    monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_RUNTIME", "k8s")
+    monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_K8S_NAMESPACE", "speechnexus")
+    monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_K8S_SERVICE_ACCOUNT_NAME", "node-controller")
+    monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME", node_name)
+
+    if node_name == "compute-1.example":
+        assert Settings(**required_settings).kubernetes_node_name == node_name
+    else:
+        with pytest.raises(ValidationError, match="kubernetes_node_name"):
+            Settings(**required_settings)
+
+
+def test_kubernetes_node_name_cannot_be_configured_for_docker(
+    required_settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME", "compute-1.example")
+
+    with pytest.raises(ValidationError, match="SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME"):
+        Settings(**required_settings)
+
+
 def test_kubernetes_identity_is_refused_when_the_docker_driver_is_selected(
     required_settings: dict[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> None:

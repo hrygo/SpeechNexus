@@ -1,4 +1,4 @@
-"""Projection of the frozen TTS values installed in the file worker."""
+"""Projection of the frozen TTS values installed in a Gateway synthesis lane."""
 
 from dataclasses import dataclass
 from datetime import UTC, datetime

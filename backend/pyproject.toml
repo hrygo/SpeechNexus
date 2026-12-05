@@ -19,11 +19,15 @@ dependencies = [
   "speechnexus-contracts",
   "speechnexus-portable-sql",
   "uvicorn[standard]>=0.54,<0.55",
+  "websockets>=17.3,<18",
 ]
 
 [project.scripts]
 speechnexus-api = "speechnexus_backend.main:main"
 speechnexus-runtime-delivery-worker = "speechnexus_backend.runtime_delivery_worker:main"
+speechnexus-manage-runtime-intent = "speechnexus_backend.managed_runtime_intent:main"
+speechnexus-observe-managed-prepare = "speechnexus_backend.managed_runtime_observation:main"
+speechnexus-renew-managed-readiness = "speechnexus_backend.managed_runtime_renewal:main"
 speechnexus-register-engine = "speechnexus_backend.engine_registration:main"
 speechnexus-adopt-generation = "speechnexus_backend.generation_adoption:main"
 speechnexus-asset-maintain = "speechnexus_backend.asset_worker:main"
@@ -40,6 +44,7 @@ speechnexus-job-migrate = "speechnexus_backend.speech.infrastructure.migrate_job
 speechnexus-workbench-migrate = "speechnexus_backend.workbench.migrate:main"
 speechnexus-record-voice-evidence = "speechnexus_backend.record_voice_capability_evidence:main"
 speechnexus-run-builtin-qualification = "speechnexus_backend.run_builtin_voice_qualification:main"
+speechnexus-run-realtime-tts-qualification = "speechnexus_backend.run_realtime_tts_qualification:main"
 speechnexus-approve-builtin-source = "speechnexus_backend.approve_builtin_voice_source:main"
 speechnexus-attest-builtin-voice = "speechnexus_backend.attest_builtin_voice:main"
 speechnexus-qualification-provenance = "speechnexus_backend.qualification_provenance:main"

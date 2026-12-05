@@ -27,8 +27,17 @@ from __future__ import annotations
 
 import re
 import secrets
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit, urlunsplit
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent / "compute"))
+from controller_nodes import compute_identities
+from file_tts import ADDRESS, FLAG, RESULT_BUCKET, enabled, service_pair, write_private
+from file_tts import parse_env as parse
+from realtime import enabled_lanes
+from stage_realtime import ASR_PREVIEW_LANE, CONFIG_DIRECTORY, LANES, PRIVATE_DIRECTORY
 
 ROOT = Path(__file__).resolve().parents[2]
 EXAMPLE = ROOT / "deploy/compose.env.example"
@@ -36,6 +45,8 @@ VERSIONS = ROOT / "deploy/cluster/versions.env"
 TARGET = ROOT / ".runtime/cluster/compose.env"
 COMPUTE = ROOT / ".runtime/cluster/compute.env"
 LITERAL = re.compile(r"change-me[-a-z0-9]*")
+TTS_OBJECT_ACCESS = "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY"
+TTS_OBJECT_SECRET = "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY"
 
 PROVISIONED_ROLES = {
     "SPEECHNEXUS_DISABLE_SCAN_ROLE_PASSWORD": (
@@ -55,17 +66,6 @@ PROVISIONED_ROLES = {
         "sn_cancellation_debt_reader",
     ),
 }
-
-
-def parse(text: str) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in text.splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        values[key] = value
-    return values
 
 
 def ensure_provisioned_roles(text: str) -> str:
@@ -129,8 +129,8 @@ def engine_address(versions: dict[str, str]) -> str:
     return versions.get("ENGINE_ADDRESS") or preserved_engine_address() or ""
 
 
-def engine_allowed_addresses(address: str) -> str:
-    """The gateway's declared engine addresses, derived from ``ENGINE_ADDRESS``.
+def engine_allowed_addresses(address: str, *additional_hosts: str | None) -> str:
+    """The gateway's declared engine addresses, derived from enabled deployment lanes.
 
     One value, two spellings: the harness dials ``ENGINE_ADDRESS`` (the Service
     ClusterIP) in the default direct form, and ``127.0.0.1`` while the shim is still in
@@ -140,7 +140,7 @@ def engine_allowed_addresses(address: str) -> str:
     host = address.rpartition(":")[0].strip("[]")
     if not host:
         return ""
-    return f"127.0.0.1,{host}"
+    return ",".join(dict.fromkeys(item for item in ("127.0.0.1", host, *additional_hosts) if item))
 
 
 def preserved_engine_address() -> str | None:
@@ -153,7 +153,74 @@ def preserved_engine_address() -> str | None:
     return None
 
 
+def tts_compute_values(values: dict[str, str], versions: dict[str, str]) -> dict[str, str]:
+    if not enabled(versions):
+        return {FLAG: "false"}
+    private_dir = versions.get("FILE_TTS_PRIVATE_DIR", "")
+    if (
+        re.fullmatch(r"/[A-Za-z0-9_./-]+", private_dir) is None
+        or ".." in Path(private_dir).parts
+        or len(Path(private_dir).parts) < 2
+    ):
+        raise ValueError("FILE_TTS_PRIVATE_DIR must be a fixed absolute compute-host directory")
+    credentials = {}
+    for key, root_key in (
+        (TTS_OBJECT_ACCESS, "MINIO_ROOT_USER"),
+        (TTS_OBJECT_SECRET, "MINIO_ROOT_PASSWORD"),
+    ):
+        value = values.get(key, "")
+        if (
+            re.fullmatch(r"[A-Za-z0-9._~-]+", value) is None
+            or LITERAL.search(value)
+            or value == values[root_key]
+        ):
+            raise ValueError(f"{key} requires a dedicated URL-safe object credential")
+        credentials[key] = value
+    return {
+        FLAG: "true",
+        ADDRESS: versions[ADDRESS],
+        "FILE_TTS_PRIVATE_DIR": private_dir,
+        "FILE_TTS_RESULT_BUCKET": RESULT_BUCKET,
+        "SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE": "/etc/speechnexus/gateway-file-tts.json",
+        **credentials,
+    }
+
+
+def realtime_compute_values(versions: dict[str, str]) -> tuple[dict[str, str], list[str]]:
+    enabled = enabled_lanes(versions)
+    entries: dict[str, str] = {}
+    hosts: list[str] = []
+    for lane, (address_key, config_key, config_name) in LANES.items():
+        address = versions.get(address_key, "")
+        if lane == ASR_PREVIEW_LANE and not address:
+            continue
+        required_lane = "asr" if lane == ASR_PREVIEW_LANE else lane
+        if required_lane in enabled:
+            host, port = service_pair(versions, address_key)
+            hosts.append(host)
+            entries[address_key] = f"[{host}]:{port}" if ":" in host else f"{host}:{port}"
+            entries[config_key] = str(CONFIG_DIRECTORY / config_name)
+        elif address:
+            raise ValueError(
+                f"{address_key} requires REALTIME_{required_lane.upper()}_ENABLED=true"
+            )
+
+    private_dir = versions.get(PRIVATE_DIRECTORY, "")
+    if enabled:
+        if (
+            re.fullmatch(r"/[A-Za-z0-9_./-]+", private_dir) is None
+            or ".." in Path(private_dir).parts
+            or len(Path(private_dir).parts) < 2
+        ):
+            raise ValueError(f"{PRIVATE_DIRECTORY} must be a fixed absolute compute-host directory")
+        entries[PRIVATE_DIRECTORY] = private_dir
+    elif private_dir:
+        raise ValueError(f"{PRIVATE_DIRECTORY} requires an enabled realtime lane")
+    return entries, hosts
+
+
 def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
+    node_id, gateway_id = compute_identities(values)
     model_dir = versions["ASR_MODEL_DIR"]
     silero = values.get("SPEECHNEXUS_SILERO_VAD_PATH") or str(
         Path(model_dir).parent / "silero-vad/silero_vad.onnx"
@@ -165,8 +232,14 @@ def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
     # keeps the registration DSN unchanged, which resolves only *inside* the
     # cluster -- so a compute-plane install must set the key.
     coordination_address = versions.get("COORDINATION_DB_ADDRESS")
+    tts = tts_compute_values(values, versions)
+    realtime, realtime_hosts = realtime_compute_values(versions)
+    tts_host = service_pair(tts, ADDRESS)[0] if ADDRESS in tts else None
+    asr_address = engine_address(versions)
     entries = {
         "PYTHON_IMAGE": versions["PYTHON_IMAGE"],
+        "COMPUTE_NODE_ID": node_id,
+        "COMPUTE_GATEWAY_ID": gateway_id,
         "CONTROLLER_IMAGE": versions.get("CONTROLLER_IMAGE")
         or f"speechnexus-node-controller:{versions['REPO_SHA']}",
         **{
@@ -196,14 +269,13 @@ def render_compute(values: dict[str, str], versions: dict[str, str]) -> str:
         # Deliberately no default: rendering a guessed address would point the shim at
         # something that is not this installation's engine. An empty value makes
         # Compose refuse to start the shim with a message naming the variable.
-        "ENGINE_ADDRESS": engine_address(versions),
-        # The gateway refuses to dial an address the deployment did not declare
-        # (SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES, see render-gateway-endpoint.py). The
-        # declaration is derived here from the same single value, so a re-rendered
-        # ClusterIP cannot leave the allowlist behind: the loopback entry keeps the
-        # shim form usable during the transition, and the engine host is whatever
-        # ENGINE_ADDRESS says.
-        "ENGINE_ALLOWED_ADDRESSES": engine_allowed_addresses(engine_address(versions)),
+        "ENGINE_ADDRESS": asr_address,
+        # Keep the gateway's address allowlist in sync with the rendered Service IPs.
+        "ENGINE_ALLOWED_ADDRESSES": engine_allowed_addresses(
+            asr_address, tts_host, *realtime_hosts
+        ),
+        **tts,
+        **realtime,
         # VRAM bound for one engine. The approved template carries no GPU memory
         # number, so a deployment states it here: either the ratio directly, or the
         # budget plus the card's total so the controller derives the ratio. Nothing
@@ -237,11 +309,9 @@ def main() -> int:
     COMPUTE.parent.mkdir(parents=True, exist_ok=True)
 
     if TARGET.exists():
-        text = ensure_provisioned_roles(TARGET.read_text())
-        unchanged = text == TARGET.read_text()
-        TARGET.write_text(text)
-        TARGET.chmod(0o600)
-        print(f"{'kept' if unchanged else 'updated'} {TARGET}")
+        previous = TARGET.read_text()
+        text = ensure_provisioned_roles(previous)
+        summary = f"{'kept' if text == previous else 'updated'} {TARGET}"
     else:
         text = EXAMPLE.read_text()
         literals = set(LITERAL.findall(text))
@@ -252,11 +322,9 @@ def main() -> int:
         if leftover:
             raise SystemExit(f"unreplaced placeholders remain: {sorted(set(leftover))}")
         text = ensure_provisioned_roles(text)
-        TARGET.write_text(text)
-        TARGET.chmod(0o600)
-        print(f"wrote {TARGET} with {len(replacements)} generated secrets")
+        summary = f"wrote {TARGET} with {len(replacements)} generated secrets"
 
-    values = parse(TARGET.read_text())
+    values = parse(text)
     missing = [
         key
         for key in (
@@ -272,8 +340,13 @@ def main() -> int:
     if missing:
         raise SystemExit(f"compose.env is missing values for: {', '.join(missing)}")
 
-    COMPUTE.write_text(render_compute(values, versions))
-    COMPUTE.chmod(0o600)
+    try:
+        compute = render_compute(values, versions)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    write_private(TARGET, text)
+    write_private(COMPUTE, compute)
+    print(summary)
     print(f"wrote {COMPUTE}")
     return 0
 

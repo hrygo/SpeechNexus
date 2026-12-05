@@ -30,6 +30,7 @@ from speechnexus_gateway.domain.submission import (
     ExecutionState,
     InvalidExecutionRequestError,
     SubmissionIntent,
+    SubmissionStoreError,
 )
 from speechnexus_gateway.infrastructure.original_command_sql import read_original_request
 from speechnexus_gateway.infrastructure.original_command_state import read_original_document_state
@@ -78,6 +79,21 @@ def _row_drifted(row: Mapping[str, Any], intent: SubmissionIntent) -> bool:
         identity.instance_id,
         identity.instance_generation,
     )
+
+
+def read_realtime_abort_fence(cursor: SubmitCursor, intent: SubmissionIntent) -> bool:
+    """Read and verify the original abort receipt with the submit row already locked."""
+    cursor.execute(
+        "SELECT operation_id, attempt_id, fencing_token, instance_id, instance_generation "
+        "FROM gateway_abort_intents WHERE submit_intent_id = ?",
+        (intent.identity.submit_intent_id,),
+    )
+    rows = cursor.fetchall()
+    if not rows:
+        return False
+    if len(rows) != 1 or _row_drifted(rows[0], intent):
+        raise SubmissionStoreError("the realtime abort receipt is unverifiable")
+    return True
 
 
 # 回执投影写死;列序由 test_literalized_statements 对着 `_RECEIPT_COLUMNS` 核对。

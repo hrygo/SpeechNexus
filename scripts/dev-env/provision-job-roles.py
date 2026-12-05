@@ -50,6 +50,9 @@ from speechnexus_backend.speech.infrastructure.public_job_schema import public_j
 from speechnexus_backend.speech.infrastructure.public_job_submission_schema import (
     public_job_submission_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
+    realtime_tts_deletion_grants,
+)
 from speechnexus_backend.speech.infrastructure.voice_draft_schema import (
     voice_draft_grants,
     voice_validation_worker_grants,
@@ -126,6 +129,7 @@ def statements(
     # machine's relations, so both groups belong to the same identity.
     grants += list(deletion_plan_grants(schema, writer))
     grants += list(deletion_execution_grants(schema, writer))
+    grants += list(realtime_tts_deletion_grants(schema, writer))
     grants += list(job_cancellation_fence_grants(schema, writer))
     grants += list(cancellation_not_submitted_grants(schema, writer))
     grants += list(cancellation_reconciliation_grants(schema, writer))

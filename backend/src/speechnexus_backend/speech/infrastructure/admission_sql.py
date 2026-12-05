@@ -30,12 +30,13 @@ from speechnexus_backend.speech.infrastructure.admission_recovery_sql import (
     rows,
 )
 from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
+from speechnexus_backend.speech.infrastructure.effective_readiness import (
+    READINESS_PROJECTION_INSTANCE_QUERY,
+    effective_readiness_document,
+)
 from speechnexus_backend.speech.infrastructure.jobs_sql import create_in_transaction
 from speechnexus_backend.speech.infrastructure.quarantine_release_postgres import (
     quarantined_leases,
-)
-from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
-    latest_void_at_us_expression,
 )
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
     decode_observation,
@@ -78,26 +79,6 @@ def _quota(row: Row) -> AdmissionQuota:
     )
 
 
-def _latest_readiness_void_us(cursor: AdmissionCursor, instance: Row) -> int | None:
-    """这一实例代次最近一次被显式作废的时刻(#1286)。
-
-    读法只有一份(``readiness_void_schema.latest_void_at_us_expression``),报告用的是同一段:
-    报告说 ``invalid``、准入说放行的窗口,正是本切片要关掉的东西。没有作废行时返回 ``None``。
-    """
-    row = one(
-        cursor,
-        "SELECT "
-        + latest_void_at_us_expression(
-            instance_column="i.instance_id", generation_column="i.instance_generation"
-        )
-        + " AS readiness_voided_at_us FROM engine_instances AS i "
-        "WHERE i.instance_id = ? AND i.instance_generation = ?",
-        (instance["instance_id"], instance["instance_generation"]),
-    )
-    voided = row["readiness_voided_at_us"]
-    return None if voided is None else int(voided)
-
-
 def _runtime(cursor: AdmissionCursor, instance: Row, head: Row, intent: Row) -> AdmissionRuntime:
     try:
         record = _record(intent)
@@ -105,9 +86,18 @@ def _runtime(cursor: AdmissionCursor, instance: Row, head: Row, intent: Row) -> 
         if record.observation_document is None or record.readiness_document is None:
             raise AdmissionRejectedError("reconciliation_required")
         observation = decode_observation(record.observation_document).observation
-        readiness = validate_stored_readiness(
-            record.readiness_document, record.request, record.approved_plan
+        projection = one(
+            cursor,
+            READINESS_PROJECTION_INSTANCE_QUERY,
+            (instance["instance_id"], instance["instance_generation"]),
         )
+        document, renewed_at_us = effective_readiness_document(
+            projection, record.request, record.approved_plan
+        )
+        if document is None:
+            raise AdmissionRejectedError("reconciliation_required")
+        readiness = validate_stored_readiness(document, record.request, record.approved_plan)
+        voided_at_us = projection["readiness_voided_at_us"]
         _verify_event(cursor, record)
         batch = one(
             cursor,
@@ -125,7 +115,8 @@ def _runtime(cursor: AdmissionCursor, instance: Row, head: Row, intent: Row) -> 
             readiness,
             int(batch),
             "the unreleased admission_leases of this instance generation",
-            _latest_readiness_void_us(cursor, instance),
+            readiness_voided_at_us=None if voided_at_us is None else int(voided_at_us),
+            readiness_renewed_at_us=renewed_at_us,
         )
     except AdmissionStateInvalidError:
         # The counters and the leases disagree. That is an accounting defect, so it
@@ -135,7 +126,7 @@ def _runtime(cursor: AdmissionCursor, instance: Row, head: Row, intent: Row) -> 
         raise AdmissionRejectedError("admission_state_invalid") from None
     except RuntimeRejectedError as error:
         raise AdmissionRejectedError(error.code) from None
-    except ValueError, TypeError, KeyError:
+    except ValueError, TypeError, KeyError, RecursionError:
         raise AdmissionRejectedError("reconciliation_required") from None
 
 
@@ -167,6 +158,9 @@ def _capacity_quarantine_detail(
     )
 
 
+INITIAL_ADMISSION_VERSION = 1
+
+
 def admit_in_transaction(
     cursor: AdmissionCursor,
     prepared: PreparedAdmission,
@@ -174,6 +168,7 @@ def admit_in_transaction(
     clock: Callable[[], int],
     max_command_bytes: int,
     created_at_us: int | None = None,
+    record_admission: Callable[[], None] | None = None,
 ) -> AdmissionResult:
     """Admit one complete recipe, including the coordination Job row.
 
@@ -181,7 +176,9 @@ def admit_in_transaction(
     into ``created_at_us`` (and therefore the frozen source of canonical ``due_at``).
     A caller that owns no public Job row leaves it ``None``; then the admission clock
     value computed below is the only creation instant that exists, and using it keeps
-    ``due_at <= now`` true at commit.
+    ``due_at <= now`` true at commit. ``record_admission`` writes the caller's
+    durable association in this transaction before the final authority time check.
+    It runs only for a newly reserved recipe.
     """
     command = prepared.command
     request, identity = command.request, command.request.identity
@@ -435,7 +432,13 @@ def admit_in_transaction(
         raise AdmissionRejectedError("reconciliation_required")
     if job.outcome != "committed":
         raise AdmissionRejectedError(job.error_code or "reconciliation_required")
+    if record_admission is not None:
+        record_admission()
     # Job/outbox, lease and FK uniqueness waits can outlast every earlier clock.
     # Retained locks keep facts fixed; time windows must still be live now.
     require_live_authority(command, pools, runtimes, clock())
-    return AdmissionResult("committed", identity, AdmissionFact(identity, decision.reservations, 1))
+    return AdmissionResult(
+        "committed",
+        identity,
+        AdmissionFact(identity, decision.reservations, INITIAL_ADMISSION_VERSION),
+    )

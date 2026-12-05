@@ -5,6 +5,7 @@ import test from "node:test";
 import * as admin from "../src/admin.ts";
 import * as workbench from "../src/workbench.ts";
 import * as execution from "../src/execution.ts";
+import * as execution_stream from "../src/execution_stream.ts";
 import * as runtime from "../src/runtime.ts";
 import * as realtime from "../src/realtime.ts";
 import * as realtime_events from "../src/realtime_events.ts";
@@ -23,6 +24,7 @@ const profiles = {
   admin,
   workbench,
   execution,
+  execution_stream,
   runtime,
   realtime,
   realtime_events,

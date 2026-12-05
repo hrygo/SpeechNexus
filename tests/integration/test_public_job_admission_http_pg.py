@@ -1033,9 +1033,8 @@ async def test_a_builtin_qualification_without_source_evidence_is_refused_by_nam
     The public code stays ``voice_not_published`` -- the revision really is not
     usable, and it is a deterministic answer, not a retry -- but the message must name
     the qualification evidence: an operator sent to "the voice is not published" goes
-    looking for a publication that is in fact right there. The control half of the
-    test deletes the provenance row and the same request is admitted, so the refusal
-    is caused by the evidence and not by the qualification row's existence.
+    looking for a publication that is in fact right there. The same request succeeds
+    with evidenced complete-delivery qualification on the selected binding.
     """
     _seed(admission_database)
     db = admission_database.runtime.foundation.database
@@ -1108,6 +1107,43 @@ async def test_a_builtin_qualification_without_source_evidence_is_refused_by_nam
             "(voice_id,revision,source_kind,evidence_kind,attestation_id,probe_authorization_id) "
             "VALUES ('voice-vivian','2','controller_observed','probe_authorization',NULL,"
             "'probe-auth-evidence')"
+        )
+        db.query(
+            "UPDATE speech_builtin_voice_qualifications "
+            'SET document = \'{"capabilities":{"modes":["chunked"]}}\'::jsonb '
+            "WHERE voice_id='voice-vivian' AND revision='2'"
+        )
+        wrong_mode = await client.post(
+            PREFIX, json=_body(), headers={"Idempotency-Key": "synthetic-realtime-only"}
+        )
+        assert wrong_mode.status_code == 422, wrong_mode.text
+        assert _error(wrong_mode)[0] == "voice_not_published"
+        assert "complete audio delivery" in wrong_mode.json()["error"]["message"]
+        assert _snapshot(db) == before
+        db.query(
+            "INSERT INTO speech_builtin_voice_approvals (approval_id,voice_id,revision,revision_id,"
+            "binding_revision_id,source_approval_id,facts,expires_at) "
+            "SELECT 'approval-other-binding',voice_id,revision,revision_id,'binding-other',"
+            "source_approval_id,facts,expires_at FROM speech_builtin_voice_approvals "
+            "WHERE approval_id='approval-evidence'"
+        )
+        db.query(
+            "UPDATE speech_builtin_voice_qualifications "
+            "SET binding_revision_id='binding-other', approval_id='approval-other-binding', "
+            'document = \'{"capabilities":{"modes":["complete"]}}\'::jsonb '
+            "WHERE voice_id='voice-vivian' AND revision='2'"
+        )
+        wrong_binding = await client.post(
+            PREFIX, json=_body(), headers={"Idempotency-Key": "synthetic-other-binding"}
+        )
+        assert wrong_binding.status_code == 422, wrong_binding.text
+        assert _error(wrong_binding)[0] == "voice_not_published"
+        assert "different binding revision" in wrong_binding.json()["error"]["message"]
+        assert _snapshot(db) == before
+        db.query(
+            "UPDATE speech_builtin_voice_qualifications "
+            "SET binding_revision_id='binding-test', approval_id='approval-evidence' "
+            "WHERE voice_id='voice-vivian' AND revision='2'"
         )
         admitted = await client.post(
             PREFIX, json=_body(), headers={"Idempotency-Key": "synthetic-evidenced"}

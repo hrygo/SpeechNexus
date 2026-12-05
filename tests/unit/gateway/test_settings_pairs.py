@@ -85,6 +85,34 @@ def test_a_partial_file_engine_configuration_is_refused(
         _settings(**changes)
 
 
+@pytest.mark.parametrize("control_enabled", [False, True])
+@pytest.mark.parametrize(
+    ("setting", "lane"),
+    [
+        ("REALTIME_ASR_ENDPOINT_FILE", "ASR"),
+        ("REALTIME_ASR_PREVIEW_ENDPOINT_FILE", "ASR"),
+        ("REALTIME_TTS_CONFIG_FILE", "TTS"),
+    ],
+)
+def test_realtime_config_requires_owned_control_and_absolute_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, control_enabled: bool, setting: str, lane: str
+) -> None:
+    if control_enabled:
+        monkeypatch.setenv("SPEECHNEXUS_GATEWAY_COMPONENT_TOKEN", TOKEN.get_secret_value())
+        monkeypatch.setenv("SPEECHNEXUS_GATEWAY_INGRESS_LOCK_DIRECTORY", str(tmp_path))
+        monkeypatch.setenv("SPEECHNEXUS_GATEWAY_NODE_ID", "node-1")
+        monkeypatch.setenv("SPEECHNEXUS_GATEWAY_GATEWAY_ID", "gateway-1")
+        endpoint = "relative-endpoint.json"
+    else:
+        monkeypatch.delenv("SPEECHNEXUS_GATEWAY_COMPONENT_TOKEN", raising=False)
+        monkeypatch.delenv("SPEECHNEXUS_GATEWAY_INGRESS_LOCK_DIRECTORY", raising=False)
+        endpoint = str(tmp_path / "realtime.json")
+    monkeypatch.setenv(f"SPEECHNEXUS_GATEWAY_{setting}", endpoint)
+
+    with pytest.raises(ValueError, match=f"realtime {lane} requires owned control"):
+        _settings()
+
+
 def test_blank_optional_values_are_unconfigured(monkeypatch: pytest.MonkeyPatch) -> None:
     """``KEY=`` means "not configured": the gateway must still start (#660 review FP-2)."""
     monkeypatch.setenv("SPEECHNEXUS_GATEWAY_CONTROL_DATABASE_URL", CONTROL)
@@ -94,6 +122,8 @@ def test_blank_optional_values_are_unconfigured(monkeypatch: pytest.MonkeyPatch)
         "INGRESS_LOCK_DIRECTORY",
         "RECOVERY_CONFIG_FILE",
         "RECOVERY_NODE_COMPONENT_TOKEN",
+        "REALTIME_ASR_ENDPOINT_FILE",
+        "REALTIME_ASR_PREVIEW_ENDPOINT_FILE",
         "FILE_ASR_CONFIG_FILE",
         "FILE_TTS_OBJECT_ACCESS_KEY",
     ):
@@ -103,6 +133,8 @@ def test_blank_optional_values_are_unconfigured(monkeypatch: pytest.MonkeyPatch)
 
     assert settings.control_query_database_url is None
     assert settings.component_token is None
+    assert settings.realtime_asr_endpoint_file is None
+    assert settings.realtime_asr_preview_endpoint_file is None
     assert settings.execution_control_enabled is False
 
 

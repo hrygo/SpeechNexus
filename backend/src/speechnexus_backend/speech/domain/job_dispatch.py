@@ -80,6 +80,20 @@ DISPATCHABLE_JOB_KIND_UNION: tuple[str, ...] = (
 # tests hold it to ``DISPATCHABLE_JOB_KIND_UNION``. That equality guards the
 # alias drifting on its own; it is not the only guard on a new laned kind.
 DispatchJobKind = DispatchableJobKind
+
+
+def parse_dispatch_kinds(value: str) -> tuple[str, ...]:
+    """Parse a configured set of lanes for admission and dispatch."""
+    if len(value) > 256:
+        raise ValueError("Dispatch lane Job kinds must fit within 256 characters")
+    selected = tuple(part.strip() for part in value.split(",") if part.strip())
+    if not selected or len(set(selected)) != len(selected):
+        raise ValueError("Dispatch lane Job kinds must be a non-empty unique list")
+    if any(kind not in DISPATCHABLE_JOB_KIND_UNION for kind in selected):
+        raise ValueError("Dispatch lane Job kind is outside the dispatchable union")
+    return selected
+
+
 _ERROR_CODE = re.compile(r"[a-z][a-z0-9_]{1,62}\Z")
 _DIGEST = re.compile(r"sha256:[0-9a-f]{64}\Z")
 _REVISION = re.compile(r"[1-9][0-9]{0,18}\Z")
@@ -608,6 +622,7 @@ __all__ = [
     "PublishedResult",
     "ResultReceipt",
     "gateway_failure_code",
+    "parse_dispatch_kinds",
     "result_artifact_identity",
     "result_object_key",
     "result_receipt_identity",

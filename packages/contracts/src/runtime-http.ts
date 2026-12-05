@@ -9,12 +9,14 @@ export type HttpOperation =
   | "submitRuntimeInstanceIntent"
   | "getRuntimeInstanceIntent"
   | "getRuntimeQualificationObservation"
+  | "getRuntimeContinuityObservation"
   | "getVerifiedInstanceStop";
 type HttpPaths = Pick<
   paths,
   | "/internal/v1/nodes/{node_id}/instance-intents"
   | "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}"
   | "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/qualification-observation"
+  | "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation"
   | "/internal/v1/nodes/{node_id}/instances/{instance_id}/generations/{instance_generation}/verified-stop"
 >;
 const validator = createHttpValidator(bundle, validators);

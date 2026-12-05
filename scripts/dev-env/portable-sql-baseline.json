@@ -74,7 +74,6 @@
     "vendor-type::backend/src/speechnexus_backend/qualification_probe_approval.py": 2,
     "vendor-type::backend/src/speechnexus_backend/qualification_probe_authorizer.py": 1,
     "vendor-type::backend/src/speechnexus_backend/speech/infrastructure/asr_settlement_debt.py": 1,
-    "vendor-type::backend/src/speechnexus_backend/speech/infrastructure/binding_disable_coordinator_postgres.py": 1,
     "vendor-type::backend/src/speechnexus_backend/speech/infrastructure/publications_postgres.py": 2,
     "vendor-type::backend/src/speechnexus_backend/speech/infrastructure/qualification_admission_postgres.py": 3,
     "vendor-type::backend/src/speechnexus_backend/speech/infrastructure/qualified_speech_facts_postgres.py": 1,

@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, nullcontext
 from dataclasses import dataclass, fields
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
+from speechnexus_gateway.application.realtime_tts_units import realtime_tts_probe_request_id
 from speechnexus_gateway.domain.languages import engine_language
 from speechnexus_gateway.domain.tts import (
+    RealtimeTtsExecutionTarget,
     TtsAudio,
     TtsCallError,
     TtsEngineFormat,
@@ -26,16 +31,23 @@ from speechnexus_gateway.infrastructure.private_engine_endpoint import (
     load_controlled_endpoint_descriptor,
 )
 from speechnexus_gateway.infrastructure.vllm_audio import wav_pcm
+from speechnexus_gateway.private_deployment import explicit_fields, nonfinite, unique_pairs
 
 _MEDIA_TYPES = {TtsEngineFormat.WAV: "audio/wav", TtsEngineFormat.PCM: "audio/pcm"}
 _MAX_ENVELOPE_BYTES = 65536
+_MAX_STREAM_PCM_CHUNK_BYTES = 256 * 1024
+_REALTIME_TTS_HEADER_TIMEOUT_SECONDS = 3
+_SSE = "text/event-stream"
+_RETIREMENT_OPERATION = "observeRealtimeTtsRetirement"
+_RETIREMENT_TIMEOUT_SECONDS = 2.0
+_MAX_RETIREMENT_BYTES = 512
 
 
 @dataclass(frozen=True, slots=True)
-class VllmTtsEndpoint(PrivateEngineEndpoint):
+class VllmTtsEndpoint[Target: TtsExecutionTarget = TtsExecutionTarget](PrivateEngineEndpoint):
     """A configured private IP literal for the fixed vLLM-Omni speech endpoint."""
 
-    execution_target: TtsExecutionTarget | None = None
+    execution_target: Target | None = None
 
     def __post_init__(self) -> None:
         PrivateEngineEndpoint.__post_init__(self)
@@ -49,18 +61,29 @@ class VllmTtsEndpoint(PrivateEngineEndpoint):
 
 def load_controlled_tts_endpoint(path: Path) -> VllmTtsEndpoint:
     """Read one private, bounded deployment descriptor; caller input cannot select it."""
+    return _load_controlled_endpoint(path, TtsExecutionTarget)
+
+
+def load_controlled_realtime_tts_endpoint(
+    path: Path,
+) -> VllmTtsEndpoint[RealtimeTtsExecutionTarget]:
+    """Read the private descriptor for the admitted realtime target."""
+    return _load_controlled_endpoint(path, RealtimeTtsExecutionTarget)
+
+
+def _load_controlled_endpoint[Target: TtsExecutionTarget](
+    path: Path, target_type: type[Target]
+) -> VllmTtsEndpoint[Target]:
     try:
         descriptor = load_controlled_endpoint_descriptor(path)
-        target = descriptor.target
-        if set(target) != {item.name for item in fields(TtsExecutionTarget)}:
-            raise ValueError
+        target = explicit_fields(descriptor.target, {item.name for item in fields(target_type)})
         return VllmTtsEndpoint(
             address=descriptor.address,
             port=descriptor.port,
             served_model=descriptor.served_model,
             binding_revision_id=target["binding_revision_id"],
             bearer_token=descriptor.bearer_token,
-            execution_target=TtsExecutionTarget(**target),
+            execution_target=target_type(**target),
         )
     except OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError:
         raise ValueError("invalid private controlled TTS deployment descriptor") from None
@@ -78,6 +101,10 @@ def _limit(*, audio_bytes: int | None = None) -> TtsCallError:
     )
 
 
+def _truncated() -> TtsCallError:
+    return TtsCallError(TtsFailure.OUTPUT_TRUNCATED, request_may_have_run=True)
+
+
 def _wav_pcm(payload: bytes, *, sample_rate_hz: int, max_pcm_bytes: int) -> bytes:
     """Extract mono PCM16LE from a plain RIFF/WAVE body, rejecting anything else."""
 
@@ -90,7 +117,13 @@ def _wav_pcm(payload: bytes, *, sample_rate_hz: int, max_pcm_bytes: int) -> byte
     )
 
 
-def _request_body(request: TtsRequest, policy: TtsPolicy, endpoint: VllmTtsEndpoint) -> bytes:
+def _request_body(
+    request: TtsRequest,
+    policy: TtsPolicy,
+    endpoint: VllmTtsEndpoint | VllmTtsEndpoint[RealtimeTtsExecutionTarget],
+    *,
+    stream_format: str | None,
+) -> bytes:
     document: dict[str, Any] = {
         "model": endpoint.served_model,
         "input": request.text,
@@ -106,9 +139,142 @@ def _request_body(request: TtsRequest, policy: TtsPolicy, endpoint: VllmTtsEndpo
         document["language"] = engine_language(policy.language)
     if policy.seed is not None:
         document["seed"] = policy.seed
+    if stream_format is not None:
+        document["stream_format"] = stream_format
     return json.dumps(document, ensure_ascii=False, separators=(",", ":"), sort_keys=True).encode(
         "utf-8"
     )
+
+
+@dataclass(frozen=True, slots=True)
+class TtsStreamTerminal:
+    """Validated native success on the original HTTP response; the ID is Gateway correlation."""
+
+    request_id: str
+    sample_count: int
+    sample_rate_hz: int
+    policy_digest: str
+    observed_at: datetime
+
+
+class _SpeechPcmStream:
+    """Decode one bounded vLLM-Omni PCM event at a time in wire order."""
+
+    def __init__(self, policy: TtsPolicy) -> None:
+        self._sample_rate = policy.sample_rate_hz
+        duration_samples = policy.max_audio_ms * self._sample_rate // 1000
+        self._pcm_limit = min(policy.max_pcm_bytes, 2 * duration_samples)
+        self._line_limit = 4 * ((min(self._pcm_limit, _MAX_STREAM_PCM_CHUNK_BYTES) + 2) // 3)
+        self._line_limit += _MAX_ENVELOPE_BYTES
+        self._buffer = bytearray()
+        self._event: bytes | None = None
+        self._data: bytes | None = None
+        self.pcm_bytes = 0
+        self.observed_at: datetime | None = None
+
+    def push(self, chunk: bytes) -> Iterator[bytes]:
+        self._buffer.extend(chunk)
+        while (end := self._buffer.find(b"\n")) >= 0:
+            if end > self._line_limit:
+                raise _limit()
+            line = bytes(self._buffer[:end]).removesuffix(b"\r")
+            del self._buffer[: end + 1]
+            if self.observed_at is not None:
+                raise _invalid()
+            if self._event is None and line.startswith(b"event: "):
+                self._event = line[7:]
+            elif self._event is not None and self._data is None and line.startswith(b"data: "):
+                self._data = line[6:]
+            elif not line and self._event is not None and self._data is not None:
+                pcm = self._parse_event(self._event, self._data)
+                self._event = self._data = None
+                if pcm is not None:
+                    yield pcm
+            else:
+                raise _invalid()
+        if len(self._buffer) > self._line_limit:
+            raise _limit()
+
+    def result(self, request: TtsRequest, policy: TtsPolicy) -> TtsStreamTerminal:
+        if (
+            self.observed_at is None
+            or self._buffer
+            or self._event is not None
+            or self._data is not None
+            or self.pcm_bytes < self._sample_rate * 2 // 1000
+        ):
+            raise _invalid()
+        return TtsStreamTerminal(
+            request.request_id,
+            self.pcm_bytes // 2,
+            self._sample_rate,
+            policy.digest,
+            self.observed_at,
+        )
+
+    def _parse_event(self, kind: bytes, data: bytes) -> bytes | None:
+        # A native error may follow partial audio; it cannot become a success.
+        if kind not in (b"speech.audio.done", b"speech.audio.delta"):
+            raise _invalid()
+        try:
+            document = json.loads(
+                data.decode("utf-8"), object_pairs_hook=unique_pairs, parse_constant=nonfinite
+            )
+        except ValueError, RecursionError:
+            raise _invalid() from None
+        if not isinstance(document, dict) or document.get("type") != kind.decode("ascii"):
+            raise _invalid()
+        if kind == b"speech.audio.done":
+            self._record_done(document)
+            return None
+        if (
+            set(document) != {"type", "audio", "response_format", "sample_rate", "channels"}
+            or document["response_format"] != "pcm"
+            or type(document["sample_rate"]) is not int
+            or document["sample_rate"] != self._sample_rate
+            or type(document["channels"]) is not int
+            or document["channels"] != 1
+            or not isinstance(document["audio"], str)
+        ):
+            raise _invalid()
+        try:
+            pcm = base64.b64decode(document["audio"], validate=True)
+        except ValueError:
+            raise _invalid() from None
+        if not pcm or len(pcm) % 2:
+            raise _invalid()
+        self.pcm_bytes += len(pcm)
+        if len(pcm) > _MAX_STREAM_PCM_CHUNK_BYTES or self.pcm_bytes > self._pcm_limit:
+            raise _limit(audio_bytes=self.pcm_bytes)
+        return pcm
+
+    def _record_done(self, document: dict[str, Any]) -> None:
+        truncated = document.get("truncated", False)
+        if truncated is True:
+            raise _truncated()
+        if set(document) - {"type", "usage", "truncated"} or truncated is not False:
+            raise _invalid()
+        usage = document.get("usage")
+        if not isinstance(usage, dict):
+            raise _invalid()
+        details = usage.get("input_token_details")
+        if not isinstance(details, dict):
+            raise _invalid()
+        counts = (
+            details.get("text_tokens"),
+            details.get("audio_tokens"),
+            usage.get("input_tokens"),
+            usage.get("output_tokens"),
+            usage.get("total_tokens"),
+        )
+        if any(type(count) is not int or count < 0 for count in counts):
+            raise _invalid()
+        text, audio, input_tokens, output_tokens, total = cast(
+            tuple[int, int, int, int, int], counts
+        )
+        if input_tokens != text + audio or total != input_tokens + output_tokens:
+            raise _invalid()
+        self.observed_at = datetime.now(UTC)
 
 
 class VllmTtsSynthesizer:
@@ -119,7 +285,12 @@ class VllmTtsSynthesizer:
     the gateway issues one HTTP request.
     """
 
-    def __init__(self, endpoint: VllmTtsEndpoint, *, transport: Any = None) -> None:
+    def __init__(
+        self,
+        endpoint: VllmTtsEndpoint | VllmTtsEndpoint[RealtimeTtsExecutionTarget],
+        *,
+        transport: Any = None,
+    ) -> None:
         try:
             self._httpx: Any = importlib.import_module("httpx")
         except ImportError:
@@ -132,8 +303,108 @@ class VllmTtsSynthesizer:
         return self._endpoint.binding_revision_id
 
     def validate_execution_target(self, target: TtsExecutionTarget) -> None:
-        if self._endpoint.execution_target is None or self._endpoint.execution_target != target:
+        if type(self._endpoint.execution_target) is not TtsExecutionTarget or (
+            self._endpoint.execution_target != target
+        ):
             raise ValueError("configured native TTS generation does not match the admitted target")
+
+    def validate_realtime_execution_target(self, target: RealtimeTtsExecutionTarget) -> None:
+        if not isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget) or (
+            self._endpoint.execution_target != target
+        ):
+            raise ValueError("configured realtime TTS generation differs from the admitted target")
+
+    async def observe_realtime_retirement(
+        self, request_id: str, *, target: RealtimeTtsExecutionTarget
+    ) -> bool | None:
+        """Read one original unit from its configured instance generation."""
+        observation = await self._read_realtime_retirement(request_id, target=target)
+        if observation is None:
+            return None
+        return cast(bool | None, observation["retired"])
+
+    async def probe_realtime_retirement(self) -> bool:
+        """Require a protected observation of an unknown unit before granting readiness."""
+        target = self._endpoint.execution_target
+        if not isinstance(target, RealtimeTtsExecutionTarget):
+            return False
+        observation = await self._read_realtime_retirement(
+            realtime_tts_probe_request_id(), target=target, require_private=True
+        )
+        return observation is not None and observation["retired"] is None
+
+    async def _read_realtime_retirement(
+        self,
+        request_id: str,
+        *,
+        target: RealtimeTtsExecutionTarget,
+        require_private: bool = False,
+    ) -> dict[str, object] | None:
+        token = self._endpoint.bearer_token
+        if token is None:
+            return None
+        timeout = _RETIREMENT_TIMEOUT_SECONDS
+        try:
+            from speechnexus_contracts import realtime_tts_engine_http
+
+            self.validate_realtime_execution_target(target)
+            realtime_tts_engine_http.validate_request(
+                _RETIREMENT_OPERATION, {"path": {"request_id": request_id}}
+            )
+            (retirement_path,) = realtime_tts_engine_http.contract()["paths"]
+            path = retirement_path.format(request_id=request_id)
+            headers = {
+                "Accept": "application/json",
+                "Accept-Encoding": "identity",
+                "Cache-Control": "no-cache, no-store",
+            }
+            async with (
+                asyncio.timeout(timeout),
+                self._httpx.AsyncClient(
+                    base_url=self._endpoint.base_url,
+                    timeout=timeout,
+                    trust_env=False,
+                    follow_redirects=False,
+                    transport=self._transport,
+                ) as client,
+            ):
+                if require_private:
+                    async with client.stream("GET", path, headers=headers) as anonymous:
+                        if anonymous.status_code != 401:
+                            return None
+                    client.cookies.clear()
+                headers["Authorization"] = f"Bearer {token}"
+                async with client.stream("GET", path, headers=headers) as response:
+                    if (
+                        response.status_code != 200
+                        or response.headers.get("content-type", "").split(";", 1)[0]
+                        != "application/json"
+                        or response.headers.get("content-encoding", "identity") != "identity"
+                    ):
+                        return None
+                    body = bytearray()
+                    async for chunk in response.aiter_bytes(_MAX_RETIREMENT_BYTES):
+                        body.extend(chunk)
+                        if len(body) > _MAX_RETIREMENT_BYTES:
+                            return None
+                    result = json.loads(
+                        body.decode("utf-8"),
+                        object_pairs_hook=unique_pairs,
+                        parse_constant=nonfinite,
+                    )
+                    realtime_tts_engine_http.validate_response(
+                        _RETIREMENT_OPERATION,
+                        200,
+                        {
+                            "headers": {"cache-control": response.headers.get("cache-control")},
+                            "body": result,
+                        },
+                    )
+                    if result["request_id"] != request_id:
+                        return None
+                    return cast(dict[str, object], result)
+        except self._httpx.HTTPError, TimeoutError, ValueError, RecursionError:
+            return None
 
     async def synthesize(
         self,
@@ -142,9 +413,106 @@ class VllmTtsSynthesizer:
         *,
         cancelled: Callable[[], bool],
     ) -> TtsAudio:
-        if cancelled():
-            raise TtsCallError(TtsFailure.CANCELLED, request_may_have_run=False)
+        if isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget):
+            raise ValueError("realtime TTS generation requires the PCM stream")
         media_type = _MEDIA_TYPES[policy.engine_format]
+        max_response_bytes = policy.max_pcm_bytes + _MAX_ENVELOPE_BYTES
+
+        async def collect(response: Any, _: Callable[[], None]) -> TtsAudio:
+            if (
+                response.headers.get("x-audio-sample-rate") != str(policy.sample_rate_hz)
+                or response.headers.get("x-audio-channels") != "1"
+            ):
+                raise _invalid()
+            if response.headers.get("x-audio-truncated") == "true":
+                raise _truncated()
+            payload = bytearray()
+            async for chunk in response.aiter_bytes(chunk_size=65536):
+                if len(payload) + len(chunk) > max_response_bytes:
+                    raise _limit(audio_bytes=len(payload) + len(chunk))
+                payload.extend(chunk)
+            if policy.engine_format is TtsEngineFormat.WAV:
+                pcm = _wav_pcm(
+                    bytes(payload),
+                    sample_rate_hz=policy.sample_rate_hz,
+                    max_pcm_bytes=policy.max_pcm_bytes,
+                )
+            else:
+                if not payload or len(payload) % 2:
+                    raise _invalid(audio_bytes=len(payload))
+                if len(payload) > policy.max_pcm_bytes:
+                    raise _limit(audio_bytes=len(payload))
+                pcm = bytes(payload)
+            duration_ms = len(pcm) // 2 * 1000 // policy.sample_rate_hz
+            if duration_ms < 1 or duration_ms > policy.max_audio_ms:
+                raise _limit(audio_bytes=len(pcm))
+            return TtsAudio(
+                request.request_id, media_type, pcm, policy.sample_rate_hz, 1, policy.digest
+            )
+
+        return await self._post(
+            request, policy, media_type=media_type, cancelled=cancelled, receive=collect
+        )
+
+    async def stream_pcm(
+        self,
+        request: TtsRequest,
+        policy: TtsPolicy,
+        *,
+        target: RealtimeTtsExecutionTarget,
+        on_pcm: Callable[[bytes], Awaitable[None]],
+        cancelled: Callable[[], bool],
+        send_guard: Callable[[], AbstractAsyncContextManager[None]],
+    ) -> TtsStreamTerminal:
+        """Synthesize a frozen text unit, awaiting delivery of each verified PCM delta."""
+        self.validate_realtime_execution_target(target)
+        if policy.engine_format is not TtsEngineFormat.PCM or policy.speed != 1.0:
+            raise ValueError("realtime native TTS requires a fixed PCM policy at default speed")
+
+        async def receive(response: Any, ensure_active: Callable[[], None]) -> TtsStreamTerminal:
+            # The pinned engine allocates its own internal ID without returning it.
+            # If the transport echoes our correlation header, it must match this call.
+            echo = response.headers.get("x-request-id")
+            if echo is not None and echo != request.request_id:
+                raise _invalid()
+            if response.headers.get("x-audio-truncated") == "true":
+                raise _truncated()
+            parser = _SpeechPcmStream(policy)
+            async for chunk in response.aiter_bytes():
+                for pcm in parser.push(chunk):
+                    ensure_active()
+                    await on_pcm(pcm)
+                    ensure_active()
+            return parser.result(request, policy)
+
+        return await self._post(
+            request,
+            policy,
+            media_type=_SSE,
+            stream_format="sse",
+            cancelled=cancelled,
+            receive=receive,
+            send_guard=send_guard,
+        )
+
+    async def _post[T](
+        self,
+        request: TtsRequest,
+        policy: TtsPolicy,
+        *,
+        media_type: str,
+        cancelled: Callable[[], bool],
+        receive: Callable[[Any, Callable[[], None]], Awaitable[T]],
+        stream_format: str | None = None,
+        send_guard: Callable[[], AbstractAsyncContextManager[None]] | None = None,
+    ) -> T:
+        started = False
+
+        def ensure_active() -> None:
+            if cancelled():
+                raise TtsCallError(TtsFailure.CANCELLED, request_may_have_run=started)
+
+        ensure_active()
         headers = {
             "Content-Type": "application/json",
             "Accept": media_type,
@@ -153,61 +521,35 @@ class VllmTtsSynthesizer:
         }
         if self._endpoint.bearer_token is not None:
             headers["Authorization"] = "Bearer " + self._endpoint.bearer_token
-        body = _request_body(request, policy, self._endpoint)
-        max_response_bytes = policy.max_pcm_bytes + _MAX_ENVELOPE_BYTES
-        started = False
+        body = _request_body(request, policy, self._endpoint, stream_format=stream_format)
 
-        async def call() -> TtsAudio:
+        async def call() -> T:
             nonlocal started
-            async with self._httpx.AsyncClient(
-                base_url=self._endpoint.base_url,
-                timeout=self._httpx.Timeout(policy.timeout_seconds, connect=5),
-                trust_env=False,
-                follow_redirects=False,
-                transport=self._transport,
-            ) as client:
-                started = True
-                async with client.stream(
-                    "POST", "/v1/audio/speech", headers=headers, content=body
-                ) as response:
-                    if (
-                        response.status_code != 200
-                        or response.headers.get("content-type", "").split(";")[0] != media_type
-                        or response.headers.get("content-encoding", "identity") != "identity"
-                        or response.headers.get("x-audio-sample-rate") != str(policy.sample_rate_hz)
-                        or response.headers.get("x-audio-channels") != "1"
-                    ):
-                        raise _invalid()
-                    if response.headers.get("x-audio-truncated") == "true":
-                        raise TtsCallError(TtsFailure.OUTPUT_TRUNCATED, request_may_have_run=True)
-                    payload = bytearray()
-                    async for chunk in response.aiter_bytes(chunk_size=65536):
-                        if len(payload) + len(chunk) > max_response_bytes:
-                            raise _limit(audio_bytes=len(payload) + len(chunk))
-                        payload.extend(chunk)
-                    if policy.engine_format is TtsEngineFormat.WAV:
-                        pcm = _wav_pcm(
-                            bytes(payload),
-                            sample_rate_hz=policy.sample_rate_hz,
-                            max_pcm_bytes=policy.max_pcm_bytes,
-                        )
-                    else:
-                        if not payload or len(payload) % 2:
-                            raise _invalid(audio_bytes=len(payload))
-                        if len(payload) > policy.max_pcm_bytes:
-                            raise _limit(audio_bytes=len(payload))
-                        pcm = bytes(payload)
-                    duration_ms = len(pcm) // 2 * 1000 // policy.sample_rate_hz
-                    if duration_ms < 1 or duration_ms > policy.max_audio_ms:
-                        raise _limit(audio_bytes=len(pcm))
-                    return TtsAudio(
-                        request.request_id,
-                        media_type,
-                        pcm,
-                        policy.sample_rate_hz,
-                        1,
-                        policy.digest,
+            async with (
+                self._httpx.AsyncClient(
+                    base_url=self._endpoint.base_url,
+                    timeout=self._httpx.Timeout(policy.timeout_seconds, connect=5),
+                    trust_env=False,
+                    follow_redirects=False,
+                    transport=self._transport,
+                ) as client,
+                AsyncExitStack() as response_scope,
+            ):
+                guard = send_guard() if send_guard is not None else nullcontext()
+                header_timeout = _REALTIME_TTS_HEADER_TIMEOUT_SECONDS if send_guard else None
+                async with guard, asyncio.timeout(header_timeout):
+                    ensure_active()
+                    started = True
+                    response = await response_scope.enter_async_context(
+                        client.stream("POST", "/v1/audio/speech", headers=headers, content=body)
                     )
+                if (
+                    response.status_code != 200
+                    or response.headers.get("content-type", "").split(";")[0] != media_type
+                    or response.headers.get("content-encoding", "identity") != "identity"
+                ):
+                    raise _invalid()
+                return await receive(response, ensure_active)
 
         async def cancellation() -> None:
             while not cancelled():  # noqa: ASYNC110
@@ -221,7 +563,9 @@ class VllmTtsSynthesizer:
                 if cancel in done:
                     await cancel
                     raise TtsCallError(TtsFailure.CANCELLED, request_may_have_run=started)
-                return await work
+                result = await work
+                ensure_active()
+                return result
         except TimeoutError:
             raise TtsCallError(TtsFailure.DEADLINE_EXCEEDED, request_may_have_run=started) from None
         except self._httpx.HTTPError:

@@ -31,12 +31,21 @@ class StopCheckpoint:
     # replay after a restart may not attribute someone else's removal to this
     # stop, and a Pod that vanished before we asked stays unresolved.
     deletion_requested_at: datetime | None = None
+    pod_watch_resource_version: str | None = None
 
     def __post_init__(self) -> None:
         if self.request.action is not RuntimeActionKind.STOP:
             raise InvalidRuntimeRequestError("a stop checkpoint requires a stop intent")
         if not isinstance(self.container_id, str) or not 1 <= len(self.container_id) <= 128:
             raise InvalidRuntimeRequestError("a stop checkpoint requires a bounded container ID")
+        version = self.pod_watch_resource_version
+        if version is not None and (
+            not isinstance(version, str)
+            or not 1 <= len(version) <= 128
+            or version == "0"
+            or any(character.isspace() for character in version)
+        ):
+            raise InvalidRuntimeRequestError("a stop checkpoint requires an exact Pod revision")
         # An exit code is only ever recorded together with the exit fact, but the
         # exit fact may stand alone: a cluster runtime can watch its Pod leave the
         # API without ever seeing a terminated exit code. The stop evidence then
@@ -61,7 +70,11 @@ class StopCheckpoint:
 
     def advance(self, candidate: StopCheckpoint) -> StopCheckpoint:
         """Merge an idempotent write without replacing the first confirmed facts."""
-        if candidate.request != self.request or candidate.container_id != self.container_id:
+        if (
+            candidate.request != self.request
+            or candidate.container_id != self.container_id
+            or candidate.pod_watch_resource_version != self.pod_watch_resource_version
+        ):
             raise IntentConflictError("the stop checkpoint belongs to another original target")
         if candidate.exited_at is None:
             if self.deletion_requested_at is not None or candidate.deletion_requested_at is None:
@@ -90,7 +103,7 @@ class StopCheckpoint:
 
 def stop_checkpoint_payload(checkpoint: StopCheckpoint) -> dict[str, Any]:
     """The versioned private record; request semantics reuse the runtime contract."""
-    return {
+    payload: dict[str, Any] = {
         "format_version": 2,
         "request": request_payload(checkpoint.request),
         "container_id": checkpoint.container_id,
@@ -103,6 +116,11 @@ def stop_checkpoint_payload(checkpoint: StopCheckpoint) -> dict[str, Any]:
             else None
         ),
     }
+    if checkpoint.pod_watch_resource_version is not None:
+        payload.update(
+            format_version=3, pod_watch_resource_version=checkpoint.pod_watch_resource_version
+        )
+    return payload
 
 
 def parse_stop_checkpoint(payload: Mapping[str, Any]) -> StopCheckpoint:
@@ -118,11 +136,17 @@ def parse_stop_checkpoint(payload: Mapping[str, Any]) -> StopCheckpoint:
     version = payload.get("format_version")
     if type(version) is not int or not isinstance(payload["request"], Mapping):
         raise InvalidRuntimeRequestError("the stop checkpoint record shape is not supported")
+    pod_watch_resource_version = None
     # Version 1 records predate the deletion fact; they stay readable so an
     # upgraded controller can still finish the stop a previous one pinned.
     if version == 1 and set(payload) == fields:
         deletion_requested_at = None
     elif version == 2 and set(payload) == fields_with_deletion:
+        deletion_requested_at = _timestamp(payload["deletion_requested_at"])
+    elif version == 3 and set(payload) == fields_with_deletion | {"pod_watch_resource_version"}:
+        pod_watch_resource_version = payload["pod_watch_resource_version"]
+        if not isinstance(pod_watch_resource_version, str):
+            raise InvalidRuntimeRequestError("the stop checkpoint record shape is not supported")
         deletion_requested_at = _timestamp(payload["deletion_requested_at"])
     else:
         raise InvalidRuntimeRequestError("the stop checkpoint record shape is not supported")
@@ -133,6 +157,7 @@ def parse_stop_checkpoint(payload: Mapping[str, Any]) -> StopCheckpoint:
         exited_at=_timestamp(payload["exited_at"]),
         released_at=_timestamp(payload["released_at"]),
         deletion_requested_at=deletion_requested_at,
+        pod_watch_resource_version=pod_watch_resource_version,
     )
 
 

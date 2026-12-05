@@ -570,12 +570,6 @@ def job_role_probes(ctx: Context) -> tuple[list[PrivilegeProbe], tuple[str, str,
     return probes, (writer, admission, dispatch)
 
 
-# Privileges a rendered `GRANT` can carry for the two target classes this entry
-# point verifies. The provision script renders these four shapes, and nothing
-# else: `GRANT USAGE ON SCHEMA`, `GRANT <privileges> ON schema.relation`,
-# `GRANT <privilege> (columns) ON schema.relation`, and the same with a quoted
-# identifier. A new shape (sequence, function, ALL TABLES) fails loudly instead
-# of being skipped, so an unparsed statement can never be reported as installed.
 TABLE_PRIVILEGES = frozenset(
     {"SELECT", "INSERT", "UPDATE", "DELETE", "REFERENCES", "TRIGGER", "TRUNCATE"}
 )
@@ -651,9 +645,32 @@ def parse_grant_statement(statement: str) -> list[DeclaredGrant]:
                 )
             )
         return checks
+    if target.startswith("FUNCTION "):
+        if columns or privileges != ["EXECUTE"]:
+            raise StepFailureError(f"函数授权只接受 EXECUTE: {statement[:160]}")
+        schema_part, dot, signature = target.removeprefix("FUNCTION ").partition(".")
+        function_part, opening, arguments = signature.partition("(")
+        if not dot or not opening or not arguments.endswith(")"):
+            raise StepFailureError(f"无法解析函数签名: {statement[:160]}")
+        schema = unquote_identifier(schema_part, context=statement)
+        function = unquote_identifier(function_part, context=statement)
+        argument_list = arguments[:-1].strip()
+        argument_types = (
+            [unquote_identifier(item, context=statement) for item in argument_list.split(",")]
+            if argument_list
+            else []
+        )
+        qualified = f"{schema}.{function}({','.join(argument_types)})"
+        return [
+            DeclaredGrant(
+                f"{role} 缺少 {qualified} 的 EXECUTE",
+                "pg_catalog.has_function_privilege("
+                f"'{role}', pg_catalog.to_regprocedure('{qualified}'), 'EXECUTE')",
+            )
+        ]
     if " " in target:
         raise StepFailureError(
-            "无法解析的授权目标（只支持 SCHEMA 与 schema.relation）: " + statement[:160]
+            "无法解析的授权目标（只支持 SCHEMA、FUNCTION 与 schema.relation）: " + statement[:160]
         )
     schema_part, separator, relation_part = target.partition(".")
     if not separator:

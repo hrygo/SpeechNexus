@@ -12,7 +12,13 @@ from speechnexus_contracts import ContractValidationError
 from speechnexus_contracts.voice_catalogue_http import validate_response
 
 from speechnexus_backend.speech.domain.admission import AdmissionRejectedError
-from speechnexus_backend.speech.domain.builtin_voice_qualification import BuiltinVoiceFacts
+from speechnexus_backend.speech.domain.builtin_voice_qualification import (
+    MANAGED_PCM_VERIFIER,
+    BuiltinVoiceFacts,
+)
+from speechnexus_backend.speech.infrastructure.managed_realtime_pcm_evidence import (
+    require_managed_pcm_qualification,
+)
 from speechnexus_backend.speech.infrastructure.publications_sql import PublicationCursor
 from speechnexus_backend.speech.infrastructure.qualification_source_evidence import (
     SOURCE_UNVERIFIED,
@@ -23,6 +29,49 @@ from speechnexus_backend.speech.infrastructure.qualification_source_evidence imp
 from speechnexus_portable_sql.clock import ClockReader, now_us, to_epoch_us
 
 _LOGGER = logging.getLogger(__name__)
+
+BUILTIN_VOICE_ADMISSION_READ_COLUMNS = {
+    "speech_builtin_voice_qualifications": frozenset(
+        {
+            "voice_id",
+            "revision",
+            "revision_id",
+            "binding_revision_id",
+            "approval_id",
+            "document",
+            "native_speaker_id",
+        }
+    ),
+    "speech_builtin_voice_approvals": frozenset(
+        {
+            "voice_id",
+            "revision",
+            "revision_id",
+            "binding_revision_id",
+            "approval_id",
+            "source_approval_id",
+            "facts",
+            "expires_at",
+        }
+    ),
+    "speech_builtin_voice_source_approvals": frozenset(
+        {
+            "source_approval_id",
+            "source_revision",
+            "source_digest",
+            "native_speaker_id",
+            "expires_at",
+        }
+    ),
+    "speech_builtin_voice_source_revocations": frozenset({"source_approval_id"}),
+    "speech_builtin_voice_revocations": frozenset({"approval_id"}),
+    "speech_builtin_voice_qualification_provenance": frozenset(
+        {"voice_id", "revision", "source_kind", "probe_authorization_id", "attestation_id"}
+    ),
+    "speech_builtin_voice_operator_attestations": frozenset(
+        {"attestation_id", "observed_at_us", "expires_at_us"}
+    ),
+}
 
 
 def require_builtin_voice(
@@ -117,24 +166,42 @@ def require_builtin_voice(
             state,
         )
         raise AdmissionRejectedError(SOURCE_UNVERIFIED, source_refusal_detail(cast(str, state)))
+    facts = rows[0]["facts"]
     try:
-        BuiltinVoiceFacts(rows[0]["facts"])
-        validate_response("getVoiceRevision", 200, {"body": rows[0]["facts"]["public_document"]})
+        BuiltinVoiceFacts(facts)
+        validate_response("getVoiceRevision", 200, {"body": facts["public_document"]})
         if (
-            rows[0]["facts"]["expires_at_us"] != to_epoch_us(rows[0]["expires_at"])
-            or rows[0]["facts"]["checked_at_us"] > rows[0]["now_us"]
+            facts["expires_at_us"] != to_epoch_us(rows[0]["expires_at"])
+            or facts["checked_at_us"] > rows[0]["now_us"]
         ):
             raise ValueError("invalid qualification time")
+        if (facts["verifier_id"], facts["verifier_version"]) == MANAGED_PCM_VERIFIER:
+            cursor.execute(
+                "SELECT 1 FROM speech_builtin_voice_qualification_provenance "
+                "WHERE voice_id=? AND revision=? AND source_kind='controller_observed' "
+                "AND probe_authorization_id=? AND attestation_id IS NULL",
+                (voice_id, str(revision), managed_pcm_probe_authorization_id(facts)),
+            )
+            if len(cursor.fetchall()) != 1:
+                raise ValueError("managed PCM source differs from its original probe")
         if gateway_policy_digest is not None and (
-            rows[0]["facts"].get("gateway_policy_digest") != gateway_policy_digest
-            or rows[0]["facts"].get("native_speaker_id") != native_speaker_id
+            facts.get("gateway_policy_digest") != gateway_policy_digest
+            or facts.get("native_speaker_id") != native_speaker_id
         ):
             raise ValueError("qualification authority mismatch")
         if command is not None:
-            require_qualified_parameters(rows[0]["facts"], command, sample_rate_hz)
+            require_qualified_parameters(facts, command, sample_rate_hz)
     except ValueError, TypeError, KeyError, ContractValidationError:
         raise AdmissionRejectedError("policy_or_resource_disabled") from None
-    return cast(dict[str, Any], rows[0]["facts"])
+    return cast(dict[str, Any], facts)
+
+
+def managed_pcm_probe_authorization_id(facts: dict[str, Any]) -> str:
+    """Name the full PCM observation's original authorization for provenance."""
+    identifier = facts["managed_realtime_pcm"]["observations"]["full_pcm"]["authorization_id"]
+    if not isinstance(identifier, str) or not identifier:
+        raise ValueError("managed PCM authorization is missing")
+    return identifier
 
 
 def require_qualified_parameters(
@@ -143,12 +210,10 @@ def require_qualified_parameters(
     """Reject any effective request not covered by the immutable qualification."""
     try:
         caps = facts["qualified_capabilities"]
-        public = facts["public_document"]["capabilities"]
         parameters = command["parameters"]
         text = command["text"]
         if (
             not isinstance(caps, dict)
-            or not isinstance(public, dict)
             or not isinstance(parameters, dict)
             or not isinstance(text, str)
             or type(sample_rate_hz) is not int
@@ -159,20 +224,14 @@ def require_qualified_parameters(
             or (parameters["seed"] is not None and caps.get("supports_seed") is not True)
         ):
             raise ValueError
-        for allowed in (caps, public):
-            if (
-                any(
-                    type(allowed.get(key)) is not list
-                    for key in ("languages", "audio_formats", "sample_rates_hz", "modes")
-                )
-                or type(allowed.get("max_input_codepoints")) is not int
-                or len(text) > allowed["max_input_codepoints"]
-                or parameters["language"] not in allowed["languages"]
-                or parameters["response_format"] not in allowed["audio_formats"]
-                or sample_rate_hz not in allowed["sample_rates_hz"]
-                or parameters["audio_delivery"] not in allowed["modes"]
-            ):
-                raise ValueError
+        _require_capability_envelope(
+            facts,
+            language=parameters["language"],
+            audio_format=parameters["response_format"],
+            sample_rate_hz=sample_rate_hz,
+            mode=parameters["audio_delivery"],
+            codepoints=len(text),
+        )
         if parameters["speed"] != 1:
             speed_range = caps.get("speed_range")
             if (
@@ -184,3 +243,55 @@ def require_qualified_parameters(
                 raise ValueError
     except ValueError, TypeError, KeyError:
         raise AdmissionRejectedError("policy_or_resource_disabled") from None
+
+
+def require_realtime_builtin_capabilities(
+    cursor: PublicationCursor,
+    facts: dict[str, Any],
+    *,
+    voice_revision_id: str,
+    language: str | None = None,
+    codepoints: int = 1,
+) -> None:
+    """Require the published PCM/chunked envelope and its matching qualification."""
+    try:
+        _require_capability_envelope(
+            facts,
+            language=language,
+            audio_format="pcm",
+            sample_rate_hz=24_000,
+            mode="chunked",
+            codepoints=codepoints,
+        )
+        if (facts["verifier_id"], facts["verifier_version"]) == MANAGED_PCM_VERIFIER:
+            require_managed_pcm_qualification(cursor, facts, voice_revision_id=voice_revision_id)
+        elif facts["attestation"]["kind"] != "operator_attested":
+            raise ValueError
+    except ValueError, TypeError, KeyError:
+        raise AdmissionRejectedError("policy_or_resource_disabled") from None
+
+
+def _require_capability_envelope(
+    facts: dict[str, Any],
+    *,
+    language: str | None,
+    audio_format: str,
+    sample_rate_hz: int,
+    mode: str,
+    codepoints: int,
+) -> None:
+    for allowed in (facts["qualified_capabilities"], facts["public_document"]["capabilities"]):
+        if (
+            not isinstance(allowed, dict)
+            or any(
+                type(allowed.get(key)) is not list
+                for key in ("languages", "audio_formats", "sample_rates_hz", "modes")
+            )
+            or type(allowed.get("max_input_codepoints")) is not int
+            or not 0 <= codepoints <= allowed["max_input_codepoints"]
+            or (language is not None and language not in allowed["languages"])
+            or audio_format not in allowed["audio_formats"]
+            or sample_rate_hz not in allowed["sample_rates_hz"]
+            or mode not in allowed["modes"]
+        ):
+            raise ValueError

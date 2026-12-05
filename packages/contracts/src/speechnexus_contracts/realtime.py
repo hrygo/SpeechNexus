@@ -13,6 +13,12 @@ def parse(
 
 
 @overload
+def parse(
+    name: Literal["RealtimeSessionCancelRequest"], value: Any
+) -> models.RealtimeSessionCancelRequest: ...
+
+
+@overload
 def parse(name: Literal["RealtimeSession"], value: Any) -> models.RealtimeSession: ...
 
 

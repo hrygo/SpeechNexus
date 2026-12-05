@@ -10,6 +10,20 @@
 # deploy/cluster/init-env.py). No template renderer, no credentials in the file.
 #
 #   docker compose --env-file compute.env -f compose.yaml up -d
+# init-env.py derives the gateway allowlist from the deployed engine hops.
+x-gateway-lane-settings: &gateway-lane-settings
+  SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES: ${ENGINE_ALLOWED_ADDRESSES:?render ENGINE_ALLOWED_ADDRESSES with init-env.py}
+  SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_ACCESS_KEY: ${MINIO_ROOT_USER}
+  SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
+  SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE: ${SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE:-}
+  SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY: ${SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY:-}
+  SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY: ${SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY:-}
+  SPEECHNEXUS_GATEWAY_NODE_ID: ${COMPUTE_NODE_ID:?render COMPUTE_NODE_ID with init-env.py}
+  SPEECHNEXUS_GATEWAY_GATEWAY_ID: ${COMPUTE_GATEWAY_ID:?render COMPUTE_GATEWAY_ID with init-env.py}
+  SPEECHNEXUS_GATEWAY_REALTIME_ASR_ENDPOINT_FILE: ${SPEECHNEXUS_GATEWAY_REALTIME_ASR_ENDPOINT_FILE:-}
+  SPEECHNEXUS_GATEWAY_REALTIME_ASR_PREVIEW_ENDPOINT_FILE: ${SPEECHNEXUS_GATEWAY_REALTIME_ASR_PREVIEW_ENDPOINT_FILE:-}
+  SPEECHNEXUS_GATEWAY_REALTIME_TTS_CONFIG_FILE: ${SPEECHNEXUS_GATEWAY_REALTIME_TTS_CONFIG_FILE:-}
+
 services:
   # The gateway refuses configuration it does not own (uid must match, mode 0600);
   # a host bind mount cannot satisfy that inside a non-root container, so the files
@@ -17,16 +31,55 @@ services:
   config-init:
     image: ${PYTHON_IMAGE}
     user: "0:0"
-    entrypoint: ["/bin/sh", "-c"]
+    environment:
+      <<: *gateway-lane-settings
+      FILE_TTS_ENABLED: ${FILE_TTS_ENABLED:-false}
+      FILE_TTS_PRIVATE_DIR: ${FILE_TTS_PRIVATE_DIR:-}
+      FILE_TTS_ENGINE_ADDRESS: ${FILE_TTS_ENGINE_ADDRESS:-}
+      FILE_TTS_RESULT_BUCKET: ${FILE_TTS_RESULT_BUCKET:-}
+      REALTIME_PRIVATE_DIR: ${REALTIME_PRIVATE_DIR:-}
+      REALTIME_ASR_ENGINE_ADDRESS: ${REALTIME_ASR_ENGINE_ADDRESS:-}
+      REALTIME_ASR_PREVIEW_ENGINE_ADDRESS: ${REALTIME_ASR_PREVIEW_ENGINE_ADDRESS:-}
+      REALTIME_TTS_ENGINE_ADDRESS: ${REALTIME_TTS_ENGINE_ADDRESS:-}
+    entrypoint: ["/bin/sh", "-ec"]
     command:
-      - install -o 10001 -g 10001 -m 600 /src/gateway-file-asr.json /out/gateway-file-asr.json &&
-        install -o 10001 -g 10001 -m 600 /src/gateway-file-asr-endpoint.json /out/gateway-file-asr-endpoint.json &&
-        install -o 10001 -g 10001 -m 400 /src/silero_vad.onnx /out/silero_vad.onnx &&
+      - |
+        python /scripts/stage-file-tts.py /src /out
+        python /scripts/stage_realtime.py /src/realtime /out
+        install -o 10001 -g 10001 -m 600 /src/gateway-file-asr.json /out/gateway-file-asr.json
+        install -o 10001 -g 10001 -m 600 /src/gateway-file-asr-endpoint.json /out/gateway-file-asr-endpoint.json
+        install -o 10001 -g 10001 -m 400 /src/silero_vad.onnx /out/silero_vad.onnx
         install -d -o 10001 -g 10001 -m 700 /spool /ingress /controller
     volumes:
       - ./gateway-file-asr.json:/src/gateway-file-asr.json:ro
       - ./gateway-file-asr-endpoint.json:/src/gateway-file-asr-endpoint.json:ro
       - ${SILERO_VAD_PATH}:/src/silero_vad.onnx:ro
+      - type: bind
+        source: ./stage-file-tts.py
+        target: /scripts/stage-file-tts.py
+        read_only: true
+        bind:
+          create_host_path: false
+      # When off, reuse a harmless existing source. The initializer never reads it at /src/tts.
+      - type: bind
+        source: ${FILE_TTS_PRIVATE_DIR:-./gateway-file-asr.json}
+        target: /src/tts
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./stage_realtime.py
+        target: /scripts/stage_realtime.py
+        read_only: true
+        bind:
+          create_host_path: false
+      # With both lanes disabled the initializer leaves this fallback unread.
+      - type: bind
+        source: ${REALTIME_PRIVATE_DIR:-./gateway-file-asr.json}
+        target: /src/realtime
+        read_only: true
+        bind:
+          create_host_path: false
       - gateway-config:/out
       - gateway-spool:/spool
       - gateway-ingress:/ingress
@@ -40,9 +93,8 @@ services:
         condition: service_completed_successfully
     command: ["speechnexus-gateway"]
     environment:
+      <<: *gateway-lane-settings
       SPEECHNEXUS_GATEWAY_ENVIRONMENT: development
-      SPEECHNEXUS_GATEWAY_NODE_ID: node-megacube-1
-      SPEECHNEXUS_GATEWAY_GATEWAY_ID: gateway-megacube-1
       SPEECHNEXUS_GATEWAY_LOG_LEVEL: info
       SPEECHNEXUS_GATEWAY_CONTROL_TIMEOUT_SECONDS: "20"
       SPEECHNEXUS_GATEWAY_HOST: 127.0.0.1
@@ -52,13 +104,6 @@ services:
       SPEECHNEXUS_GATEWAY_COMPONENT_TOKEN: ${COMPONENT_TOKEN}
       SPEECHNEXUS_GATEWAY_INGRESS_LOCK_DIRECTORY: /var/lib/speechnexus/ingress
       SPEECHNEXUS_GATEWAY_FILE_ASR_CONFIG_FILE: /etc/speechnexus/gateway-file-asr.json
-      # Rendered from ENGINE_ADDRESS by init-env.py: the gateway refuses an engine
-      # address the deployment did not declare (default loopback-only would refuse
-      # the direct Service form). Declaring keeps "which hop" a render fact, not an
-      # operator edit.
-      SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES: ${ENGINE_ALLOWED_ADDRESSES:?render ENGINE_ALLOWED_ADDRESSES with init-env.py}
-      SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_ACCESS_KEY: ${MINIO_ROOT_USER}
-      SPEECHNEXUS_GATEWAY_FILE_ASR_OBJECT_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
     volumes:
       - gateway-config:/etc/speechnexus:ro
       - gateway-spool:/var/lib/speechnexus/spool
@@ -74,7 +119,7 @@ services:
     network_mode: host
     environment:
       SPEECHNEXUS_CONTROLLER_ENVIRONMENT: production
-      SPEECHNEXUS_CONTROLLER_NODE_ID: node-megacube-1
+      SPEECHNEXUS_CONTROLLER_NODE_ID: ${COMPUTE_NODE_ID:?render COMPUTE_NODE_ID with init-env.py}
       SPEECHNEXUS_CONTROLLER_HOST: 127.0.0.1
       SPEECHNEXUS_CONTROLLER_PORT: "8022"
       SPEECHNEXUS_CONTROLLER_COMPONENT_TOKEN: ${COMPONENT_TOKEN}
@@ -116,8 +161,8 @@ services:
       SPEECHNEXUS_DATABASE_SCHEMA: speech
       SPEECHNEXUS_DISABLE_DATABASE_URL: ${COMPUTE_DISABLE_DATABASE_URL}
       SPEECHNEXUS_DISABLE_SETTLEMENT_DATABASE_URL: ${COMPUTE_DISABLE_SETTLEMENT_DATABASE_URL}
-      SPEECHNEXUS_DISABLE_NODE_ID: node-megacube-1
-      SPEECHNEXUS_DISABLE_GATEWAY_ID: gateway-megacube-1
+      SPEECHNEXUS_DISABLE_NODE_ID: ${COMPUTE_NODE_ID:?render COMPUTE_NODE_ID with init-env.py}
+      SPEECHNEXUS_DISABLE_GATEWAY_ID: ${COMPUTE_GATEWAY_ID:?render COMPUTE_GATEWAY_ID with init-env.py}
       SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL: http://127.0.0.1:8010
       SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL: ${COMPONENT_TOKEN}
       SPEECHNEXUS_DISABLE_GATEWAY_TIMEOUT_SECONDS: "20"

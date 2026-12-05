@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import inspect
 import json
+from hashlib import sha256
 from typing import Any
 
 import psycopg
@@ -179,11 +180,14 @@ def test_main_reports_every_instance_then_a_summary_and_exits_zero_for_valid(
 def test_main_fails_on_an_expired_receipt_so_a_timer_or_probe_can_alert(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    rows = [_row(document=_receipt(verified=NOW - 10, expires=NOW))]
+    document = _receipt(verified=NOW - 10, expires=NOW)
+    rows = [_row(document=document)]
     code = engine_readiness.main(["--database-url", DSN], env={}, connect=lambda *_, **__: rows)
     captured = capsys.readouterr()
     assert code == EXIT_UNAVAILABLE
     assert "error: readiness_expired: instance-1 g1" in captured.err
+    entry = json.loads(captured.out.splitlines()[0])
+    assert entry["readiness_receipt_digest"] == "sha256:" + sha256(document.encode()).hexdigest()
 
 
 def test_main_can_treat_an_expiring_receipt_as_an_alert(

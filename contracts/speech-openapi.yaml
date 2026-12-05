@@ -1585,8 +1585,20 @@ paths:
       operationId: cancelOperation
       summary: Request cancellation of a synchronous or realtime operation
       description: |
-        For an operation owned by a Job, this creates a cancellation request for
-        the owning job so that a required step cannot be left without a result.
+        The deployed realtime path accepts the TTS Operation of an admitted duplex
+        session. A cancellation request has no body. Acceptance fences that stage,
+        preserves the ASR stage, and keeps the original budget until stop and resource
+        release are established. `202` returns the accepted receipt and `Retry-After`.
+        Read the original Operation to observe settlement. Repeating the original
+        `Idempotency-Key` returns the original receipt even after settlement.
+        A keyed unknown outcome returns `503 operation_cancellation_outcome_unknown`.
+        Retry with the same key and Operation. A keyless unknown outcome returns
+        `409 operation_cancellation_keyless_outcome_unknown`. Read the original
+        Operation before submitting another cancellation.
+        `200` reports an already terminal operation when no prior receipt matches.
+        A known Operation without independent cancellation returns
+        `409 operation_cancellation_not_supported`. Cancel Job-owned operations
+        through the owning Job.
       parameters:
         - $ref: "#/components/parameters/OperationIdPath"
         - $ref: "#/components/parameters/XRequestId"
@@ -1612,8 +1624,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/OperationCancellation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "405":
@@ -1621,7 +1637,32 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "503":
-          $ref: "#/components/responses/OperationNotImplemented"
+          description: The original Operation is unavailable or the keyed outcome is unknown.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+            X-Should-Retry:
+              required: true
+              schema:
+                type: string
+                const: "true"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - properties:
+                      error:
+                        properties:
+                          code:
+                            enum: [operation_unavailable, operation_cancellation_outcome_unknown]
+                          type:
+                            const: service_unavailable_error
+                          retryable:
+                            const: true
   /v1/nexus/assets:
     post:
       tags: [assets]
@@ -1877,7 +1918,9 @@ paths:
         records a session in `created` state. The session expires if no
         WebSocket connects within 30 seconds; no inference slot is held before
         admission. Resource reservation happens atomically when the socket
-        connects.
+        connects. When creation may have committed, a keyed caller can replay
+        the original request. A keyless caller receives a nonretryable 409 and
+        must reconcile before submitting a new intent.
       parameters:
         - $ref: "#/components/parameters/XRequestId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1937,6 +1980,8 @@ paths:
                 $ref: "#/components/schemas/RealtimeSession"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "405":
@@ -1944,12 +1989,31 @@ paths:
         "410":
           $ref: "#/components/responses/Gone"
         "503":
-          $ref: "#/components/responses/OperationNotImplemented"
+          description: The session authority did not establish a result. Retry only a read or the original keyed write.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, const: no-store}
+            X-Should-Retry:
+              required: true
+              schema: {type: string, const: "true"}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/RealtimeSessionTemporaryError"
   /v1/nexus/realtime/sessions/{session_id}/cancellations:
     post:
       tags: [realtime]
       operationId: cancelRealtimeSession
       summary: Close a realtime session over HTTP
+      description: |
+        A session that never entered admission can close in the cancellation
+        transaction. An active session reports draining until terminal evidence
+        is complete. That evidence is required before returning its budget.
+        If a keyless cancellation result is unknown, reconcile with GET before
+        creating a new intent. A keyed caller can replay the original request.
       parameters:
         - $ref: "#/components/parameters/SessionIdPath"
         - $ref: "#/components/parameters/XRequestId"
@@ -1962,7 +2026,7 @@ paths:
               $ref: "#/components/schemas/RealtimeSessionCancelRequest"
       responses:
         "200":
-          description: Session already terminal.
+          description: Terminal session, including a session closed before admission.
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestId"
@@ -1981,8 +2045,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RealtimeSession"
+        "400":
+          $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
         "405":
@@ -1990,7 +2058,20 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "503":
-          $ref: "#/components/responses/OperationNotImplemented"
+          description: The session authority did not establish a result. Retry only a read or the original keyed write.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, const: no-store}
+            X-Should-Retry:
+              required: true
+              schema: {type: string, const: "true"}
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/ErrorResponse"
+                  - $ref: "#/components/schemas/RealtimeSessionTemporaryError"
   /v1/realtime:
     get:
       tags: [realtime]
@@ -6655,6 +6736,19 @@ components:
           minimum: 5
           maximum: 300
           default: 30
+    RealtimeSessionTemporaryError:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              enum: [realtime_session_unavailable, realtime_session_outcome_unknown]
+            type:
+              const: service_unavailable_error
+            retryable:
+              const: true
+            nexus: false
     RealtimeSessionStatus:
       type: string
       enum: [created, admitting, active, draining, closed, failed, expired]

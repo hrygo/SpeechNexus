@@ -2,9 +2,46 @@
 
 from speechnexus_backend.speech.infrastructure.execution_release_schema import release_guard_grants
 from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_name
+from speechnexus_portable_sql.lease_binding import LEASE_INSTANCE_BINDING_COLUMNS
 
 TARGET_TABLE = "speech_binding_disable_targets"
 ABORT_INTENT_TABLE = "speech_binding_disable_abort_intents"
+
+DISABLE_COORDINATOR_READ_COLUMNS = {
+    "speech_binding_disable_intents": ("event_id",),
+    "speech_publication_lifecycle_events": ("event_id", "revision_id", "action"),
+    # Existing scanner roles retain this attempt column across additive grant replays.
+    "admission_attempts": (
+        "operation_id",
+        "attempt_id",
+        "workspace_id",
+        "binding_revision_id",
+        "policy_revision_id",
+    ),
+    "admission_leases": (
+        "operation_id",
+        "attempt_id",
+        "lease_id",
+        "stage_id",
+        "pool_id",
+        "gateway_id",
+        "host_node_id",
+        "instance_id",
+        "instance_generation",
+        "fencing_token",
+        "lease_state",
+    ),
+    "engine_instances": LEASE_INSTANCE_BINDING_COLUMNS,
+    "submit_intents": (
+        "submit_intent_id",
+        "operation_id",
+        "attempt_id",
+        "lease_id",
+        "voice_revision_id",
+        "command_digest",
+        "execution_state",
+    ),
+}
 
 TARGET_DDL = f"""CREATE TABLE {TARGET_TABLE} (
     event_id VARCHAR(128) COLLATE "C" NOT NULL
@@ -54,29 +91,11 @@ def disable_coordinator_grants(schema: str, role: str) -> tuple[str, ...]:
     """Explicit least-privilege declaration; the application never executes grants."""
     schema, role = checked_sql_name(schema), checked_sql_name(role)
     target = f'"{role}"'
-    statements = (
-        ("speech_binding_disable_intents", "event_id"),
-        ("speech_publication_lifecycle_events", "event_id, revision_id, action"),
-        (
-            "admission_attempts",
-            "operation_id, attempt_id, workspace_id, binding_revision_id, policy_revision_id",
-        ),
-        (
-            "admission_leases",
-            "operation_id, attempt_id, lease_id, stage_id, pool_id, gateway_id, "
-            "host_node_id, instance_id, instance_generation, fencing_token, lease_state",
-        ),
-        (
-            "submit_intents",
-            "submit_intent_id, operation_id, attempt_id, lease_id, voice_revision_id, "
-            "command_digest, execution_state",
-        ),
-    )
     return (
         *disable_target_grants(schema, role),
         *(
-            f'GRANT SELECT ({columns}) ON "{schema}".{table} TO {target}'
-            for table, columns in statements
+            f'GRANT SELECT ({", ".join(columns)}) ON "{schema}".{table} TO {target}'
+            for table, columns in DISABLE_COORDINATOR_READ_COLUMNS.items()
         ),
     )
 

@@ -4,8 +4,8 @@ Every cluster adapter test drives the real ``KubernetesApi`` over
 ``httpx.MockTransport`` with this double as the server, so the assertions cover
 the JSON the driver would really submit and the requests it would really make.
 
-The double answers only the operations the controller is allowed to perform
-(read one Pod, list one Pod's events, create one Pod, delete one Pod) and it
+The double answers the controller's scoped Pod reads, watches, event lists,
+creations and deletions. It
 enforces the same deletion precondition the API server enforces: a delete whose
 ``preconditions.uid`` names another Pod identity is refused with ``409`` and
 removes nothing. That is what makes "a rebuilt Pod is never deleted by the old
@@ -61,6 +61,7 @@ class FakeKubernetesCluster:
         # A refused read answers with this status instead of the Pod, i.e. the
         # API server is reachable but this read fails.
         self.pod_read_status = 200
+        self.pod_list_resource_version = "100"
         self.event_status = 200
         # None means "never Ready": the readiness condition never appears.
         self.ready_after_gets: int | None = 1
@@ -94,6 +95,10 @@ class FakeKubernetesCluster:
             return self._create_pod(request)
         if request.method == "GET" and path == _EVENTS:
             return self._list_events(request)
+        if request.method == "GET" and path == _PODS:
+            if request.url.params.get("watch") == "true":
+                return httpx.Response(200, content=b"")
+            return self._snapshot_pod(request)
         if path.startswith(_PODS + "/"):
             name = path.rsplit("/", 1)[-1]
             if request.method == "GET":
@@ -168,6 +173,22 @@ class FakeKubernetesCluster:
                 self._remaining[name] = remaining - 1
             self._mark_terminating(pod)
         return httpx.Response(200, json=pod)
+
+    def _snapshot_pod(self, request: httpx.Request) -> httpx.Response:
+        name = _field_selector(request.url.params.get("fieldSelector")).get("metadata.name")
+        if name is None:
+            return httpx.Response(400, json={"message": "a named Pod snapshot is required"})
+        response = self._get_pod(name)
+        if response.status_code not in (200, 404):
+            return response
+        return httpx.Response(
+            200,
+            json={
+                "kind": "PodList",
+                "metadata": {"resourceVersion": self.pod_list_resource_version},
+                "items": [response.json()] if response.status_code == 200 else [],
+            },
+        )
 
     def _delete_pod(self, name: str, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content) if request.content else {}

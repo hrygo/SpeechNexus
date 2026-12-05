@@ -9,13 +9,14 @@ indistinguishable from a broken store: every create answered the generic
 hand (#828).
 
 This command is the read-only half of the renewal path. For every ``ready``
-``engine_instances`` row it decodes the receipt of the current prepare intent and
-prints one JSON line with:
+``engine_instances`` row it decodes the latest renewal receipt or the initial
+prepare receipt when there is no renewal. Each JSON line includes:
 
 * ``readiness_state``: ``valid``, ``expiring`` (inside the warning window),
   ``expired``, or ``missing``/``invalid`` when the row has no usable receipt;
 * ``expires_at_us`` and ``remaining_seconds`` against the database clock, which is
   the same clock admission reads;
+* ``readiness_receipt_digest`` for the verified receipt, even after expiry;
 * ``remediation``: the operator command that re-signs the receipt.
 
 A summary line follows, and the exit code is non-zero when any instance is
@@ -24,9 +25,8 @@ The warning window is ``--warn-within-seconds`` (default 21600 s, i.e. a quarter
 of the 24 h default TTL); it is a reporting threshold, never an admission rule.
 
 The command never writes, never probes the engine and never derives a receipt. It
-needs only ``SELECT`` on ``engine_instances``, ``runtime_instance_heads`` and
-``runtime_instance_intents``; the renewal it points at needs the registration
-identity, because a receipt must come from a real health probe.
+reads ``engine_instances``, ``runtime_instance_heads``, ``runtime_instance_intents``
+and the renewal and void ledgers.
 """
 
 from __future__ import annotations
@@ -71,13 +71,18 @@ from speechnexus_backend.speech.domain.runtime_observations import (
     READINESS_VALID,
     VerifiedRuntimeReadiness,
 )
+from speechnexus_backend.speech.infrastructure.effective_readiness import (
+    READINESS_PROJECTION_QUERY,
+    effective_readiness_document,
+    readiness_receipt_digest,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     READINESS_VOID_REASON_GENERATION_MISMATCH,
     READINESS_VOID_TABLE,
-    latest_void_at_us_expression,
 )
 from speechnexus_backend.speech.infrastructure.runtime_codec import decode_record
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
+    decode_observation,
     readiness_from_document,
     stored_readiness_verdict,
 )
@@ -98,6 +103,7 @@ DEFAULT_WARNING_SECONDS = 21_600
 """A quarter of the 24 h default receipt TTL: one renewal interval of warning."""
 
 RENEW_COMMAND = "speechnexus-register-engine --renew-readiness"
+MANAGED_RENEW_COMMAND = "speechnexus-renew-managed-readiness"
 
 type Row = dict[str, Any]
 
@@ -147,6 +153,21 @@ def _voided_at_us(row: Row) -> int | None:
     return None if value is None else int(value)
 
 
+def _renew_command(row: Row) -> str:
+    if row.get("renewal_seq") is not None:
+        return MANAGED_RENEW_COMMAND
+    document = row.get("observation_document")
+    if isinstance(document, str):
+        try:
+            observation = decode_observation(document).observation
+        except ValueError, TypeError, KeyError, RecursionError:
+            pass
+        else:
+            if observation.native_runtime_evidence is not None:
+                return MANAGED_RENEW_COMMAND
+    return RENEW_COMMAND
+
+
 def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -> list[Row]:
     """Classify every ready instance from its stored receipt and one clock.
 
@@ -162,8 +183,13 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
     """
     report: list[Row] = []
     for row in rows:
-        document = row.get("readiness_document")
         request, plan, unreadable = _stored_identity(row)
+        renew_command = _renew_command(row)
+        try:
+            document, _ = effective_readiness_document(row, request, plan, now_us=now_us)
+        except ValueError, TypeError, KeyError, RecursionError:
+            document = None
+            unreadable = "the latest readiness renewal cannot be verified"
         receipt_for_void = _decoded_receipt(document)
         if receipt_for_void is not None and void_invalidates_receipt(
             voided_at_us=_voided_at_us(row), receipt_verified_at_us=receipt_for_void.verified_at_us
@@ -185,7 +211,7 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
                         "the node controller reported another generation after this receipt "
                         f"was signed, so the receipt is voided and admission answers 503 "
                         f"engine_state_mismatch; run {ADOPTION_COMMAND} or register the "
-                        f"generation the node actually serves, then {RENEW_COMMAND}, and the "
+                        f"generation the node actually serves, then {renew_command}, and the "
                         "void stops applying to the new receipt (audit: "
                         f"{READINESS_VOID_TABLE})"
                     ),
@@ -219,7 +245,7 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
                     "reason": reason,
                     "remediation": (
                         "the ready instance has no usable readiness receipt; "
-                        f"re-register it with {RENEW_COMMAND}"
+                        f"inspect the recorded evidence and run {renew_command}"
                     ),
                 }
             )
@@ -232,7 +258,7 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
         if state == READINESS_EXPIRED:
             remediation = (
                 "admission refuses this instance with 503 engine_not_ready; "
-                f"run {RENEW_COMMAND} to re-sign the receipt"
+                f"run {renew_command} to re-sign the receipt"
             )
         elif state == READINESS_UNOBSERVED:
             # Not "the engine is down": nobody has probed it inside the freshness
@@ -240,11 +266,11 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
             remediation = (
                 "admission refuses this instance with 503 engine_not_ready; no health "
                 f"probe has re-signed the receipt inside "
-                f"{DEFAULT_READINESS_FRESHNESS_US // 1_000_000} s, so run {RENEW_COMMAND} "
+                f"{DEFAULT_READINESS_FRESHNESS_US // 1_000_000} s, so run {renew_command} "
                 "and check the renewal task (a failed probe names the engine)"
             )
         elif state == READINESS_EXPIRING:
-            remediation = f"run {RENEW_COMMAND} before expires_at_us"
+            remediation = f"run {renew_command} before expires_at_us"
         report.append(
             {
                 "instance_id": row["instance_id"],
@@ -253,6 +279,7 @@ def readiness_report(rows: Sequence[Row], *, now_us: int, warn_within_us: int) -
                 "readiness_state": state,
                 "expires_at_us": receipt.expires_at_us,
                 "remaining_seconds": remaining_us // 1_000_000,
+                "readiness_receipt_digest": readiness_receipt_digest(receipt),
                 "observed_at_us": receipt.verified_at_us,
                 "observed_seconds_ago": observed_us // 1_000_000,
                 "remediation": remediation,
@@ -371,18 +398,7 @@ def _summary(report: Sequence[Row]) -> Row:
 
 
 _QUERY = (
-    "SELECT e.instance_id, e.instance_generation, e.host_node_id, "
-    "h.current_prepare_intent_id, i.request_document, i.readiness_document, "
-    + latest_void_at_us_expression(
-        instance_column="e.instance_id", generation_column="e.instance_generation"
-    )
-    + " AS readiness_voided_at_us "
-    "FROM engine_instances AS e "
-    "JOIN runtime_instance_heads AS h ON h.instance_id = e.instance_id "
-    "AND h.current_generation = e.instance_generation "
-    "LEFT JOIN runtime_instance_intents AS i ON i.target_node_id = e.host_node_id "
-    "AND i.intent_id = h.current_prepare_intent_id "
-    "WHERE e.instance_state = 'ready' "
+    READINESS_PROJECTION_QUERY + " WHERE e.instance_state = 'ready' "
     "ORDER BY e.instance_id, e.instance_generation"
 )
 
@@ -431,10 +447,10 @@ def _queried_rows(database_url: str, schema: str, *, connect_timeout_seconds: in
         connection.read_only = True
         with connection.cursor() as cursor:
             cursor.execute("SELECT set_config('search_path', ?, true)", (schema + ",pg_catalog",))
-            # 「现在」只从便携时钟读一次;语句由 profile 登记。
-            now_us = now_us_for(cast(ClockReader, cursor))
             cursor.execute(_QUERY)
             rows = [dict(row) for row in cursor.fetchall()]
+            # After the projection so a concurrently committed receipt is not ahead of this clock.
+            now_us = now_us_for(cast(ClockReader, cursor))
         return [{**row, "database_now_us": now_us} for row in rows]
     finally:
         connection.close()

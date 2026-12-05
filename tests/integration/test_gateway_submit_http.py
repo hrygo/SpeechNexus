@@ -247,6 +247,36 @@ def durable_gateway(foundation: Foundation, tmp_path: Path) -> Iterator[LiveGate
         yield live
 
 
+def test_submit_and_recovery_use_lease_generation_binding(
+    foundation: Foundation, gateway: LiveGateway
+) -> None:
+    foundation.database.query(
+        "UPDATE admission_attempts SET binding_revision_id='recipe-root-binding' "
+        "WHERE operation_id='operation-test' AND attempt_id='attempt-alt'"
+    )
+    identity = identity_for(LEASE, submit_intent_id="intent-stage-binding")
+    command = contract_command()
+
+    forged = gateway.submit(identity, command, binding_revision_id="recipe-root-binding")
+
+    assert forged.status_code == 422, forged.text
+    assert forged.json()["error"]["code"] == "invalid_execution_request"
+    assert gateway.engine.dispatch_count == 0
+    assert gateway.ledger.get(identity.submit_intent_id) is None
+
+    accepted = gateway.submit(identity, command)
+    assert accepted.status_code == 200, accepted.text
+    assert gateway.engine.dispatch_count == 1
+
+    stored = gateway.ledger.get(identity.submit_intent_id)
+    assert stored is not None
+    assert stored.identity.binding_revision_id == identity.binding_revision_id
+    unfinished = gateway.ledger.list_unfinished(
+        gateway_id=identity.gateway_id, host_node_id=identity.host_node_id, limit=10
+    )
+    assert stored in unfinished
+
+
 def test_submit_persists_one_durable_intent_and_never_dispatches_twice(
     foundation: Foundation, gateway: LiveGateway
 ) -> None:

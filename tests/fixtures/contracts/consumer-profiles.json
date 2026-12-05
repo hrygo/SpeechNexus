@@ -4099,6 +4099,20 @@
       "valid": false
     },
     {
+      "id": "realtime-session-cancel-drain",
+      "profile": "realtime",
+      "schema": "RealtimeSessionCancelRequest",
+      "valid": true,
+      "value": {"mode": "drain"}
+    },
+    {
+      "id": "realtime-session-cancel-reject-private-owner",
+      "profile": "realtime",
+      "schema": "RealtimeSessionCancelRequest",
+      "valid": false,
+      "value": {"mode": "abort", "owner_epoch": 1}
+    },
+    {
       "id": "realtime-RealtimeSession-valid",
       "profile": "realtime",
       "schema": "RealtimeSession",
@@ -11630,6 +11644,91 @@
       }
     },
     {
+      "id": "execution-TtsReadinessObservation-valid",
+      "profile": "execution",
+      "schema": "TtsReadinessObservation",
+      "valid": true,
+      "value": {
+        "pool_id": "tts-batch",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
+      "id": "execution-TtsReadinessObservation-invalid-node-proof-kind",
+      "profile": "execution",
+      "schema": "TtsReadinessObservation",
+      "valid": false,
+      "value": {
+        "pool_id": "tts-batch",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_native_model_directory_v1"
+      }
+    },
+    {
+      "id": "execution-RealtimeReadinessObservation-valid-asr-pool",
+      "profile": "execution",
+      "schema": "RealtimeReadinessObservation",
+      "valid": true,
+      "value": {
+        "pool_id": "asr-realtime",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-asr",
+        "served_model": "native-asr-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
+      "id": "execution-RealtimeReadinessObservation-valid-tts-pool",
+      "profile": "execution",
+      "schema": "RealtimeReadinessObservation",
+      "valid": true,
+      "value": {
+        "pool_id": "tts-realtime",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
+      "id": "execution-RealtimeReadinessObservation-invalid-batch-pool",
+      "profile": "execution",
+      "schema": "RealtimeReadinessObservation",
+      "valid": false,
+      "value": {
+        "pool_id": "tts-batch",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
       "id": "runtime-RuntimeQualificationObservationResponse-valid",
       "profile": "runtime",
       "schema": "RuntimeQualificationObservationResponse",
@@ -11711,6 +11810,103 @@
         "native_runtime_evidence": {
           "passed": true
         }
+      }
+    },
+    {
+      "id": "runtime-RuntimeContinuityObservationResponse-valid",
+      "profile": "runtime",
+      "schema": "RuntimeContinuityObservationResponse",
+      "valid": true,
+      "value": {
+        "observation": {
+          "intent_id": "runtime-new",
+          "target_node_id": "node-demo",
+          "pool_id": "tts-batch",
+          "gateway_id": "gateway-demo",
+          "approved_template_id": "template-test",
+          "binding_revision_id": "binding-tts",
+          "manifest_id": "manifest-test",
+          "config_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "instance_id": "instance-demo",
+          "instance_generation": 1,
+          "action": "prepare",
+          "fencing_token": 7,
+          "reserved_memory": {
+            "architecture": "unified_memory",
+            "peak": {
+              "unified_memory_bytes": 20,
+              "device_memory_bytes": 0,
+              "host_memory_bytes": 0
+            },
+            "steady": {
+              "unified_memory_bytes": 10,
+              "device_memory_bytes": 0,
+              "host_memory_bytes": 0
+            }
+          },
+          "intent_state": "succeeded",
+          "observed_instance_state": "ready",
+          "created_at": "2026-12-02T00:00:00.123456789Z",
+          "updated_at": "2026-12-02T00:00:01.123456789Z",
+          "native_runtime_evidence": {
+            "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "template_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "controller_artifact_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "native_auth_kind": "vllm_api_key_v1",
+            "observed_at": "2026-12-02T00:00:01.123456789Z"
+          }
+        },
+        "proof_kind": "vllm_native_model_directory_v1",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:02Z"
+      }
+    },
+    {
+      "id": "runtime-RuntimeContinuityObservationResponse-invalid-missing-served-model",
+      "profile": "runtime",
+      "schema": "RuntimeContinuityObservationResponse",
+      "valid": false,
+      "value": {
+        "observation": {
+          "intent_id": "runtime-new",
+          "target_node_id": "node-demo",
+          "pool_id": "tts-batch",
+          "gateway_id": "gateway-demo",
+          "approved_template_id": "template-test",
+          "binding_revision_id": "binding-tts",
+          "manifest_id": "manifest-test",
+          "config_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+          "instance_id": "instance-demo",
+          "instance_generation": 1,
+          "action": "prepare",
+          "fencing_token": 7,
+          "reserved_memory": {
+            "architecture": "unified_memory",
+            "peak": {
+              "unified_memory_bytes": 20,
+              "device_memory_bytes": 0,
+              "host_memory_bytes": 0
+            },
+            "steady": {
+              "unified_memory_bytes": 10,
+              "device_memory_bytes": 0,
+              "host_memory_bytes": 0
+            }
+          },
+          "intent_state": "succeeded",
+          "observed_instance_state": "ready",
+          "created_at": "2026-12-02T00:00:00.123456789Z",
+          "updated_at": "2026-12-02T00:00:01.123456789Z",
+          "native_runtime_evidence": {
+            "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+            "template_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+            "controller_artifact_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+            "native_auth_kind": "vllm_api_key_v1",
+            "observed_at": "2026-12-02T00:00:01.123456789Z"
+          }
+        },
+        "proof_kind": "vllm_native_model_directory_v1",
+        "verified_at": "2026-12-02T00:00:02Z"
       }
     },
     {
@@ -12608,6 +12804,126 @@
         ],
         "has_more": true,
         "next_cursor": 7
+      }
+    },
+    {
+      "id": "execution-stream-open",
+      "profile": "execution_stream",
+      "schema": "ExecutionStreamControlEvent",
+      "valid": true,
+      "value": {
+        "schema_version": "1.1.0",
+        "type": "stream.open",
+        "stream_id": "stream_demo",
+        "stream_epoch": 1,
+        "seq": 0,
+        "sent_at": "2026-10-22T09:00:00Z",
+        "operation_id": "op_demo",
+        "attempt_id": "attempt_demo",
+        "submit_intent_id": "submit_demo",
+        "fencing_token": 42,
+        "input": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "output": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "input_credit_samples": 48000,
+        "max_message_bytes": 65536,
+        "input_kind": "pcm",
+        "input_credit_codepoints": 0
+      }
+    },
+    {
+      "id": "execution-stream-opened",
+      "profile": "execution_stream",
+      "schema": "ExecutionStreamControlEvent",
+      "valid": true,
+      "value": {
+        "schema_version": "1.1.0",
+        "type": "stream.opened",
+        "stream_id": "stream_demo",
+        "stream_epoch": 1,
+        "seq": 1,
+        "sent_at": "2026-10-22T09:00:01Z",
+        "operation_id": "op_demo",
+        "attempt_id": "attempt_demo",
+        "submit_intent_id": "submit_demo",
+        "fencing_token": 42,
+        "input_credit_samples": 48000,
+        "output_credit_samples": 48000,
+        "max_message_bytes": 65536,
+        "input_kind": "pcm",
+        "input_credit_codepoints": 0
+      }
+    },
+    {
+      "id": "execution-stream-open-unknown-field",
+      "profile": "execution_stream",
+      "schema": "ExecutionStreamControlEvent",
+      "valid": false,
+      "value": {
+        "schema_version": "1.1.0",
+        "type": "stream.open",
+        "stream_id": "stream_demo",
+        "stream_epoch": 1,
+        "seq": 0,
+        "sent_at": "2026-10-22T09:00:00Z",
+        "operation_id": "op_demo",
+        "attempt_id": "attempt_demo",
+        "submit_intent_id": "submit_demo",
+        "fencing_token": 42,
+        "input": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "output": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "input_credit_samples": 48000,
+        "max_message_bytes": 65536,
+        "input_kind": "pcm",
+        "input_credit_codepoints": 0,
+        "unexpected": true
+      }
+    },
+    {
+      "id": "execution-stream-open-invalid-epoch",
+      "profile": "execution_stream",
+      "schema": "ExecutionStreamControlEvent",
+      "valid": false,
+      "value": {
+        "schema_version": "1.1.0",
+        "type": "stream.open",
+        "stream_id": "stream_demo",
+        "stream_epoch": 0,
+        "seq": 0,
+        "sent_at": "2026-10-22T09:00:00Z",
+        "operation_id": "op_demo",
+        "attempt_id": "attempt_demo",
+        "submit_intent_id": "submit_demo",
+        "fencing_token": 42,
+        "input": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "output": {
+          "encoding": "pcm_s16le",
+          "sample_rate_hz": 24000,
+          "channels": 1
+        },
+        "input_credit_samples": 48000,
+        "max_message_bytes": 65536,
+        "input_kind": "pcm",
+        "input_credit_codepoints": 0
       }
     }
   ]

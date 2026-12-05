@@ -4,6 +4,7 @@ import { RealtimeClient } from "./realtime-client";
 import type { RealtimeStorage } from "./realtime-journal";
 import { TtsJournal } from "./tts-journal";
 import { TtsController, type TtsControllerSnapshot } from "./tts-session";
+import { canAppendTtsText } from "./tts-stream";
 import { useRealtimeFocus } from "./useRealtimeFocus";
 import "./realtime.css";
 
@@ -185,18 +186,13 @@ function Content({ controller: c, active }: { controller: TtsController; active:
         id={textId}
         rows={5}
         value={r.text}
-        maxLength={2000}
+        // The browser counts UTF-16 units. The append contract validates the scalar limit.
+        maxLength={4000}
         onChange={(e) => c.setText(e.target.value)}
       />
       <div className="realtime-actions">
         <button
-          disabled={
-            !accepting ||
-            s.stream?.phase !== "active" ||
-            !r.text ||
-            u.sent !== u.accepted ||
-            new TextEncoder().encode(r.text).length > u.credit
-          }
+          disabled={!accepting || s.stream?.phase !== "active" || !canAppendTtsText(r.text, u)}
           onClick={() => c.append()}
         >
           追加这段文本
@@ -247,7 +243,7 @@ function Content({ controller: c, active }: { controller: TtsController; active:
               ? `${s.stream.configuration.voice.id} / ${s.stream.configuration.voice.revision}`
               : "等待服务端握手"}
           </dd>
-          <dt>确认文本序号 / 冻结前缀 / 剩余credit</dt>
+          <dt>确认文本序号 / 冻结前缀 / 剩余额度（Unicode 码点）</dt>
           <dd>{u ? `${u.accepted} / ${u.committed} / ${u.credit}` : "等待本轮开始"}</dd>
           <dt>生成</dt>
           <dd>
@@ -273,7 +269,7 @@ function Content({ controller: c, active }: { controller: TtsController; active:
         {u && <p className="realtime-text">{u.text || "本轮尚未追加文本"}</p>}
         <p>
           播放水位表示 AudioWorklet
-          已渲染，不保证物理扬声器时延。生成成功不等于全部播放；中止请求被接受也不等于算力已经释放。文本credit采用保守字节预算。
+          已渲染，不保证物理扬声器时延。生成成功不等于全部播放；中止请求被接受也不等于算力已经释放。
         </p>
       </section>
     </section>

@@ -1,5 +1,6 @@
 import { parse } from "@speechnexus/contracts/realtime";
-import { event, session } from "./realtime-fixtures";
+import { parse as parseEvent } from "@speechnexus/contracts/realtime-events";
+import { event, ready, request, session } from "./realtime-fixtures";
 
 /** Synthetic inputs only; no deployment defaults. */
 export function ttsRequest() {
@@ -40,6 +41,45 @@ export function ttsReady(): Record<string, unknown> {
     limits: { ...ttsSession().limits, output_credit_samples: 24000 },
     input_credit_samples: 0,
   });
+}
+export function duplexConnection() {
+  const asr = parseEvent("RealtimeEvent", ready());
+  const tts = parseEvent("RealtimeEvent", ttsReady());
+  if (asr.type !== "nexus.session.ready" || tts.type !== "nexus.session.ready")
+    throw Error("Missing media ready fixture");
+  const input = parse("RealtimeSessionCreateRequest", {
+    ...request(),
+    models: { ...request().models, ...ttsRequest().models },
+    modalities: ["asr", "tts"],
+    voice: ttsRequest().voice,
+    audio: { ...request().audio, ...ttsRequest().audio },
+  });
+  const rest = parse("RealtimeSession", {
+    ...session(),
+    effective_configuration: {
+      ...session().effective_configuration,
+      models: input.models,
+      voice: input.voice,
+    },
+    limits: { ...session().limits, output_credit_samples: 24000 },
+  });
+  const handshake = event(
+    "nexus.session.ready",
+    {
+      effective_configuration: {
+        ...rest.effective_configuration,
+        config_revision: "1",
+        parameters: {
+          ...asr.effective_configuration.parameters,
+          ...tts.effective_configuration.parameters,
+        },
+      },
+      limits: rest.limits,
+      input_credit_samples: 24000,
+    },
+    0,
+  );
+  return { input, rest, handshake };
 }
 export function ttsEvent(type: string, fields: Record<string, unknown> = {}, seq = 2) {
   return event(

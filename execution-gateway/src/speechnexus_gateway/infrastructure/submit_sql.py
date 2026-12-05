@@ -10,11 +10,19 @@ and the canonical request body is written but never selected back here.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, Final, Protocol
 
+from speechnexus_gateway.domain.canonical import DIGEST_PREFIX
 from speechnexus_gateway.domain.execution_results import staging_result_from_document
+from speechnexus_gateway.domain.realtime_stream import (
+    ASR_REALTIME_POOL_ID,
+    TTS_REALTIME_POOL_ID,
+    requests_realtime_tts,
+)
 from speechnexus_gateway.domain.submission import (
     CleanupState,
     EngineInstanceState,
@@ -38,6 +46,9 @@ from speechnexus_gateway.domain.submission import (
     verify_submit_identity,
 )
 from speechnexus_gateway.infrastructure.binding_disable_guard import check_binding, lock_binding
+from speechnexus_gateway.infrastructure.cancellation_fence_sql import has_realtime_submit_pin
+from speechnexus_portable_sql.lease_binding import JOIN_LEASE_INSTANCE
+from speechnexus_portable_sql.realtime_fence import LOCK_ADMISSION_ATTEMPT
 
 _EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -118,11 +129,6 @@ WHERE submit_intent_id = ? AND version = ?
 
 _LOCK_POOL = "SELECT pool_id FROM resource_pools WHERE pool_id = ? FOR UPDATE"
 
-_LOCK_ATTEMPT = (
-    "SELECT operation_id FROM admission_attempts "
-    "WHERE operation_id = ? AND attempt_id = ? FOR UPDATE"
-)
-
 _LOCK_INSTANCE_HEAD = (
     "SELECT instance_id FROM runtime_instance_heads WHERE instance_id = ? FOR UPDATE"
 )
@@ -134,21 +140,24 @@ _LOCK_INSTANCE = (
 
 _LOCK_LEASE = "SELECT lease_id FROM admission_leases WHERE lease_id = ? FOR UPDATE"
 
-_SELECT_AUTHORITY = """
+_SELECT_AUTHORITY = (
+    """
 SELECT l.lease_id, l.operation_id, l.attempt_id, l.stage_id, l.host_node_id, l.instance_id,
        l.instance_generation, l.pool_id, l.gateway_id, l.fencing_token, l.lease_state,
        l.cleanup_state AS lease_cleanup_state, l.deadline_at_us,
-       i.instance_state, i.last_fencing_token AS instance_last_fencing_token,
+       engine.instance_state, engine.last_fencing_token AS instance_last_fencing_token,
        h.current_generation AS instance_current_generation,
-       a.workspace_id, a.binding_revision_id, a.policy_revision_id
+       a.workspace_id, engine.binding_revision_id, a.policy_revision_id
 FROM admission_leases AS l
 JOIN admission_attempts AS a
   ON a.operation_id = l.operation_id AND a.attempt_id = l.attempt_id
-JOIN engine_instances AS i
-  ON i.instance_id = l.instance_id AND i.instance_generation = l.instance_generation
+"""
+    + JOIN_LEASE_INSTANCE
+    + """
 JOIN runtime_instance_heads AS h ON h.instance_id = l.instance_id
 WHERE l.lease_id = ?
 """
+)
 
 _SELECT_BARRIER = (
     "SELECT min_fencing_token FROM gateway_fencing_barriers WHERE gateway_id = ? AND pool_id = ?"
@@ -164,7 +173,8 @@ _INSERT_STREAM_HEAD = (
     "(operation_id, attempt_id, output_stream_id, sample_rate_hz) VALUES (?, ?, ?, ?)"
 )
 
-_INTENT_SELECTION = """
+_INTENT_SELECTION = (
+    """
 SELECT s.submit_intent_id, s.lease_id, s.operation_id, s.attempt_id, s.command_digest,
        s.request_digest, s.voice_revision_id, s.deadline_at_us, s.recorded_at_us,
        s.updated_at_us, s.execution_state, s.cleanup_state, s.engine_request_id,
@@ -179,14 +189,18 @@ SELECT s.submit_intent_id, s.lease_id, s.operation_id, s.attempt_id, s.command_d
        e.evidence_kind, e.evidence_digest,
        l.stage_id, l.pool_id, l.host_node_id, l.gateway_id, l.instance_id,
        l.instance_generation, l.fencing_token,
-       a.workspace_id, a.binding_revision_id, a.policy_revision_id
+       a.workspace_id, engine.binding_revision_id, a.policy_revision_id
 FROM submit_intents AS s
 JOIN admission_leases AS l
   ON l.lease_id = s.lease_id AND l.operation_id = s.operation_id AND l.attempt_id = s.attempt_id
 JOIN admission_attempts AS a
   ON a.operation_id = s.operation_id AND a.attempt_id = s.attempt_id
+"""
+    + JOIN_LEASE_INSTANCE
+    + """
 LEFT JOIN execution_stop_evidence AS e ON e.submit_intent_id = s.submit_intent_id
 """
+)
 
 _SELECT_INTENT = _INTENT_SELECTION + "WHERE s.submit_intent_id = ?\n"
 
@@ -281,7 +295,7 @@ def _lock_authority_rows(cursor: SubmitCursor, identity: SubmissionIdentity) -> 
             "instance",
         ),
         (
-            _LOCK_ATTEMPT,
+            LOCK_ADMISSION_ATTEMPT,
             (identity.operation_id, identity.attempt_id),
             "attempt",
         ),
@@ -353,6 +367,24 @@ def _create_output_stream_head(cursor: SubmitCursor, intent: SubmissionIntent) -
     cursor.execute(_INSERT_STREAM_HEAD, (*parameters, identity.sample_rate_hz))
 
 
+def _read_matching_submit(
+    cursor: SubmitCursor, intent: SubmissionIntent
+) -> SubmissionIntent | None:
+    existing = read_submit_intent(cursor, intent.identity.submit_intent_id)
+    if existing is not None and (
+        existing.identity != intent.identity or existing.request_digest != intent.request_digest
+    ):
+        raise SubmitIntentConflictError("submit intent has another effective request")
+    return existing
+
+
+def _declares_realtime_tts(request_document: str) -> bool:
+    try:
+        return requests_realtime_tts(json.loads(request_document)["execution_request"]["command"])
+    except KeyError, RecursionError, TypeError, ValueError:
+        return False
+
+
 def create_submit_in_transaction(
     cursor: SubmitCursor,
     intent: SubmissionIntent,
@@ -361,32 +393,54 @@ def create_submit_in_transaction(
     clock: Callable[[], datetime],
     enforce_binding_barrier: bool = False,
     cancellation_fence: Callable[[SubmitCursor, SubmissionIdentity], bool] | None = None,
+    realtime_cancellation_fence: Callable[[SubmitCursor, SubmissionIdentity, str], bool]
+    | None = None,
 ) -> SubmissionIntent | None:
     """Create once, or record that a cancellation fence forbids creation.
 
-    ``cancellation_fence`` must take the same transaction-scoped advisory lock and read the fence
-    through ``cursor``. It is called in this transaction after the submit identity
-    is verified and before any execution-creating insert. A ``True`` answer writes
-    only the terminal ``failed / not_required / gateway_barrier_fenced`` fact.
+    Public Job cancellation takes its own row lock. Realtime cancellation shares
+    the original attempt lock already taken here. Both fences run through this
+    cursor after identity verification and before any execution-creating insert.
     """
     intent.validate_new()
     identity = intent.identity
     if enforce_binding_barrier:
         binding_id, revision = lock_binding(cursor, identity.binding_revision_id)
-        existing = read_submit_intent(cursor, identity.submit_intent_id)
+        existing = _read_matching_submit(cursor, intent)
         if existing is not None:
-            if existing.identity != identity or existing.request_digest != intent.request_digest:
-                raise SubmitIntentConflictError("submit intent has another effective request")
             return existing
         check_binding(cursor, binding_id, revision, identity.binding_revision_id)
     _lock_authority_rows(cursor, identity)
+    tts_realtime = identity.pool_id == TTS_REALTIME_POOL_ID and (
+        (enforce_binding_barrier and has_realtime_submit_pin(cursor, identity))
+        or _declares_realtime_tts(request_document)
+    )
+    realtime = identity.pool_id == ASR_REALTIME_POOL_ID or tts_realtime
+    if realtime:
+        # A writer could have committed this history while we waited for authority.
+        existing = _read_matching_submit(cursor, intent)
+        if existing is not None:
+            return existing
     facts = _read_lease_facts(cursor, identity.lease_id)
     verify_submit_identity(
         identity,
         facts,
         sealed_min_fencing_token=_read_sealed_min_fencing_token(cursor, identity),
     )
-    if cancellation_fence is not None and cancellation_fence(cursor, identity):
+    if realtime:
+        if realtime_cancellation_fence is None:
+            raise SubmissionStoreError("the realtime cancellation authority is unavailable")
+        if tts_realtime and identity.deadline_at != facts.deadline_at:
+            raise InvalidExecutionRequestError("submit deadline differs from the original lease")
+        fenced = realtime_cancellation_fence(cursor, identity, request_document)
+        document_digest = hashlib.sha256(request_document.encode("utf-8")).hexdigest()
+        if DIGEST_PREFIX + document_digest != intent.request_digest:
+            raise InvalidExecutionRequestError(
+                "request digest does not match the original realtime submit"
+            )
+    else:
+        fenced = cancellation_fence is not None and cancellation_fence(cursor, identity)
+    if fenced:
         refused = intent.refuse_for_cancellation(at=clock())
         values = submit_intent_values(refused, request_document)
         if tuple(values) != SUBMIT_INTENT_INSERT_COLUMNS:
@@ -514,17 +568,29 @@ def save_submit_intent(
 
 
 def list_unfinished_intents(
-    cursor: SubmitCursor, *, gateway_id: str, host_node_id: str, limit: int
+    cursor: SubmitCursor,
+    *,
+    gateway_id: str,
+    host_node_id: str,
+    limit: int,
+    pinned_tts_authority: bool = False,
 ) -> list[SubmissionIntent]:
-    """Startup enumerates old active work to quarantine it, never to execute it."""
+    """File-worker startup enumerates old active work in its own lane."""
     if type(limit) is not int or not 1 <= limit <= 500:
         raise ValueError("startup reads between 1 and 500 original executions")
-    cursor.execute(
-        _INTENT_SELECTION + "WHERE l.gateway_id = ? AND l.host_node_id = ? "
+    query = _INTENT_SELECTION + (
+        "WHERE l.gateway_id = ? AND l.host_node_id = ? AND l.pool_id <> ? "
         "AND s.execution_state IN ('submitting', 'executing', 'stopping') "
-        "ORDER BY s.submit_intent_id LIMIT ?",
-        (gateway_id, host_node_id, limit),
     )
+    params: tuple[object, ...] = (gateway_id, host_node_id, ASR_REALTIME_POOL_ID)
+    if pinned_tts_authority:
+        query += (
+            "AND NOT (l.pool_id = ? AND EXISTS ("
+            "SELECT 1 FROM speech_realtime_session_connections AS p "
+            "WHERE p.operation_id = s.operation_id AND p.attempt_id = s.attempt_id)) "
+        )
+        params += (TTS_REALTIME_POOL_ID,)
+    cursor.execute(query + "ORDER BY s.submit_intent_id LIMIT ?", (*params, limit))
     return [_intent_from_row(row) for row in cursor.fetchall()]
 
 

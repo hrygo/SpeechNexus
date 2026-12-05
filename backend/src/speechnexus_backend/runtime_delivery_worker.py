@@ -19,7 +19,10 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from speechnexus_backend.speech.application.runtime_delivery import RuntimeDeliveryService
 from speechnexus_backend.speech.domain.runtime_delivery import DeliveryBatch, DeliveryClaimRequest
 from speechnexus_backend.speech.domain.runtime_intents import identifier
-from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
+from speechnexus_backend.speech.infrastructure.postgres_pool import (
+    require_non_owner_runtime_role,
+    speech_pool,
+)
 from speechnexus_backend.speech.infrastructure.runtime_controller_http import (
     HttpRuntimeController,
     RuntimeControllerEndpoint,
@@ -111,34 +114,7 @@ class RuntimeDeliveryRuntime:
                 "SELECT set_config('statement_timeout',?,true)",
                 (str(max(1, int(self.settings.storage_timeout_seconds * 1000))),),
             )
-            identities = connection.execute(
-                "SELECT SESSION_USER AS login, CURRENT_USER AS effective"
-            ).fetchone()
-            if identities is None:
-                raise ValueError("Delivery runtime requires a non-owner role without DDL")
-            # A startup role can hide the login's authority. RESET ROLE restores
-            # that startup role; inspect both names without changing roles/grants.
-            for role in dict.fromkeys((identities["login"], identities["effective"])):
-                row = connection.execute(
-                    "SELECT r.rolsuper OR pg_catalog.has_schema_privilege(CAST(? AS "
-                    "name),?,'CREATE') "
-                    "OR pg_catalog.pg_has_role(CAST(? AS name),d.datdba,'MEMBER') OR EXISTS ("
-                    "SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n "
-                    "ON n.oid=c.relnamespace WHERE n.nspname=? "
-                    "AND pg_catalog.pg_has_role(CAST(? AS name),c.relowner,'MEMBER')) AS forbidden "
-                    "FROM pg_catalog.pg_roles r CROSS JOIN pg_catalog.pg_database d "
-                    "WHERE r.rolname=? AND d.datname=CURRENT_DATABASE()",
-                    (
-                        role,
-                        self.settings.database_schema,
-                        role,
-                        self.settings.database_schema,
-                        role,
-                        role,
-                    ),
-                ).fetchone()
-                if row is None or row["forbidden"]:
-                    raise ValueError("Delivery runtime requires a non-owner role without DDL")
+            require_non_owner_runtime_role(connection, self.settings.database_schema)
             # 零行探针:验证列可读即可,方言没有 `LIMIT`,这里也没有分页语义。
             connection.execute("SELECT event_id FROM runtime_intent_deliveries WHERE 1=0")
 

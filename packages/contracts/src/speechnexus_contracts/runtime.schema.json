@@ -6,6 +6,7 @@
     "RuntimeInstanceIntentRequest",
     "RuntimeInstanceIntentResponse",
     "RuntimeQualificationObservationResponse",
+    "RuntimeContinuityObservationResponse",
     "NodeReconcileRequest",
     "RuntimeControlErrorResponse"
   ],
@@ -880,6 +881,44 @@
         }
       }
     },
+    "RuntimeContinuityObservationResponse": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["observation", "proof_kind", "served_model", "verified_at"],
+      "properties": {
+        "observation": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/RuntimeQualificationObservationResponse"
+            },
+            {
+              "required": ["native_runtime_evidence"],
+              "properties": {
+                "native_runtime_evidence": {
+                  "type": "object"
+                }
+              }
+            }
+          ]
+        },
+        "proof_kind": {
+          "const": "vllm_native_model_directory_v1"
+        },
+        "served_model": {
+          "$ref": "#/$defs/External_internal_execution_control_openapi_yaml_served_model",
+          "description": "Exact private model alias matched in the authenticated model directory."
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Node time after the bounded authenticated catalog read and the final process identity check."
+        }
+      }
+    },
+    "External_internal_execution_control_openapi_yaml_served_model": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+    },
     "NodeReconcileRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -1035,6 +1074,9 @@
     },
     {
       "$ref": "#/$defs/RuntimeQualificationObservationResponse"
+    },
+    {
+      "$ref": "#/$defs/RuntimeContinuityObservationResponse"
     },
     {
       "$ref": "#/$defs/NodeReconcileRequest"

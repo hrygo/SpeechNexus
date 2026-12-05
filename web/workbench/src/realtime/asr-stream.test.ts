@@ -28,6 +28,88 @@ describe("shared standard ASR semantic traces", () => {
   });
 });
 describe("nexus ASR independent text, execution and input facts", () => {
+  it("discards only open preview rows when a new clear is acknowledged", async () => {
+    const stream = new AsrStream({ sessionId: "session-demo", mode: "nexus" });
+    stream.receive(created());
+    stream.receive(ready());
+    const append = (event_id: string) =>
+      stream.command({
+        type: "input_audio_buffer.append",
+        event_id,
+        audio: encodePcm(new Float32Array(2400)),
+      });
+    const preview = (id: string, seq: number, start: number) =>
+      stream.receive(
+        event(
+          "nexus.transcription.hypothesis",
+          {
+            operation_id: "asr-operation",
+            segment_id: id,
+            item_id: `${id}-item`,
+            revision: 1,
+            text: id,
+            sample_span: { start, end: start + 2400 },
+          },
+          seq,
+        ),
+      );
+    stream.receive({
+      type: "input_audio_buffer.committed",
+      event_id: "committed-event",
+      item_id: "committed-item",
+    });
+    stream.receive(
+      event(
+        "nexus.transcription.segment_closed",
+        {
+          operation_id: "asr-operation",
+          segment_id: "closed",
+          item_id: "closed-item",
+          reason: "client_commit",
+          sample_span: { start: 0, end: 2400 },
+        },
+        2,
+      ),
+    );
+    stream.receive({
+      type: "conversation.item.input_audio_transcription.completed",
+      event_id: "final-event",
+      item_id: "final-item",
+      content_index: 0,
+      transcript: "",
+      usage: { type: "duration", seconds: 0.1 },
+    });
+    stream.receive({
+      type: "conversation.item.input_audio_transcription.failed",
+      event_id: "failed-event",
+      item_id: "failed-item",
+      content_index: 0,
+      error: { code: "realtime_session_unavailable", message: "synthetic error" },
+    });
+    const history = stream.getSnapshot().segments;
+    await append("first-audio");
+    stream.receive(
+      event("nexus.input.ack", { accepted_through_sample: 2400, credit_samples: 21600 }, 3),
+    );
+    preview("discarded-preview", 4, 0);
+    await stream.command({ type: "input_audio_buffer.clear", event_id: "first-clear-command" });
+    expect(stream.getSnapshot().segments).toContainEqual(
+      expect.objectContaining({ preview: "discarded-preview" }),
+    );
+    await append("next-audio");
+    const { sent, accepted, credit, uncommitted } = stream.getSnapshot();
+    const cleared = { type: "input_audio_buffer.cleared", event_id: "first-clear-confirmation" };
+    stream.receive(cleared);
+    expect(stream.getSnapshot()).toMatchObject({ sent, accepted, credit, uncommitted });
+    expect(stream.getSnapshot().segments).toEqual(history);
+
+    preview("new-preview", 5, 2400);
+    const beforeReplay = stream.getSnapshot();
+    stream.receive(cleared);
+    expect(stream.getSnapshot()).toBe(beforeReplay);
+    stream.receive({ ...cleared, event_id: "next-clear-confirmation" });
+    expect(stream.getSnapshot().segments).toEqual(history);
+  });
   it.each(["input_audio_buffer.commit", "input_audio_buffer.clear", "nexus.session.close"])(
     "a rejected %s preserves buffered input, phase and the original command identity",
     async (type) => {
@@ -345,6 +427,71 @@ describe("nexus ASR independent text, execution and input facts", () => {
     s.receive(gap);
     expect(s.getSnapshot().gaps).toHaveLength(1);
     expect(() => s.receive({ ...gap, reason: "client_slow" })).toThrow();
+  });
+  describe("closing operation references", () => {
+    const original = {
+      operation_id: "operation-original",
+      kind: "asr",
+      status: "succeeded",
+      receipt_id: "receipt-original",
+    };
+    const streamWithDone = () => {
+      const s = new AsrStream({ sessionId: "session-demo", mode: "nexus" });
+      s.receive(created());
+      s.receive(ready());
+      s.receive(
+        event(
+          "nexus.operation.done",
+          {
+            operation_id: original.operation_id,
+            kind: original.kind,
+            status: original.status,
+            cleanup_state: "complete",
+            receipt: {
+              receipt_id: original.receipt_id,
+              requested: {},
+              effective: {},
+              observed: {},
+              missing: [],
+              unknown: [],
+            },
+          },
+          2,
+        ),
+      );
+      return s;
+    };
+    const closed = (operations: Array<Partial<typeof original>>) =>
+      event("nexus.session.closed", { status: "closed", cleanup_state: "complete", operations }, 3);
+
+    it.each([
+      ["kind", { kind: "tts" }],
+      ["status", { status: "cancelled" }],
+      ["receipt ID", { receipt_id: "receipt-other" }],
+      ["operation ID", { operation_id: "operation-other" }],
+    ])("rejects a contradictory %s without changing the seen terminal fact", (_field, change) => {
+      const s = streamWithDone();
+      const before = s.getSnapshot();
+      expect(() => s.receive(closed([{ ...original, ...change }]))).toThrow(
+        "realtime_operation_conflict",
+      );
+      expect(s.getSnapshot()).toBe(before);
+      s.receive(closed([original]));
+      expect(s.getSnapshot()).toMatchObject({
+        phase: "closed",
+        operations: [{ id: original.operation_id, receiptId: original.receipt_id }],
+      });
+    });
+
+    it("accepts an incomplete summary without inferring terminal facts for an unknown ID", () => {
+      const s = streamWithDone();
+      const before = s.getSnapshot();
+      s.receive(
+        closed([{ ...original, operation_id: "operation-unknown", receipt_id: "receipt-unknown" }]),
+      );
+      expect(s.getSnapshot().phase).toBe("closed");
+      expect(s.getSnapshot().operations).toEqual(before.operations);
+    });
   });
   it("enforces credit and safe PCM/message bounds", async () => {
     const s = new AsrStream({ sessionId: "session-demo", mode: "nexus" });

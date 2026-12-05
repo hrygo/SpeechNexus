@@ -12,6 +12,7 @@ from speechnexus_gateway.domain.execution_results import (
     ExecutionAudioStagingResult,
     ExecutionStagingResult,
 )
+from speechnexus_gateway.domain.realtime_stream import ASR_REALTIME_POOL_ID, TTS_REALTIME_POOL_ID
 from speechnexus_gateway.domain.submission import (
     HELD_EXECUTION_ERROR_CODES,
     CleanupState,
@@ -26,7 +27,11 @@ from speechnexus_gateway.domain.submission import (
     contract_instant_text,
     hard_output_ceiling_samples,
 )
-from speechnexus_gateway.domain.terminal import DispatchAttestation, EngineTerminalResponse
+from speechnexus_gateway.domain.terminal import (
+    DispatchAttestation,
+    EngineTerminalResponse,
+    RealtimeTerminalHistory,
+)
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
@@ -462,14 +467,13 @@ def undispatched_stop_evidence(
 
 
 def engine_terminal_stop_evidence(
-    intent: SubmissionIntent, terminal: EngineTerminalResponse | None
+    intent: SubmissionIntent, terminal: EngineTerminalResponse | RealtimeTerminalHistory | None
 ) -> VerifiedStopEvidence | None:
     """Return per-execution success evidence, or ``None`` when nothing was attested.
 
-    The adapter's fact is the only input: a missing fact, another execution, an
-    undispatched execution or a fact that predates dispatch is never stop evidence.
-    The digest covers the original execution identity, every answered engine request
-    and the instant, so a caller can audit it without trusting this function.
+    A missing fact, another execution, an undispatched execution or a fact that
+    predates dispatch is never stop evidence. Realtime history attests the same
+    fact over the sealed stage's complete native send inventory.
     """
     if terminal is None or terminal.submit_intent_id != intent.identity.submit_intent_id:
         return None
@@ -478,16 +482,37 @@ def engine_terminal_stop_evidence(
     if terminal.observed_at < intent.recorded_at:
         return None
     identity = intent.identity.submit_intent_id
-    digest = command_digest(
-        [
-            "engine-terminal-response/v1",
-            {
-                "submit_intent_id": identity,
-                "response_ids": list(terminal.response_ids),
-                "observed_at": contract_instant_text(terminal.observed_at),
-            },
-        ]
-    )
+    if isinstance(terminal, RealtimeTerminalHistory):
+        if intent.identity.pool_id != terminal.pool_id:
+            return None
+        evidence_version = {
+            ASR_REALTIME_POOL_ID: "realtime-asr-engine-terminal-response/v1",
+            TTS_REALTIME_POOL_ID: "realtime-tts-engine-terminal-response/v1",
+        }.get(terminal.pool_id)
+        if evidence_version is None:
+            return None
+        digest = command_digest(
+            [
+                evidence_version,
+                {
+                    "submit_intent_id": identity,
+                    "response_count": terminal.response_count,
+                    "response_ids_digest": terminal.response_ids_digest,
+                    "observed_at": contract_instant_text(terminal.observed_at),
+                },
+            ]
+        )
+    else:
+        digest = command_digest(
+            [
+                "engine-terminal-response/v1",
+                {
+                    "submit_intent_id": identity,
+                    "response_ids": list(terminal.response_ids),
+                    "observed_at": contract_instant_text(terminal.observed_at),
+                },
+            ]
+        )
     # One execution has one terminal fact, so one stable per-execution evidence identity.
     evidence_key = canonical_json(["engine-terminal-stop/v1", identity])
     return VerifiedStopEvidence(

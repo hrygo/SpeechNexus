@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SpeechNexus internal execution control API
-  version: 0.4.0.dev1
+  version: 0.5.0.dev2
   description: |
     Authoritative internal ExecutionControlPort protocol between the scheduler /
     workers / realtime gateway and the execution-gateway. Every engine submission,
@@ -17,11 +17,22 @@ paths:
       summary: Read the loaded TTS configuration snapshot from the running gateway
       description: |
         The observed_at time is when the live configuration was read. This snapshot
-        does not assert qualification, engine or GPU health. A gateway without an
-        open configured file TTS worker returns 503. Older gateways may return 404;
-        consumers must treat either response as unavailable evidence.
+        does not assert qualification, engine or GPU health. The default is the
+        installed file TTS worker configuration. An explicit tts-realtime selector
+        reads only the installed realtime TTS processor configuration. An
+        unavailable selected lane returns 503. Older gateways may return 404 or
+        ignore the selector; consumers must match the exact expected binding,
+        gateway, instance and generation before accepting the evidence.
       parameters:
         - $ref: "#/components/parameters/XRequestIdHeader"
+        - in: query
+          name: pool_id
+          required: false
+          description: Select exactly one installed TTS lane.
+          schema:
+            type: string
+            enum: [tts-batch, tts-realtime]
+            default: tts-batch
       responses:
         "200":
           description: Loaded configuration, bound to this gateway and instance.
@@ -34,6 +45,103 @@ paths:
                 $ref: "#/components/schemas/TtsConfigurationEvidence"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid or repeated pool selector, or invalid correlation header.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionControlErrorResponse"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/tts-readiness-observation:
+    get:
+      operationId: getTtsReadinessObservation
+      summary: Verify the running file TTS gateway's native model directory hop
+      description: |
+        The gateway uses the native generation credential and model from the same
+        private endpoint as its running file TTS worker. Within one deadline the
+        same configured model directory must refuse an anonymous GET with 401 or
+        403 and return the configured model on an authenticated GET. The gateway
+        samples the observation after both checks. It carries no engine endpoint,
+        credential, audio, controller process identity, qualification, or receipt.
+        An unavailable worker or an unverified native hop returns 503 with
+        control_store_unavailable and retry_transaction. Older gateways may return
+        404. Neither response supplies readiness evidence.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: Fresh observation of this gateway's configured TTS engine hop.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TtsReadinessObservation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/realtime-readiness-observation/{pool_id}:
+    get:
+      operationId: getRealtimeReadinessObservation
+      summary: Verify one running realtime gateway lane's native model directory hop
+      description: |
+        The selected instance uses the private endpoint of its running realtime processor.
+        A pool-only query requires one distinct configured endpoint in that pool.
+        An instance query requires one distinct configured endpoint for the given instance.
+        Within one deadline its native directory must reject an anonymous read and
+        return the exact configured model using the generation credential. This is
+        point-in-time gateway evidence for the coordinator. Node continuity, model
+        qualification, voice qualification and coordination admission remain separate.
+        Missing, ambiguous, or unavailable targets and unverifiable hops return 503 without evidence.
+        The observation exposes the deployment identity and never returns endpoint or secret material.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - in: path
+          name: pool_id
+          required: true
+          schema:
+            $ref: "#/components/schemas/RealtimeReadinessPool"
+        - in: query
+          name: instance_id
+          required: false
+          description: Select the instance from the original managed runtime intent.
+          schema:
+            $ref: "#/components/schemas/Identifier"
+      responses:
+        "200":
+          description: Fresh observation of the selected realtime engine hop.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RealtimeReadinessObservation"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "422":
+          description: Invalid pool, instance selector, or correlation header.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionControlErrorResponse"
         "503":
           $ref: "#/components/responses/ControlUnavailable"
   /internal/v1/executions/submit:
@@ -74,6 +182,64 @@ paths:
                 $ref: "#/components/schemas/ExecutionControlErrorResponse"
         "422":
           description: Request payload failed schema or capability validation.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionControlErrorResponse"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/executions/realtime/prepare:
+    post:
+      operationId: prepareRealtimeExecution
+      summary: Record the original realtime stage command before stream opening
+      description: |
+        The authenticated realtime producer sends the complete command for one
+        admitted stage, including its original lease, fencing token, connection
+        stream ID and epoch. ASR preview and review use asr-realtime,
+        asr_realtime, and null voice and output PCM fields. A TTS talker uses
+        tts-realtime, tts_realtime, a builtin voice revision, the admitted
+        output PCM limits, and text_stream with the original connection
+        identity. The Gateway checks the current lease and connection and
+        compares the TTS command digest, voice revision, and output PCM bounds
+        with their original admission before recording the intent.
+        Replay of the same effective request returns the original
+        intent with idempotent_replay=true. Preparation does not dispatch to
+        an engine, accept PCM, or acknowledge stream.opened.
+        On an unknown outcome, query the original submit intent before retrying.
+      parameters:
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitExecutionRequest"
+      responses:
+        "200":
+          description: Original preparation recorded or replayed idempotently.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitExecutionResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "409":
+          description: Original identity conflicts, or authority refuses preparation.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExecutionControlErrorResponse"
+        "422":
+          description: Invalid realtime request, admitted policy, or stream identity.
           headers:
             X-Request-ID:
               $ref: "#/components/headers/XRequestId"
@@ -279,6 +445,72 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ExecutionControlErrorResponse"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/executions/realtime/{submit_intent_id}/recovery:
+    get:
+      operationId: getRealtimeExecutionRecovery
+      summary: Read recovery state for an original realtime execution
+      description: |
+        Only this gateway and host's original realtime ASR stage or admission-pinned
+        realtime TTS stage is visible. A file execution, a different placement or
+        an unknown submit identity returns 404. An unavailable original recovery
+        observation returns 503. A missing route on an older gateway leaves the
+        original outcome unresolved.
+      parameters:
+        - $ref: "#/components/parameters/SubmitIntentIdPath"
+        - $ref: "#/components/parameters/XRequestIdHeader"
+        - name: Accept
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: '^application/vnd\.speechnexus\.execution\-recovery\.v1\+json$'
+      responses:
+        "200":
+          description: Authoritative recovery state and original abort receipt, if present.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/vnd.speechnexus.execution-recovery.v1+json:
+              schema:
+                $ref: "#/components/schemas/ExecutionRecoveryStatusResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}/get/responses/404"
+        "422":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}/get/responses/422"
+        "503":
+          $ref: "#/components/responses/ControlUnavailable"
+  /internal/v1/executions/realtime/{submit_intent_id}/abort-intents:
+    post:
+      operationId: acceptRealtimeAbortIntent
+      summary: Persist or recover the original realtime abort request
+      description: |
+        The same recovery scope applies as for getRealtimeExecutionRecovery.
+        The gateway persists the original abort before attempting realtime closure.
+        A 200 response acknowledges the original request. Lease settlement requires
+        verified stop and resource release evidence. On an unknown outcome read the
+        original realtime recovery route.
+        On an older gateway a missing realtime route leaves the outcome unresolved.
+      parameters:
+        - $ref: "#/components/parameters/SubmitIntentIdPath"
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      requestBody:
+        $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}~1abort-intents/post/requestBody"
+      responses:
+        "200":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}~1abort-intents/post/responses/200"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}~1abort-intents/post/responses/404"
+        "409":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}~1abort-intents/post/responses/409"
+        "422":
+          $ref: "#/paths/~1internal~1v1~1executions~1{submit_intent_id}~1abort-intents/post/responses/422"
         "503":
           $ref: "#/components/responses/ControlUnavailable"
   /internal/v1/gateways/{gateway_id}/fencing-barrier:
@@ -488,6 +720,49 @@ components:
         observed_at:
           type: string
           format: date-time
+    TtsReadinessObservation:
+      allOf:
+        - $ref: "#/components/schemas/NativeReadinessObservation"
+        - properties:
+            pool_id:
+              const: tts-batch
+    RealtimeReadinessPool:
+      type: string
+      enum: [asr-realtime, tts-realtime]
+    RealtimeReadinessObservation:
+      allOf:
+        - $ref: "#/components/schemas/NativeReadinessObservation"
+        - properties:
+            pool_id:
+              $ref: "#/components/schemas/RealtimeReadinessPool"
+    NativeReadinessObservation:
+      type: object
+      additionalProperties: false
+      required: [pool_id, target_node_id, gateway_id, instance_id, instance_generation, binding_revision_id, served_model, verified_at, proof_kind]
+      properties:
+        pool_id:
+          $ref: "#/components/schemas/PoolId"
+        target_node_id:
+          $ref: "#/components/schemas/Identifier"
+        gateway_id:
+          $ref: "#/components/schemas/Identifier"
+        instance_id:
+          $ref: "#/components/schemas/Identifier"
+        instance_generation:
+          type: integer
+          minimum: 1
+          maximum: 9223372036854775807
+        binding_revision_id:
+          $ref: "#/components/schemas/Identifier"
+        served_model:
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
+        verified_at:
+          type: string
+          format: date-time
+          description: Gateway time after the authenticated directory read succeeds.
+        proof_kind:
+          const: vllm_gateway_model_directory_v1
     Identifier:
       $ref: "../shared/identifiers.schema.json#/$defs/Identifier"
     Sha256Digest:

@@ -2492,6 +2492,49 @@ def test_execution_stream_examples_and_unknown_field_rejection() -> None:
         validator.validate(succeeded_with_error)
 
 
+def test_execution_asr_segment_events_are_correlated_and_distinguish_failure_from_final() -> None:
+    validator = _validator(_load_json(_EXECUTION_STREAM_SCHEMA))
+    segment = {
+        "schema_version": "1.1.0",
+        "stream_id": "stream-demo",
+        "stream_epoch": 3,
+        "seq": 5,
+        "sent_at": "2026-12-02T09:00:00Z",
+        "operation_id": "op-demo",
+        "attempt_id": "attempt-demo",
+        "segment_seq": 0,
+        "sample_span": {"start": 12_000, "end": 36_000},
+    }
+    commit = {**segment, "type": "stream.asr.commit"}
+    preview = {**segment, "type": "stream.asr.preview", "revision": 1, "text": "first"}
+    final = {**segment, "type": "stream.asr.final", "revision": 2, "text": "revised"}
+    failed = {
+        **segment,
+        "type": "stream.asr.failed",
+        "error": {"code": "adapter_failure", "message": "synthetic failure", "retryable": False},
+    }
+    for event in (commit, preview, final, {**final, "text": ""}, failed):
+        validator.validate(event)
+        for required in ("attempt_id", "operation_id", "sample_span", "segment_seq"):
+            incomplete = {key: value for key, value in event.items() if key != required}
+            with pytest.raises(ValidationError):
+                validator.validate(incomplete)
+    for rejected in (
+        {**commit, "segment_seq": -1},
+        {**commit, "stream_epoch": 2**32},
+        {**commit, "sample_span": {"start": 0, "end": 0}},
+        {**commit, "sample_span": {"start": 0, "end": 2**53}},
+        {**commit, "text": "unexpected"},
+        {**preview, "revision": 0},
+        {**preview, "text": ""},
+        {**final, "text": "x" * 65_537},
+        {**final, "cleanup_state": "complete"},
+        {**failed, "text": "a failure cannot publish a transcript"},
+    ):
+        with pytest.raises(ValidationError):
+            validator.validate(rejected)
+
+
 def test_nexus_sse_event_payloads_are_discriminated_and_strict() -> None:
     speech = _resolved_yaml(_SPEECH_OPENAPI)
     job_event_validator = _component_validator(speech, "JobEvent")

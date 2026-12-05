@@ -3,7 +3,10 @@
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from speechnexus_backend.speech.domain.runtime_intents import integer
 from speechnexus_backend.speech.domain.runtime_observations import RuntimeObservation
+
+MAX_CONTROLLER_DOCUMENT_BYTES = 65536
 
 
 class ControllerFailure(StrEnum):
@@ -45,6 +48,23 @@ class ControllerObservation:
     def __post_init__(self) -> None:
         if (
             not isinstance(self.original_document, str)
-            or not 0 < len(self.original_document.encode()) <= 65536
+            or not 0 < len(self.original_document.encode()) <= MAX_CONTROLLER_DOCUMENT_BYTES
         ):
             raise ValueError("Controller observation requires its bounded original document")
+
+
+@dataclass(frozen=True, slots=True)
+class NativeControllerContinuity:
+    """Fresh node evidence for the native process in the original observation."""
+
+    verified_at_us: int
+    original_document: str = field(repr=False)
+    served_model: str = field(repr=False)
+
+    def __post_init__(self) -> None:
+        integer(self.verified_at_us)
+        if (
+            not isinstance(self.original_document, str)
+            or not 0 < len(self.original_document.encode()) <= MAX_CONTROLLER_DOCUMENT_BYTES
+        ):
+            raise ValueError("Controller continuity requires its bounded proof document")

@@ -5,8 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from functools import partial
+from typing import cast
 
 from fastapi import FastAPI
+from speechnexus_contracts.execution_models import RealtimeReadinessPool
 from starlette.concurrency import run_in_threadpool
 
 from speechnexus_gateway import __version__
@@ -16,16 +19,28 @@ from speechnexus_gateway.application.command_dispatch import OriginalCommandDisp
 from speechnexus_gateway.application.engine_reachability import EngineReachabilityMonitor
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.instance_drain import InstanceDrainService
+from speechnexus_gateway.application.native_readiness_observation import NativeReadinessProbe
 from speechnexus_gateway.application.query_execution import ExecutionQueryService
 from speechnexus_gateway.application.readiness import (
     ReadinessProbe,
     ReadinessService,
+)
+from speechnexus_gateway.application.realtime_asr_closure import RealtimeAsrClosureService
+from speechnexus_gateway.application.realtime_asr_processing import RealtimeAsrProcessorFactory
+from speechnexus_gateway.application.realtime_stream_opening import RealtimeStreamOpening
+from speechnexus_gateway.application.realtime_stream_preparation import RealtimeStreamPreparation
+from speechnexus_gateway.application.realtime_tts_closure import (
+    RealtimeTtsClosureService,
+    RealtimeTtsRetirementService,
 )
 from speechnexus_gateway.application.recover_aborts import AbortRecoveryService
 from speechnexus_gateway.application.recover_executions import ExecutionRecoveryService
 from speechnexus_gateway.application.submit_execution import SubmitExecutionService
 from speechnexus_gateway.application.tts_configuration_evidence import TtsConfigurationEvidence
 from speechnexus_gateway.domain.file_execution import FileExecutionLedger, FileExecutionRuntime
+from speechnexus_gateway.domain.realtime_stream import RealtimeAsrStageRole
+from speechnexus_gateway.domain.submission import InvalidExecutionRequestError, SubmitRequest
+from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget
 from speechnexus_gateway.file_speech_runtime import (
     FileSpeechConfiguration,
     load_file_speech_configuration,
@@ -39,15 +54,25 @@ from speechnexus_gateway.infrastructure.postgres_pool import GatewayPool, gatewa
 from speechnexus_gateway.infrastructure.process_ownership import ProcessIngressOwnership
 from speechnexus_gateway.infrastructure.reader_authority import verify_execution_reader_target
 from speechnexus_gateway.infrastructure.readiness import PostgresReadinessProbe
+from speechnexus_gateway.infrastructure.realtime_asr_native import RealtimeAsrNative
+from speechnexus_gateway.infrastructure.realtime_asr_processor import RealtimeAsrRuntime
 from speechnexus_gateway.infrastructure.recovery_configuration import load_recovery_configuration
 from speechnexus_gateway.infrastructure.recovery_worker import RecoveryWorker
 from speechnexus_gateway.infrastructure.submit_postgres import PostgresSubmissionLedger
+from speechnexus_gateway.infrastructure.thread_lifecycle import join_thread_call
+from speechnexus_gateway.infrastructure.vllm_asr import VllmAsrEndpoint, VllmAsrRecognizer
+from speechnexus_gateway.infrastructure.vllm_readiness import (
+    probe_model_directory,
+    probe_realtime_tts_readiness,
+)
+from speechnexus_gateway.infrastructure.vllm_tts import VllmTtsEndpoint, VllmTtsSynthesizer
 from speechnexus_gateway.interfaces.http.barrier_control import create_barrier_router
 from speechnexus_gateway.interfaces.http.control_errors import install_control_error_handlers
 from speechnexus_gateway.interfaces.http.control_security import ComponentCredential
 from speechnexus_gateway.interfaces.http.engine_reachability import (
     create_engine_reachability_router,
 )
+from speechnexus_gateway.interfaces.http.engine_readiness import create_engine_readiness_router
 from speechnexus_gateway.interfaces.http.execution_query import create_execution_query_router
 from speechnexus_gateway.interfaces.http.execution_submit import (
     create_execution_submit_router,
@@ -55,10 +80,30 @@ from speechnexus_gateway.interfaces.http.execution_submit import (
 from speechnexus_gateway.interfaces.http.health import create_health_router
 from speechnexus_gateway.interfaces.http.instance_drain import create_instance_drain_router
 from speechnexus_gateway.interfaces.http.middleware import RequestIdMiddleware
+from speechnexus_gateway.interfaces.http.realtime_asr_stream import create_realtime_asr_router
 from speechnexus_gateway.interfaces.http.tts_configuration import create_tts_configuration_router
+from speechnexus_gateway.realtime_asr_runtime import load_realtime_asr_configuration
+from speechnexus_gateway.realtime_tts_runtime import load_realtime_tts_configuration
 from speechnexus_gateway.settings import Settings
 
 _WARMUP_STATES = ("voice_design_warmup", "voice_clone_warmup")
+_REALTIME_RECOVERY_INTERVAL_SECONDS = 1.0
+_REALTIME_RECOVERY_BATCH_SIZE = 50
+_REALTIME_RECOVERY_PASS_BUDGET_SECONDS = 3.0
+
+
+def _native_readiness_probe(
+    endpoint: VllmAsrEndpoint | VllmTtsEndpoint | None,
+) -> NativeReadinessProbe | None:
+    if endpoint is None or endpoint.execution_target is None:
+        return None
+    if isinstance(endpoint, VllmTtsEndpoint) and isinstance(
+        endpoint.execution_target, RealtimeTtsExecutionTarget
+    ):
+        probe = partial(probe_realtime_tts_readiness, endpoint)
+    else:
+        probe = partial(probe_model_directory, endpoint)
+    return NativeReadinessProbe(endpoint.execution_target, endpoint.served_model, probe)
 
 
 class _ControlReadinessProbe:
@@ -73,7 +118,12 @@ class _ControlReadinessProbe:
             self._app.state.execution_query, ExecutionQueryService
         ):
             raise RuntimeError("gateway control is not running")
-        if self._app.state.settings.recovery_config_file is not None:
+        settings = self._app.state.settings
+        if (
+            settings.recovery_config_file is not None
+            or settings.realtime_asr_enabled
+            or settings.realtime_tts_config_file is not None
+        ):
             worker = self._app.state.recovery_worker
             if not isinstance(worker, RecoveryWorker) or not worker.running:
                 raise RuntimeError("gateway recovery is not running")
@@ -202,22 +252,57 @@ def _build_control(
                 timeout_seconds=settings.control_timeout_seconds,
                 expected_target=query_target,
             ),
+            is_realtime_tts=ledger.is_realtime_tts_submit,
         )
-        worker = (
+        execution_recovery = (
             None
             if configuration is None
-            else RecoveryWorker(
-                ExecutionRecoveryService(
-                    ingress=ingress,
-                    ledger=ledger,
-                    submissions=queries,
-                    terminations=configuration.source,
-                ),
-                interval_seconds=configuration.interval_seconds,
-                batch_size=configuration.batch_size,
-                pass_budget_seconds=configuration.pass_budget_seconds,
+            else ExecutionRecoveryService(
+                ingress=ingress,
+                ledger=ledger,
+                submissions=queries,
+                terminations=configuration.source,
             )
         )
+        realtime_asr_recovery = (
+            None
+            if not settings.realtime_asr_enabled
+            else RealtimeAsrClosureService(
+                ingress=ingress, ledger=ledger, termination_recovery=execution_recovery
+            )
+        )
+        realtime_tts_recovery = (
+            None
+            if settings.realtime_tts_config_file is None
+            else RealtimeTtsClosureService(
+                ingress=ingress, ledger=ledger, termination_recovery=execution_recovery
+            )
+        )
+        worker = None
+        if any(
+            service is not None
+            for service in (execution_recovery, realtime_asr_recovery, realtime_tts_recovery)
+        ):
+            worker = RecoveryWorker(
+                execution_recovery,
+                realtime_asr=realtime_asr_recovery,
+                realtime_tts=realtime_tts_recovery,
+                interval_seconds=(
+                    _REALTIME_RECOVERY_INTERVAL_SECONDS
+                    if configuration is None
+                    else configuration.interval_seconds
+                ),
+                batch_size=(
+                    _REALTIME_RECOVERY_BATCH_SIZE
+                    if configuration is None
+                    else configuration.batch_size
+                ),
+                pass_budget_seconds=(
+                    _REALTIME_RECOVERY_PASS_BUDGET_SECONDS
+                    if configuration is None
+                    else configuration.pass_budget_seconds
+                ),
+            )
         return (
             GatewayBarrierService(ingress=ingress, ledger=ledger),
             queries,
@@ -259,20 +344,6 @@ def _close_control(
         ownership.close()
 
 
-async def _join_lifecycle_call[T](call: Callable[[], T]) -> tuple[T, bool]:
-    """Acquire the thread's result before propagating cancellation to its owner."""
-    pending = asyncio.create_task(run_in_threadpool(call))
-    cancelled = False
-    while not pending.done():
-        try:
-            await asyncio.shield(pending)
-        except asyncio.CancelledError:
-            cancelled = True
-        except Exception:
-            break  # Retrieve the original failure from the completed task.
-    return pending.result(), cancelled
-
-
 async def _finish_control(
     worker: RecoveryWorker | None,
     pool: GatewayPool | _ControlPools,
@@ -281,7 +352,7 @@ async def _finish_control(
 ) -> None:
     if worker is not None:
         worker.request_stop()
-    _, cancelled = await _join_lifecycle_call(
+    _, cancelled = await join_thread_call(
         lambda: _close_control(worker, pool, ownership, file_execution)
     )
     if cancelled:
@@ -299,6 +370,7 @@ def create_app(
     abort_execution: ExecutionAbortService | None = None,
     file_execution_factory: Callable[[GatewayIngress, FileExecutionLedger], FileExecutionRuntime]
     | None = None,
+    realtime_asr_processor_factory: RealtimeAsrProcessorFactory | None = None,
 ) -> FastAPI:
     resolved_settings = settings or Settings()
     if barrier_control is not None and not resolved_settings.execution_control_enabled:
@@ -313,6 +385,40 @@ def create_app(
         raise ValueError("injected execution control still requires explicit control configuration")
     if barrier_control is not None and resolved_settings.recovery_config_file is not None:
         raise ValueError("configured recovery requires the default control lifespan")
+    asr_endpoints: dict[RealtimeAsrStageRole, VllmAsrEndpoint | None] = {
+        "asr_review": load_realtime_asr_configuration(resolved_settings),
+        "asr_preview": load_realtime_asr_configuration(resolved_settings, stage_role="asr_preview"),
+    }
+    asr_natives = {
+        role: RealtimeAsrNative(VllmAsrRecognizer(endpoint), stage_role=role)
+        for role, endpoint in asr_endpoints.items()
+        if endpoint is not None
+    }
+    injected_asr_factories: dict[RealtimeAsrStageRole, RealtimeAsrProcessorFactory] = {}
+    if realtime_asr_processor_factory is not None:
+        injected_asr_factories["asr_review"] = realtime_asr_processor_factory
+
+    def validate_asr_request(request: SubmitRequest) -> None:
+        command = request.command
+        role = command.get("stage_role") if isinstance(command, dict) else None
+        if role not in ("asr_review", "asr_preview"):
+            raise InvalidExecutionRequestError("the realtime ASR stage is unavailable")
+        native = asr_natives.get(cast(RealtimeAsrStageRole, role))
+        if native is None:
+            raise InvalidExecutionRequestError("the realtime ASR stage is unavailable")
+        native.validate_request(request)
+
+    realtime_tts_configuration = load_realtime_tts_configuration(resolved_settings)
+    if realtime_tts_configuration is not None and (
+        not resolved_settings.execution_control_enabled or barrier_control is not None
+    ):
+        raise ValueError("realtime TTS requires the default owned control lifespan")
+    if injected_asr_factories and asr_natives:
+        raise ValueError("configured realtime ASR cannot be mixed with an injected processor")
+    if (injected_asr_factories or asr_natives) and (
+        not resolved_settings.execution_control_enabled or barrier_control is not None
+    ):
+        raise ValueError("realtime ASR requires the default owned control lifespan")
     speech_configuration = load_file_speech_configuration(resolved_settings)
     if file_execution_factory is not None and speech_configuration is not None:
         raise ValueError("configured file speech cannot be mixed with an injected factory")
@@ -338,7 +444,7 @@ def create_app(
         if not resolved_settings.execution_control_enabled or barrier_control is not None:
             yield
             return
-        control, cancelled = await _join_lifecycle_call(lambda: _build_control(resolved_settings))
+        control, cancelled = await join_thread_call(lambda: _build_control(resolved_settings))
         service, queries, drain, ownership, pool, worker, ingress, ledger = control
         app.state.barrier_control = service
         app.state.execution_query = queries
@@ -348,15 +454,47 @@ def create_app(
         try:
             if cancelled:
                 raise asyncio.CancelledError
+            app.state.realtime_stream_preparation = RealtimeStreamPreparation(ingress, ledger)
+            if asr_natives:
+                app.state.realtime_asr_processor_factories = {
+                    role: RealtimeAsrRuntime(ingress, ledger, native).open
+                    for role, native in asr_natives.items()
+                }
+            app.state.realtime_stream_opening = RealtimeStreamOpening(
+                ingress,
+                ledger,
+                validate_request=validate_asr_request if asr_natives else None,
+            )
+            if realtime_tts_configuration is not None:
+                app.state.realtime_tts_processor = realtime_tts_configuration.build(ingress, ledger)
+                realtime_target = realtime_tts_configuration.endpoint.execution_target
+                if realtime_target is None:
+                    raise ValueError("configured realtime TTS target is unavailable")
+                if worker is not None:
+                    worker.configure_tts_retirement(
+                        RealtimeTtsRetirementService(
+                            ingress=ingress,
+                            ledger=ledger,
+                            target=realtime_target,
+                            observe=VllmTtsSynthesizer(
+                                realtime_tts_configuration.endpoint
+                            ).observe_realtime_retirement,
+                        )
+                    )
+                app.state.realtime_tts_configuration_evidence = TtsConfigurationEvidence(
+                    realtime_tts_configuration.policy,
+                    realtime_tts_configuration.builtin_voice_binding,
+                    realtime_target,
+                )
             if file_execution_factory is not None:
-                runtime, cancelled = await _join_lifecycle_call(
+                runtime, cancelled = await join_thread_call(
                     lambda: file_execution_factory(ingress, ledger)
                 )
                 file_execution = runtime
                 app.state.file_execution_runtime = runtime
                 if cancelled:
                     raise asyncio.CancelledError
-                _, cancelled = await _join_lifecycle_call(runtime.open)
+                _, cancelled = await join_thread_call(runtime.open)
                 if cancelled:
                     raise asyncio.CancelledError
                 app.state.submit_execution = SubmitExecutionService(
@@ -378,17 +516,40 @@ def create_app(
                     app.state.tts_configuration_evidence = TtsConfigurationEvidence(
                         tts.policy, tts.builtin_voice_binding, target
                     )
-                app.state.abort_execution = ExecutionAbortService(
+            if file_execution is not None or asr_natives or realtime_tts_configuration is not None:
+                abort_service = ExecutionAbortService(
                     ingress=ingress,
                     ledger=ledger,
-                    abort=runtime,
+                    abort=file_execution,
+                    finalize_realtime_asr=(
+                        None
+                        if not asr_natives
+                        else partial(
+                            ledger.finalize_realtime_asr,
+                            gateway_id=ingress.gateway_id,
+                            host_node_id=ingress.node_id,
+                        )
+                    ),
+                    finalize_realtime_tts=(
+                        None
+                        if realtime_tts_configuration is None
+                        else partial(
+                            ledger.finalize_realtime_tts,
+                            gateway_id=ingress.gateway_id,
+                            host_node_id=ingress.node_id,
+                        )
+                    ),
+                    is_realtime_tts=ledger.is_realtime_tts_submit,
                     durable_abort_enabled=ledger.durable_abort_enabled,
                 )
-                if worker is not None and ledger.durable_abort_enabled:
+                app.state.abort_execution = abort_service
+                if (
+                    worker is not None
+                    and file_execution is not None
+                    and ledger.durable_abort_enabled
+                ):
                     worker.configure_abort(
-                        AbortRecoveryService(
-                            ingress=ingress, ledger=ledger, abort=app.state.abort_execution
-                        )
+                        AbortRecoveryService(ingress=ingress, ledger=ledger, abort=abort_service)
                     )
             if worker is not None:
                 worker.start()
@@ -419,6 +580,11 @@ def create_app(
                 app.state.file_execution_runtime = None
                 app.state.submit_execution = None
                 app.state.abort_execution = None
+                app.state.realtime_stream_preparation = None
+                app.state.realtime_stream_opening = None
+                app.state.realtime_asr_processor_factories = injected_asr_factories
+                app.state.realtime_tts_processor = None
+                app.state.realtime_tts_configuration_evidence = None
 
     app = FastAPI(
         title="SpeechNexus execution gateway API",
@@ -437,6 +603,11 @@ def create_app(
     app.state.instance_drain = instance_drain
     app.state.submit_execution = submit_execution
     app.state.abort_execution = abort_execution
+    app.state.realtime_stream_preparation = None
+    app.state.realtime_stream_opening = None
+    app.state.realtime_asr_processor_factories = injected_asr_factories
+    app.state.realtime_tts_processor = None
+    app.state.realtime_tts_configuration_evidence = None
     app.state.recovery_worker = None
     app.state.file_execution_required = file_execution_factory is not None
     app.state.file_execution_runtime = None
@@ -464,6 +635,31 @@ def create_app(
         app.include_router(create_execution_query_router(credential=credential))
         app.include_router(create_execution_submit_router(credential=credential))
         app.include_router(create_instance_drain_router(credential=credential))
+        app.include_router(
+            create_realtime_asr_router(
+                credential=credential, trusted_proxy_ip=resolved_settings.realtime_trusted_proxy_ip
+            )
+        )
         app.include_router(create_tts_configuration_router(credential=credential))
+        tts = None if speech_configuration is None else speech_configuration.tts
+        asr_probes = tuple(
+            probe
+            for endpoint in dict.fromkeys(asr_endpoints.values())
+            if (probe := _native_readiness_probe(endpoint)) is not None
+        )
+        tts_probe = _native_readiness_probe(
+            None if realtime_tts_configuration is None else realtime_tts_configuration.endpoint
+        )
+        realtime_probes: dict[RealtimeReadinessPool, tuple[NativeReadinessProbe, ...]] = {
+            "asr-realtime": asr_probes,
+            "tts-realtime": (tts_probe,) if tts_probe is not None else (),
+        }
+        app.include_router(
+            create_engine_readiness_router(
+                credential=credential,
+                file_tts=_native_readiness_probe(None if tts is None else tts.endpoint),
+                realtime=realtime_probes,
+            )
+        )
     app.state.settings = resolved_settings
     return app

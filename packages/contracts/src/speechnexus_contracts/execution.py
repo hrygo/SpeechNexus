@@ -90,5 +90,17 @@ def parse(
 ) -> models.TtsConfigurationEvidence: ...
 
 
+@overload
+def parse(
+    name: Literal["TtsReadinessObservation"], value: Any
+) -> models.TtsReadinessObservation: ...
+
+
+@overload
+def parse(
+    name: Literal["RealtimeReadinessObservation"], value: Any
+) -> models.RealtimeReadinessObservation: ...
+
+
 def parse(name: str, value: Any) -> Any:
     return validate_profile("execution", name, value)

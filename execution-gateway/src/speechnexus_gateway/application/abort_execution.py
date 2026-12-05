@@ -12,6 +12,7 @@ retries with the original identity instead of a claim nobody can ever release.
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from uuid import uuid4
 
 from speechnexus_gateway.application.dispatch_metrics import DispatchOutcomeCounters
@@ -32,6 +33,11 @@ from speechnexus_gateway.domain.ports import (
     DurableAbortLedger,
     EngineAbortPort,
     ExecutionFactLedger,
+)
+from speechnexus_gateway.domain.realtime_stream import (
+    ASR_REALTIME_POOL_ID,
+    TTS_REALTIME_POOL_ID,
+    realtime_execution_pool,
 )
 from speechnexus_gateway.domain.recovery import ExecutionSnapshot
 from speechnexus_gateway.domain.submission import (
@@ -96,11 +102,9 @@ def _changed(
 class ExecutionAbortService:
     """Owns abort facts; the Scheduler still owns budget and capacity release.
 
-    Every entry point performs the same bounded attempt - receive, claim one lease,
-    call the adapter at most once, record what it learned - so a replay, a fresh HTTP
-    request and a recovery sweep all resume the original receipt instead of creating a
-    second execution. The process-local counters aggregate the outcomes for operators;
-    the durable receipt remains the authoritative fact.
+    A fresh HTTP request, a replay and a recovery sweep all resume the original
+    receipt. File work claims a bounded dispatch lease before calling the adapter.
+    The realtime receipt fences future native sends and permits durable reconciliation.
     """
 
     def __init__(
@@ -108,13 +112,19 @@ class ExecutionAbortService:
         *,
         ingress: GatewayIngress,
         ledger: ExecutionFactLedger,
-        abort: EngineAbortPort,
+        abort: EngineAbortPort | None,
+        finalize_realtime_asr: Callable[[str], SubmissionIntent | None] | None = None,
+        finalize_realtime_tts: Callable[[str], SubmissionIntent | None] | None = None,
+        is_realtime_tts: Callable[[SubmissionIntent], bool] | None = None,
         durable_abort_enabled: bool = False,
         counters: DispatchOutcomeCounters | None = None,
     ) -> None:
         self._ingress = ingress
         self._ledger = ledger
         self._abort = abort
+        self._finalize_realtime_asr = finalize_realtime_asr
+        self._finalize_realtime_tts = finalize_realtime_tts
+        self._is_realtime_tts = is_realtime_tts
         self._durable_abort_enabled = durable_abort_enabled
         self._counters = DispatchOutcomeCounters() if counters is None else counters
 
@@ -126,15 +136,19 @@ class ExecutionAbortService:
         """Return the recorded state after one bounded abort attempt, or None if unknown here."""
         return self._abort_request(request)
 
-    def abort_idempotent(self, request: AbortExecutionRequest) -> ExecutionSnapshot | None:
+    def abort_idempotent(
+        self, request: AbortExecutionRequest, *, realtime_only: bool = False
+    ) -> ExecutionSnapshot | None:
         """Accept an original abort receipt before taking the next bounded attempt."""
-        return self._abort_request(request)
+        return self._abort_request(request, realtime_only=realtime_only)
 
     def recover_abort(self, request: AbortExecutionRequest) -> ExecutionSnapshot | None:
         """Resume the original receipt recorded for this execution."""
         return self._abort_request(request)
 
-    def _abort_request(self, request: AbortExecutionRequest) -> ExecutionSnapshot | None:
+    def _abort_request(
+        self, request: AbortExecutionRequest, *, realtime_only: bool = False
+    ) -> ExecutionSnapshot | None:
         ledger = self._durable_ledger()
         self._ingress.check_ownership()
         intent = self._ledger.get(request.submit_intent_id)
@@ -146,14 +160,49 @@ class ExecutionAbortService:
             return None
         identity = intent.identity
         drift = _origin_error(request, identity)
+        realtime_pool = (
+            realtime_execution_pool(intent, self._is_realtime_tts)
+            if realtime_only or drift is None
+            else None
+        )
+        if realtime_only and realtime_pool is None:
+            return None
         if drift is not None:
             # The recorded identity is immutable: a disagreement is corruption, not a
             # state to persist. Fail loudly and send nothing against another origin.
             raise drift
+        finalize_realtime = (
+            self._finalize_realtime_tts
+            if realtime_pool == TTS_REALTIME_POOL_ID
+            else self._finalize_realtime_asr
+        )
+        engine_abort = self._abort
+        if (realtime_pool == ASR_REALTIME_POOL_ID and finalize_realtime is None) or (
+            realtime_pool is None and engine_abort is None
+        ):
+            raise SubmissionStoreUnavailableError("execution abort authority is unavailable")
         # Receive in its own committed transaction before waiting for a local sender.
         # Any rollback or unknown commit result must propagate without a claim or send.
         ledger.receive_abort(request)
         with self._ingress.abort_dispatch(identity):
+            if realtime_pool is not None:
+                # The receipt fences additional native sends. The persisted stage
+                # handle is internal, so this path never dispatches an engine abort.
+                current = (
+                    self._ledger.get(request.submit_intent_id)
+                    if finalize_realtime is None
+                    else finalize_realtime(request.submit_intent_id)
+                )
+                if (
+                    current is None
+                    or current.identity != identity
+                    or (current.request_digest != intent.request_digest)
+                ):
+                    raise SubmissionStoreUnavailableError(
+                        "original realtime closure is unavailable"
+                    )
+                return ExecutionSnapshot(current)
+            assert engine_abort is not None
             self._require_unchanged(self._ledger.get(request.submit_intent_id), intent)
             claim = ledger.claim_abort(
                 request,
@@ -171,7 +220,7 @@ class ExecutionAbortService:
                     self._require_unchanged(self._ledger.get(request.submit_intent_id), intent)
                 )
             claimed = self._require_unchanged(claim.intent, intent)
-            outcome = self._abort.abort(
+            outcome = engine_abort.abort(
                 claimed, reason=request.reason, wait_timeout_ms=request.wait_timeout_ms
             )
             snapshot = self._record_outcome(claimed, outcome)

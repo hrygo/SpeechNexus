@@ -115,6 +115,13 @@ Base64 音频。每帧一个 PCM chunk，32 字节头以 `SNX1` 开始；必须�
 watermark 是传输位置，不是独立用量计量；输入用量以规范输入区间账本为权威，输出用量以
 `output_sample_intervals` 的区间账本为权威，不能按最大水位结算。上述是协议要求，不证明当前流式链路或真实计量采集器已装配。
 
+实时 ASR 段控制仅适用已接纳的 `asr_realtime` PCM 流。实时网关通过 `stream.asr.commit`
+冻结一个仍在缓冲内、已确认接收的 wire 样本区间。同一流按 `segment_seq` 串行提交，重复提交不重新执行。
+`stream.opened` 按准入上限和缓冲余量授予首个绝对输入额度。后续 ACK 的已接受水位和额度按同一 epoch 单调推进。
+执行网关回显原操作、尝试、epoch 和样本区间，发送带递增 revision 的 `stream.asr.preview` 全文替换。
+负责定稿的配方阶段提供可核验完成结果后，才发送 `stream.asr.final`。失败使用 `stream.asr.failed`；
+两种段终态互斥，均不代表 Operation 终止或可归还预算。段结果不跨 epoch 续拼。
+
 收到 opened 后才能发送 append/commit/finish；三类事件在每个 epoch 共用独立于
 envelope.seq 的 text_seq，从 0 开始连续递增，并使用 Unicode scalar offset；ack 中 `accepted_through_text_seq=-1` 表示尚未接受任何文本事件。该序号与公开 Realtime 的 `nexus.tts.append_text.text_seq` 不同，后者从 1 起，不能直接混用。一次只发送一个
 未确认事件。按相同 text_seq 重发完全相同内容返回原 ack；不同内容冲突，跳号拒绝。

@@ -11,6 +11,7 @@ from typing import Any, Protocol
 
 from speechnexus_backend.speech.domain.binding_disable_intent import DisableExecutionTarget
 from speechnexus_backend.speech.domain.runtime_intents import identifier, integer
+from speechnexus_portable_sql.lease_binding import JOIN_LEASE_INSTANCE
 from speechnexus_portable_sql.transaction import insert_if_absent
 
 _FIELDS = (
@@ -64,49 +65,30 @@ _LIST_EVENT_IDS = (
     "SELECT event_id FROM speech_binding_disable_intents WHERE event_id > ? ORDER BY event_id"
 )
 
-_LIST_TARGETS = (
+_TARGETS_FOR_EVENT = (
     "SELECT "
     "s.submit_intent_id, s.operation_id, s.attempt_id, l.lease_id, l.stage_id, "
     "a.workspace_id, l.pool_id, l.gateway_id, l.host_node_id, l.instance_id, "
-    "l.instance_generation, a.binding_revision_id, a.policy_revision_id, "
+    "l.instance_generation, engine.binding_revision_id, a.policy_revision_id, "
     "s.voice_revision_id, l.fencing_token, s.command_digest, ? AS wait_timeout_ms "
-    "FROM speech_binding_disable_intents i "
-    "JOIN speech_publication_lifecycle_events e ON e.event_id=i.event_id "
-    "JOIN admission_attempts a ON a.binding_revision_id=e.revision_id "
-    "JOIN admission_leases l ON l.operation_id=a.operation_id "
-    "AND l.attempt_id=a.attempt_id "
-    "JOIN submit_intents s ON s.lease_id=l.lease_id "
-    "AND s.operation_id=l.operation_id AND s.attempt_id=l.attempt_id "
-    "WHERE i.event_id=? AND e.action='model_binding.disable' "
-    "AND s.execution_state IN "
+    "FROM submit_intents s "
+    "JOIN admission_leases l ON l.lease_id=s.lease_id "
+    "AND l.operation_id=s.operation_id AND l.attempt_id=s.attempt_id "
+    + JOIN_LEASE_INSTANCE
+    + " JOIN admission_attempts a ON a.operation_id=l.operation_id AND a.attempt_id=l.attempt_id "
+    "JOIN speech_publication_lifecycle_events e "
+    "ON e.revision_id=engine.binding_revision_id AND e.action='model_binding.disable' "
+    "JOIN speech_binding_disable_intents i ON i.event_id=e.event_id "
+    "WHERE i.event_id=? AND s.execution_state IN "
     "('submitting','executing','stopping','unknown_quarantined') "
     "AND NOT EXISTS (SELECT 1 FROM speech_binding_disable_targets t "
     "WHERE t.event_id=i.event_id "
     "AND t.submit_intent_id=s.submit_intent_id) "
-    "ORDER BY s.submit_intent_id"
 )
 
+_LIST_TARGETS = _TARGETS_FOR_EVENT + "ORDER BY s.submit_intent_id"
 _LIST_TARGETS_SCOPED = (
-    "SELECT "
-    "s.submit_intent_id, s.operation_id, s.attempt_id, l.lease_id, l.stage_id, "
-    "a.workspace_id, l.pool_id, l.gateway_id, l.host_node_id, l.instance_id, "
-    "l.instance_generation, a.binding_revision_id, a.policy_revision_id, "
-    "s.voice_revision_id, l.fencing_token, s.command_digest, ? AS wait_timeout_ms "
-    "FROM speech_binding_disable_intents i "
-    "JOIN speech_publication_lifecycle_events e ON e.event_id=i.event_id "
-    "JOIN admission_attempts a ON a.binding_revision_id=e.revision_id "
-    "JOIN admission_leases l ON l.operation_id=a.operation_id "
-    "AND l.attempt_id=a.attempt_id "
-    "JOIN submit_intents s ON s.lease_id=l.lease_id "
-    "AND s.operation_id=l.operation_id AND s.attempt_id=l.attempt_id "
-    "WHERE i.event_id=? AND e.action='model_binding.disable' "
-    "AND s.execution_state IN "
-    "('submitting','executing','stopping','unknown_quarantined') "
-    "AND l.gateway_id=? AND l.host_node_id=? "
-    "AND NOT EXISTS (SELECT 1 FROM speech_binding_disable_targets t "
-    "WHERE t.event_id=i.event_id "
-    "AND t.submit_intent_id=s.submit_intent_id) "
-    "ORDER BY s.submit_intent_id"
+    _TARGETS_FOR_EVENT + "AND l.gateway_id=? AND l.host_node_id=? ORDER BY s.submit_intent_id"
 )
 
 _READ_TARGET = (

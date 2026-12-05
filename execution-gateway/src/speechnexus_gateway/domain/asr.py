@@ -7,9 +7,10 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import ClassVar, Protocol
 
 from speechnexus_gateway.domain.canonical import command_digest
+from speechnexus_gateway.domain.realtime_stream import ASR_REALTIME_POOL_ID
 
 ASR_RECIPE_VERSION = "file-asr-1"
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -23,7 +24,9 @@ _MAX_RESULT_LANGUAGE_LENGTH = 35
 
 @dataclass(frozen=True, slots=True)
 class AsrExecutionTarget:
-    """The admitted engine target, independent of transport and vendor types."""
+    """The admitted file ASR target, independent of transport and vendor types."""
+
+    _required_pool_id: ClassVar[str] = "asr-batch"
 
     host_node_id: str
     gateway_id: str
@@ -43,11 +46,18 @@ class AsrExecutionTarget:
                     self.binding_revision_id,
                 )
             )
-            or self.pool_id != "asr-batch"
+            or self.pool_id != self._required_pool_id
             or type(self.instance_generation) is not int
             or not 1 <= self.instance_generation <= 2**63 - 1
         ):
-            raise ValueError("invalid configured file ASR execution target")
+            raise ValueError(f"invalid configured {self._required_pool_id} execution target")
+
+
+@dataclass(frozen=True, slots=True)
+class RealtimeAsrExecutionTarget(AsrExecutionTarget):
+    """The admitted target for the separately configured realtime ASR lane."""
+
+    _required_pool_id: ClassVar[str] = ASR_REALTIME_POOL_ID
 
 
 class AsrFailure(StrEnum):

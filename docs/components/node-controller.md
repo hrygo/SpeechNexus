@@ -165,9 +165,38 @@ adapter（`DockerNodeRuntime`）通过本地 daemon socket 操作容器，并把
 不能靠更改模板宣称上限已生效，须先安全停止后新建。默认的旧 process/TCP readiness 语义
 不变；`runtime-control` wire、请求字段、数据库与本地回执格式均不变。
 
+### Kubernetes Pod 预热
+
+`KubernetesNodeRuntime` 使用 Kubernetes API 提供的引擎 Pod 字面 IP。对于 `http_warmup_ok`，
+Pod 的 Ready condition 提供端口就绪信号，控制器再从批准模板读出固定正文并核对摘要。
+`vllm_api_key_v1` 模板发出预热前还核对实际镜像、引擎启动参数与环境，并使用同一代次派生的凭据。
+每次完整 HTTP 200 回包后复读 Pod，只有 UID、引擎容器 ID、地址与批准配置仍匹配才累计成功。
+满足规定次数后，原意图进入 `ready`，资格查询可读取与该次观察对应的证据。
+
+首次 prepare 锚定单一截止时间，Pod 创建和读取、预热请求与成功后的身份复读共用剩余预算。
+未决意图在同一控制器进程内按原预算继续。进程重启后，对持久意图的观察只读取 Pod 状态，
+缺少预算锚时保持 `warming_up`。配置身份漂移进入 `quarantined`，过期保留 peak 并报告
+`warmup_deadline_exceeded`。根密钥与固定预热文件的投影见[集群部署手册](../../deploy/cluster/README.md#customvoice-凭据和预热文件)。
+
+### 文件 TTS 同代次活体观测
+
+受管 `tts-batch` 首次成功预热时，SQLite 同时保存原 READY 证据和物理进程身份。
+Kubernetes 使用 Pod UID、指定引擎容器 ID 与运行时提供的启动时间。Docker 使用容器 ID
+和保留原始精度的 `State.StartedAt`。已有记录继续返回原资格观测，缺少持久身份的记录拒绝活体观测。
+
+`GET /internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation` 需要节点组件凭据。
+原 prepare 必须仍是本节点当前代次和 fencing token 对应的已就绪事实，且没有待处理的 prepare 或 stop，
+已批准模板摘要须与首次观察一致。适配器在同代凭据调用 `GET /v1/models` 前后复核进程身份和实际配置。
+只有返回目录包含固定预热正文中的模型才生成新观测时间。连接失败、鉴权失败或进程漂移返回
+`503 runtime_controller_unavailable`，本地意图不满足生命周期条件返回 `409 intent_conflict`。
+
+成功响应带 `Cache-Control: no-store`，附带原资格观测、经核验的原生模型名和本次验证时间。物理身份与凭据留在受信内部边界，
+原意图及预算记录不随查询写入。该证据覆盖进程与模型目录当时可读；应用侧还需核对网关到引擎的路径、所有权、
+fencing 和当前收据，才能以共享协调事务延长准入窗口。
+
 ## 3. HTTP 外壳、组件凭据与本地持久意图
 
-`interfaces/http/` 实现契约里的五个控制操作与两个运维端点，进程入口是
+`interfaces/http/` 实现私有控制契约和运维端点，进程入口是
 `speechnexus-node-controller`（`app.py` 为组合根，`main.py` 用 uvicorn 工厂启动）。
 
 - **路由与节点范围**：路径里的 `node_id` 必须等于本控制器的 `node_id`，否则

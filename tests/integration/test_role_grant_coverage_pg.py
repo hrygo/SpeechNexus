@@ -863,13 +863,13 @@ SURFACES: tuple[Surface, ...] = (
             Read("speech_binding_disable_intents", ("event_id",)),
             Read("speech_binding_disable_targets"),
             Read("speech_publication_lifecycle_events", ("event_id", "revision_id", "action")),
+            Read("engine_instances", ("instance_id", "instance_generation", "binding_revision_id")),
             Read(
                 "admission_attempts",
                 (
                     "operation_id",
                     "attempt_id",
                     "workspace_id",
-                    "binding_revision_id",
                     "policy_revision_id",
                 ),
             ),

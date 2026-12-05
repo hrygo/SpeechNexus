@@ -872,7 +872,8 @@
             "text": {
               "type": "string",
               "minLength": 1,
-              "maxLength": 2000
+              "maxLength": 2000,
+              "description": "New utterance text. Debit the number of Unicode scalar values from TtsTextCredit. Reject unpaired surrogates before accepting text. The negotiated UTF-8 message size limit also applies."
             }
           },
           "required": [
@@ -937,6 +938,7 @@
       ]
     },
     "NexusTtsCancel": {
+      "description": "In duplex, durably cancel only the original TTS stage for the current utterance. ASR continues. A printable ASCII event_id of 8 to 128 characters is also the Idempotency-Key for HTTP replay on the original Operation. An unavailable cancellation outcome emits tts_cancellation_outcome_unknown without closing ASR. After acceptance, additional TTS work is rejected with tts_stage_cancel_requested. The original TTS Operation completes independently after cleanup, observable through nexus.operation.done or the Operation resource.",
       "allOf": [
         {
           "$ref": "#/$defs/BaseClientEvent"
@@ -1621,6 +1623,11 @@
         }
       ]
     },
+    "TtsTextCredit": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Remaining capacity for new text in this utterance, measured in Unicode scalar values. It replaces the remaining credit at the acknowledged public append watermark. It is neither an additive grant nor an absolute offset. Zero allows no new text."
+    },
     "NexusTtsStarted": {
       "allOf": [
         {
@@ -1639,8 +1646,7 @@
               "$ref": "#/$defs/PcmDescriptor"
             },
             "text_credit": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/TtsTextCredit"
             }
           },
           "required": [
@@ -1672,8 +1678,7 @@
               "minimum": 1
             },
             "text_credit": {
-              "type": "integer",
-              "minimum": 0
+              "$ref": "#/$defs/TtsTextCredit"
             }
           },
           "required": [
@@ -2012,11 +2017,37 @@
       "utterance_id": "utt_demo"
     },
     {
+      "type": "nexus.tts.started",
+      "event_id": "evt_tts_started_1",
+      "client_event_id": "evt_tts_1",
+      "session_id": "sess_demo",
+      "stream_epoch": 1,
+      "seq": 1,
+      "sent_at": "2026-10-24T00:00:00Z",
+      "operation_id": "op_tts_demo",
+      "utterance_id": "utt_demo",
+      "audio": { "encoding": "pcm_s16le", "sample_rate_hz": 24000, "channels": 1 },
+      "text_credit": 2
+    },
+    {
       "type": "nexus.tts.append_text",
       "event_id": "evt_text_1",
       "utterance_id": "utt_demo",
       "text_seq": 1,
-      "text": "Welcome to SpeechNexus."
+      "text": "甲😀"
+    },
+    {
+      "type": "nexus.tts.text_ack",
+      "event_id": "evt_tts_ack_1",
+      "client_event_id": "evt_text_1",
+      "session_id": "sess_demo",
+      "stream_epoch": 1,
+      "seq": 2,
+      "sent_at": "2026-10-24T00:00:01Z",
+      "operation_id": "op_tts_demo",
+      "utterance_id": "utt_demo",
+      "accepted_through_text_seq": 1,
+      "text_credit": 0
     },
     {
       "type": "session.created",

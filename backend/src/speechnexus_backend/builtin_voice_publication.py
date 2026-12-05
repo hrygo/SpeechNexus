@@ -11,16 +11,26 @@ from typing import Any, cast
 
 from speechnexus_contracts.voice_catalogue_http import validate_response
 
-from speechnexus_backend.speech.domain.builtin_voice_qualification import BuiltinVoiceFacts
+from speechnexus_backend.speech.domain.admission import AdmissionRejectedError
+from speechnexus_backend.speech.domain.builtin_voice_qualification import (
+    MANAGED_PCM_VERIFIER,
+    BuiltinVoiceFacts,
+)
+from speechnexus_backend.speech.domain.owners import REALTIME_TTS_POOL
 from speechnexus_backend.speech.domain.publications import Publication
 from speechnexus_backend.speech.infrastructure.binding_disable_barrier import lock_binding
 from speechnexus_backend.speech.infrastructure.binding_publication_evidence_sql import (
     find_binding_revision_document,
     find_evidence,
 )
+from speechnexus_backend.speech.infrastructure.builtin_voice_qualification import (
+    managed_pcm_probe_authorization_id,
+    require_realtime_builtin_capabilities,
+)
 from speechnexus_backend.speech.infrastructure.catalog_keyed_lock import lock_voice
 from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
 from speechnexus_backend.speech.infrastructure.publications_sql import (
+    PublicationCursor,
     append_publication,
     find_publication,
 )
@@ -131,10 +141,6 @@ def publish_builtin_voice(
             or (d["voice_id"], d["revision"]) != (a["voice_id"], a["revision"])
         ):
             raise BuiltinVoicePublicationRejectedError("evidence_mismatch")
-        now_us = _portable_now_us(cursor)
-        if f["checked_at_us"] > now_us:
-            raise BuiltinVoicePublicationRejectedError("qualification_from_future")
-        source = _recorded_source(cursor, approval_id, a, f, now_us)
         # Match the actual independently stored approval expiry, not caller JSON.
         expiry_delta = a["expires_at"] - datetime(1970, 1, 1, tzinfo=UTC)
         expiry_us = (
@@ -144,6 +150,10 @@ def publish_builtin_voice(
             raise BuiltinVoicePublicationRejectedError("expiry_mismatch")
         lock_binding(cursor, f["binding_id"])
         lock_voice(cursor, a["voice_id"])
+        now_us = _portable_now_us(cursor)
+        if f["checked_at_us"] > now_us:
+            raise BuiltinVoicePublicationRejectedError("qualification_from_future")
+        source = _recorded_source(cursor, approval_id, a, f, now_us)
         cursor.execute(
             "SELECT 1 FROM speech_publication_heads WHERE kind='binding' "
             "AND object_id=? AND revision=? AND revision_id=?",
@@ -196,11 +206,16 @@ def publish_builtin_voice(
             raise BuiltinVoicePublicationRejectedError("binding_evidence_expired")
         model = json.loads(artifact_pin)["model"]
         manifest_document = json.loads(manifest)
+        if model["repository"] != f["model_id"] or model["revision"] != f["model_revision"]:
+            raise BuiltinVoicePublicationRejectedError("binding_evidence_mismatch")
         if (
-            model["repository"] != f["model_id"]
-            or model["revision"] != f["model_revision"]
-            or "tts_file" not in manifest_document["supported_tasks"]
+            "chunked" in caps["modes"]
+            or (f["verifier_id"], f["verifier_version"]) == MANAGED_PCM_VERIFIER
         ):
+            _require_realtime_manifest(
+                cursor, manifest_document, f, voice_revision_id=a["revision_id"]
+            )
+        elif "tts_file" not in manifest_document["supported_tasks"]:
             raise BuiltinVoicePublicationRejectedError("binding_evidence_mismatch")
         if (
             verified.manifest_id,
@@ -306,6 +321,31 @@ class RecordedSource:
     probe_authorization_id: str | None
 
 
+def _require_realtime_manifest(
+    cursor: PublicationCursor,
+    manifest: dict[str, Any],
+    facts: dict[str, Any],
+    *,
+    voice_revision_id: str,
+) -> None:
+    try:
+        require_realtime_builtin_capabilities(cursor, facts, voice_revision_id=voice_revision_id)
+    except AdmissionRejectedError:
+        raise BuiltinVoicePublicationRejectedError("capabilities_mismatch") from None
+    stages = manifest["stage_graph"]
+    if (
+        "tts_realtime" not in manifest["supported_tasks"]
+        or manifest["pool_id"] != REALTIME_TTS_POOL
+        or manifest["service_class"] != "realtime"
+        or manifest["loading_policy"] != "resident"
+        or "pcm_s16le_24k_mono" not in manifest["supported_output_formats"]
+        or len(stages) != 1
+        or stages[0]["stage_role"] != "tts_talker"
+        or stages[0]["emits_audio_pcm"] is not True
+    ):
+        raise BuiltinVoicePublicationRejectedError("binding_evidence_mismatch")
+
+
 def _recorded_source(
     cursor: Any, approval_id: str, approval: dict[str, Any], facts: dict[str, Any], now_us: int
 ) -> RecordedSource:
@@ -336,6 +376,12 @@ def _recorded_source(
         # tampered with and the provenance write must not proceed.
         if rows:
             raise BuiltinVoicePublicationRejectedError("attestation_mismatch")
+        if (facts.get("verifier_id"), facts.get("verifier_version")) == MANAGED_PCM_VERIFIER:
+            try:
+                if probe != managed_pcm_probe_authorization_id(facts):
+                    raise ValueError
+            except ValueError, TypeError, KeyError:
+                raise BuiltinVoicePublicationRejectedError("evidence_mismatch") from None
         if probe is None:
             return RecordedSource("unverified", "absent", None, None)
         return RecordedSource("controller_observed", "probe_authorization", None, probe)

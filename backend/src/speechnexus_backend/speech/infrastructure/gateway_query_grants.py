@@ -4,6 +4,7 @@ from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema im
     coordination_keyed_lock_grants,
 )
 from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_name
+from speechnexus_portable_sql.lease_binding import LEASE_INSTANCE_BINDING_COLUMNS
 
 CANCELLATION_FENCE_TABLE = "speech_job_cancellation_fences"
 CANCELLATION_FENCE_GATEWAY_COLUMNS = ("job_id",)
@@ -61,6 +62,7 @@ _READ_COLUMNS: dict[str, tuple[str, ...]] = {
         "binding_revision_id",
         "policy_revision_id",
     ),
+    "engine_instances": LEASE_INSTANCE_BINDING_COLUMNS,
     "execution_stop_evidence": ("submit_intent_id", "evidence_kind", "evidence_digest"),
     "output_sample_intervals": (
         "operation_id",

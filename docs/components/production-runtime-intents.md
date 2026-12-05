@@ -6,7 +6,9 @@
 `0005_runtime_intents`、最小列授权、协调快照契约，以及独立的 PG
 `create_runtime_intent` / `observe_runtime` / `query_outcome(runtime_intent)` 事务端口。
 `0006_runtime_observation` 保存私有 readiness 证据；0001–0005 迁移保持不变。
-独立[固定节点 HTTPS 客户端](runtime-controller-client.md)与[原意图持久投递 worker](../operations/production-runtime-delivery.md)已有运行入口；节点内未决观察循环也已有实现。GET/精确重放只读取 B 的持久观察，不能由此推断完整调度或真实部署资格已完成。
+[受管实时意图命令](../operations/production-runtime-delivery.md#写入受管实时意图)从部署配方组装 prepare，从原账本组装 stop。
+[持久投递 worker](../operations/production-runtime-delivery.md)通过[固定节点 HTTPS 客户端](runtime-controller-client.md)发送提交后的请求。
+节点内观察循环处理控制器的未决意图，GET 和精确重放读取该节点持久观察。
 端口验证不代表完整配方准入、
 物理停止、GPU 或多主机资格；[runtime 单元计划](../archive/plans/2026-10-24-a01-runtime-intent-unit.md)保留原实施顺序，当前范围与证据见[交付跟踪矩阵](../plans/delivery-tracking.md)。
 兼容边界和消费者顺序由 [ADR 0008](../decisions/0008-runtime-intents-before-controller-observation.md)登记。
@@ -103,8 +105,8 @@ ADR 0007：本单元补入协议/持久化约束，尚未迁入 runtime 状态�
 
 prepare 要求服务端显式提供 `ApprovedRuntimePlan`：绑定、模板、manifest、配置
 摘要、拓扑与资格摘要、loading policy、slots、完整六维 peak/steady/per-slot。
-构造对象本身不证明模板获准或 GPU 资格；组合方必须从部署批准的权威来源取得这些
-不可变事实。本单元不自行提供 catalog/资格来源或启动控制循环；后续投递和受控资格的具体范围见本文开头的链接，不允许用客户端计划或当前可变默认值填补。stop 使用原 generation 保存的计划，不从新默认值重建。
+实时命令从部署审批配置读取不可变计划。调度所需的 GPU 资格和模型运行证据由独立的生产观察取得。
+stop 使用原 generation 保存的计划。
 
 事务先只读定位，再按池、host、head、instance、intent、lease、gateway barrier、
 submit 的全局顺序锁定并重新核对作用域；跨节点/池替换会排序锁住旧、新父记录。
@@ -152,6 +154,10 @@ PG 每个语句受剩余请求期限约束，提交确认后才返回 committed�
 instance/intent version，以及显式服务端 owner。现有 create/query 组合可继续使用；
 启用 observe 必须装配 `observation_for_boundary`，缺少 codec 时拒绝观察，不产生
 默认成功。该事务单元没有新增 HTTP 路由；后续的 controller HTTPS 客户端与持久投递入口见[客户端](runtime-controller-client.md)和[运维说明](../operations/production-runtime-delivery.md)。
+
+应用面的[停止结算命令](../operations/production-runtime-delivery.md#结算原停止意图)按原命令查询控制器的
+`verified-stop`，并经此端口提交检查点支持的停止观察。停止观察角色仅写观察与基线结算需要的列，
+实例的原就绪时间与意图的就绪收据保留在原记录上。
 
 按池→host→head→instance→intent→lease→submit 的全局顺序锁定，核对原冻结请求的
 全部身份、memory、generation/action/fencing、当前 head 指针、版本及 owner 租约；

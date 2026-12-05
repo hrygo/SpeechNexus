@@ -115,6 +115,28 @@ def read_original(
     prepared: PreparedAdmission | None = None,
 ) -> AdmissionResult | None:
     """Missing means unobserved, not permission to perform a fresh execution."""
+    original = read_original_with_request(
+        cursor,
+        identity,
+        max_command_bytes=max_command_bytes,
+        request_digest=request_digest,
+        prepared=prepared,
+    )
+    if original is None:
+        return None
+    fact, _ = original
+    return AdmissionResult("replayed", identity, fact)
+
+
+def read_original_with_request(
+    cursor: AdmissionCursor,
+    identity: AdmissionIdentity,
+    *,
+    max_command_bytes: int,
+    request_digest: str | None = None,
+    prepared: PreparedAdmission | None = None,
+) -> tuple[AdmissionFact, AdmissionRequest] | None:
+    """Recover the original request after verifying its exact durable reservation."""
     key = identity.operation_id, identity.attempt_id
     attempts = rows(
         cursor, "SELECT * FROM admission_attempts WHERE operation_id = ? AND attempt_id = ?", key
@@ -211,6 +233,4 @@ def read_original(
     job = recover_in_transaction(cursor, request.job)
     if job.outcome != "replayed":
         raise AdmissionRejectedError("reconciliation_required")
-    return AdmissionResult(
-        "replayed", identity, AdmissionFact(identity, tuple(reservations), attempt["version"])
-    )
+    return AdmissionFact(identity, tuple(reservations), attempt["version"]), request

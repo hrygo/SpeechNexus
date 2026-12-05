@@ -1,0 +1,19 @@
+# Enable controlled recovery after the node's private verified-stop endpoint is ready.
+services:
+  gateway:
+    environment:
+      SPEECHNEXUS_GATEWAY_RECOVERY_CONFIG_FILE: /etc/speechnexus-recovery/gateway-recovery.json
+      SPEECHNEXUS_GATEWAY_RECOVERY_NODE_COMPONENT_TOKEN: ${SPEECHNEXUS_GATEWAY_RECOVERY_NODE_COMPONENT_TOKEN:?set the independent node-controller credential}
+    volumes:
+      - type: bind
+        source: ${GATEWAY_RECOVERY_PRIVATE_DIR:?set the private Gateway recovery directory}/gateway-recovery.json
+        target: /etc/speechnexus-recovery/gateway-recovery.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GATEWAY_RECOVERY_PRIVATE_DIR:?set the private Gateway recovery directory}/node-ca.crt
+        target: /etc/speechnexus-recovery/node-ca.crt
+        read_only: true
+        bind:
+          create_host_path: false

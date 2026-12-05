@@ -92,6 +92,16 @@ def test_command_pins_voice_and_every_effective_parameter() -> None:
         build_tts_submit(replace(plan(), planner_max_chars=2), execution())
 
 
+def test_short_binding_limit_fits_the_private_planner_contract() -> None:
+    bounded = replace(plan(), planner_max_chars=32, text="a" * 32)
+    request = build_tts_submit(bounded, execution())
+    command = cast(dict[str, Any], request["command"])
+    assert command["text"] == bounded.text
+    assert command["parameters"]["planner"]["max_chars"] == 40
+    with pytest.raises(ValueError, match="planner limit"):
+        build_tts_submit(replace(bounded, text="a" * 33), execution())
+
+
 class Originals:
     def __init__(self, value: dict[str, Any]) -> None:
         self.value = value

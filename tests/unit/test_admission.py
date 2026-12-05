@@ -19,6 +19,8 @@ from speechnexus_backend.speech.domain.admission import (
     AdmissionRejectedError,
     AdmissionResult,
     AdmitRecipe,
+    ApprovedAdmissionRecipe,
+    ApprovedDuplexAdmissionRecipe,
     ApprovedStage,
     OriginalBusinessCommand,
     decide_admission,
@@ -109,6 +111,158 @@ def test_all_stages_sharing_generation_accumulate_every_dimension_once() -> None
     assert [r.stage.stage_id for r in decision.reservations] == ["stage-main", "stage-review"]
     assert decision.host_held == (("host-test", HOSTS[0].held.add(PLAN.per_slot.scaled(3))),)
     assert decision.instance_held_slots == ((STAGE.instance_key, 3),)
+
+
+@pytest.fixture
+def asr_recipe() -> ApprovedAdmissionRecipe:
+    binding = replace(
+        PLAN.binding,
+        binding_revision_id="binding-asr",
+        manifest_id="manifest-asr",
+        pool_id="asr-realtime",
+        target_node_id="host-asr",
+        gateway_id="gateway-asr",
+    )
+    return replace(
+        APPROVED,
+        binding_revision_id=binding.binding_revision_id,
+        manifest_id=binding.manifest_id,
+        recipe_digest="sha256:" + "a" * 64,
+        stages=(ApprovedStage("stage-review", 1, replace(PLAN, binding=binding)),),
+    )
+
+
+def test_duplex_admits_independent_stage_pins_with_one_attempt(
+    asr_recipe: ApprovedAdmissionRecipe,
+) -> None:
+    tts_recipe = replace(APPROVED, admission_expires_at_us=NOW + 100)
+    duplex = ApprovedDuplexAdmissionRecipe(asr=asr_recipe, tts=tts_recipe)
+    asr_stage = asr_recipe.stages[0]
+    asr_plan = asr_stage.runtime_plan
+    asr_binding = asr_plan.binding
+    assert duplex.stages == (asr_stage, APPROVED.stages[0])
+    assert duplex.stages[0] is asr_stage
+    assert duplex.stages[1] is APPROVED.stages[0]
+    assert (
+        duplex.recipe_digest == ApprovedDuplexAdmissionRecipe(asr_recipe, tts_recipe).recipe_digest
+    )
+    for component in ("asr", "tts"):
+        changed_component = replace(getattr(duplex, component), recipe_digest="sha256:" + "b" * 64)
+        assert (
+            replace(duplex, **{component: changed_component}).recipe_digest != duplex.recipe_digest
+        )
+
+    asr_allocation = replace(
+        STAGE,
+        stage_id=asr_stage.stage_id,
+        lease_id="lease-admit-review",
+        pool_id=asr_binding.pool_id,
+        host_node_id=asr_binding.target_node_id,
+        gateway_id=asr_binding.gateway_id,
+        instance_id="instance-asr",
+    )
+    asr_authority = replace(ADMISSION.authorities[0], pool_id=asr_binding.pool_id)
+    request = replace(
+        ADMISSION,
+        binding_revision_id=asr_recipe.binding_revision_id,
+        manifest_id=asr_recipe.manifest_id,
+        recipe_digest=duplex.recipe_digest,
+        stages=(STAGE, asr_allocation),
+        authorities=(*ADMISSION.authorities, asr_authority),
+    )
+    command = AdmitRecipe(request, BUSINESS, duplex)
+    tts_runtime = RUNTIMES[0]
+    asr_runtime = replace(
+        tts_runtime,
+        instance=replace(
+            tts_runtime.instance, instance_id=asr_allocation.instance_id, plan=asr_plan
+        ),
+        head=replace(tts_runtime.head, instance_id=asr_allocation.instance_id),
+        observation=replace(
+            tts_runtime.observation, binding=asr_binding, instance_id=asr_allocation.instance_id
+        ),
+        readiness=replace(
+            tts_runtime.readiness, binding=asr_binding, instance_id=asr_allocation.instance_id
+        ),
+    )
+    asr_host = replace(HOSTS[0], node_id=asr_allocation.host_node_id)
+    facts = {
+        "pools": (
+            *POOLS,
+            replace(POOLS[0], ownership=replace(POOLS[0].ownership, pool_id=asr_binding.pool_id)),
+        ),
+        "hosts": (*HOSTS, asr_host),
+    }
+    decision = _decide(command, runtimes=(tts_runtime, asr_runtime), **facts)
+    assert tuple(reservation.stage for reservation in decision.reservations) == (
+        STAGE,
+        asr_allocation,
+    )
+    assert decision.instance_held_slots == (
+        (asr_allocation.instance_key, 1),
+        (STAGE.instance_key, 1),
+    )
+    assert decision.host_held == (
+        (asr_host.node_id, asr_host.held.add(asr_plan.per_slot)),
+        (HOSTS[0].node_id, HOSTS[0].held.add(PLAN.per_slot)),
+    )
+    assert decision.quota_held_attempts == QUOTA.held_attempts + 1
+
+    wrong_tts_binding = replace(
+        PLAN.binding,
+        binding_revision_id=asr_recipe.binding_revision_id,
+        manifest_id=asr_recipe.manifest_id,
+    )
+    wrong_tts_runtime = replace(
+        tts_runtime,
+        instance=replace(tts_runtime.instance, plan=replace(PLAN, binding=wrong_tts_binding)),
+        observation=replace(tts_runtime.observation, binding=wrong_tts_binding),
+        readiness=replace(tts_runtime.readiness, binding=wrong_tts_binding),
+    )
+    with pytest.raises(AdmissionRejectedError, match="recipe_mismatch"):
+        _decide(command, runtimes=(wrong_tts_runtime, asr_runtime), **facts)
+    with pytest.raises(AdmissionRejectedError, match="policy_or_resource_disabled"):
+        _decide(command, runtimes=(tts_runtime, asr_runtime), now_us=NOW + 100, **facts)
+
+
+@pytest.mark.parametrize(
+    "change", ["class", "stage-class", "pool", "policy", "quota", "duplicate-stage", "stage-limit"]
+)
+def test_duplex_rejects_incompatible_component_approvals(
+    asr_recipe: ApprovedAdmissionRecipe, change: str
+) -> None:
+    tts_stage = APPROVED.stages[0]
+    invalid = {
+        "class": replace(APPROVED, service_class="interactive"),
+        "stage-class": replace(
+            APPROVED,
+            stages=(replace(tts_stage, runtime_plan=replace(PLAN, service_class="interactive")),),
+        ),
+        "pool": replace(
+            APPROVED,
+            stages=(
+                replace(
+                    tts_stage,
+                    runtime_plan=replace(
+                        PLAN, binding=replace(PLAN.binding, pool_id="asr-realtime")
+                    ),
+                ),
+            ),
+        ),
+        "policy": replace(APPROVED, policy_revision_id="other-policy"),
+        "quota": replace(APPROVED, quota_dimensions=frozenset({"concurrent_attempts", "audio_ms"})),
+        "duplicate-stage": replace(APPROVED, stages=(replace(tts_stage, stage_id="stage-review"),)),
+        "stage-limit": replace(
+            APPROVED, stages=tuple(replace(tts_stage, stage_id=f"stage-tts-{i}") for i in range(64))
+        ),
+    }[change]
+    with pytest.raises(ValueError, match="Duplex admission"):
+        ApprovedDuplexAdmissionRecipe(asr_recipe, invalid)
+
+
+def test_single_recipe_rejects_mixed_binding_revisions(asr_recipe: ApprovedAdmissionRecipe) -> None:
+    with pytest.raises(ValueError, match="Stage plan does not belong to the approved recipe"):
+        replace(APPROVED, stages=(*APPROVED.stages, *asr_recipe.stages))
 
 
 @pytest.mark.parametrize("change", ["missing", "extra", "digest", "binding", "policy", "class"])

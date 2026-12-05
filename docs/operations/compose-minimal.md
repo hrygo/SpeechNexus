@@ -522,9 +522,9 @@ curl -fsS http://127.0.0.1:59000/minio/health/live
 上述命令经 Compose 服务名 `postgres` 进入容器，因此不绑定容器名：项目名取自 §1 的
 `COMPOSE_PROJECT_NAME`，容器实际叫 `<项目名>-postgres-1`，直接写死它会得到
 `No such container`。用户与数据库名对应默认配置；若部署值不同，先核对实际名称再查询。
-仓库当前迁移链的 head 为 `0074_cancellation_backfill`；实际部署必须以所用发布制品中的唯一
-head 为准，查询结果须与之相符。不要把旧版 `0027_gateway_abort_intents` 或
-`0039_public_job_progress` 当作当前 head，也不要跳过检查或手工修改版本表。
+仓库当前迁移链的 head 为 `0091_realtime_pcm_observations`。查询结果须与实际部署制品的唯一 head 一致。
+升级环境按制品发布清单重放授权，再启动新版本。当前候选的实时角色见
+[未发布变更](../releases/unreleased.md#1-数据库迁移)。
 
 ### 结算 worker 的两个运维入口
 
@@ -2229,7 +2229,11 @@ DSN）。健康检查打 `/v1/workbench/status`，它只在真实 lifespan 预�
 | `SPEECHNEXUS_PRONUNCIATION_PUBLISHER_DATABASE_URL` | `sn_pronunciation_publisher`（不创建） | 发音词典原子发布 | `publish: true` → `422 pronunciation_publication_not_supported`；读取与草稿按上面两条 | 故意不预置 | 覆盖 |
 | `SPEECHNEXUS_VOICE_PUBLISHER_DATABASE_URL` | `sn_voice_publisher`（不创建） | voice 发布 | 未配 Job writer 时启动即拒绝并点名两个键（本键已配置、`SPEECHNEXUS_JOB_WRITER_DATABASE_URL` 为空）；两键都为空时发布 `503 voice_draft_unavailable`；writer 已配时跨库启动拒绝并点名同库要求 | 故意不预置 | 覆盖 |
 
-表中没有死键：29 个透传键都有运行时消费者。设置里另有一个不在本表范围的键：
+29 个透传键都有运行时消费者。以下配置由其他部署面提供。
+
+`SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL` 由显式启用实时 ASR 的部署提供。参考 Compose
+保持该功能关闭。部署需配置专用会话身份、已评审配方、公开 TLS 入口与执行网关 HTTPS 入口。
+
 `SPEECHNEXUS_PUBLICATION_WRITER_DATABASE_URL` 属于 host 侧 `speechnexus-publish-binding`
 CLI 的配置，不经过本 Compose；它不是死键，只是不属于本部署面。
 `SPEECHNEXUS_OPERATOR_ATTESTATION_WRITER_DATABASE_URL` 同理：它是 host 侧

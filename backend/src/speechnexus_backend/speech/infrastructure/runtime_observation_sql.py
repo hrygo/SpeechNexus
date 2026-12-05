@@ -19,7 +19,6 @@ from speechnexus_backend.speech.domain.runtime_observations import (
     decide_runtime_observation,
     require_observation_progress,
 )
-from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
     PreparedRuntimeObservation,
     decode_observation,
@@ -36,7 +35,88 @@ from speechnexus_backend.speech.infrastructure.runtime_sql import (
     _related_records,
     _rows,
     _verify_event,
+    runtime_intent_read_grants,
 )
+from speechnexus_backend.speech.infrastructure.statement_privileges import (
+    assigned_columns,
+    column_privilege,
+    selected_columns,
+)
+
+_SELECT_LEASES = (
+    "SELECT lease_id, lease_state FROM admission_leases WHERE instance_id = ? "
+    "AND instance_generation = ? ORDER BY lease_id FOR UPDATE"
+)
+_SELECT_SUBMITS = (
+    "SELECT execution_state, cleanup_state FROM submit_intents WHERE lease_id IN "
+    "(SELECT lease_id FROM admission_leases WHERE instance_id = ? AND instance_generation = ?) "
+    "ORDER BY submit_intent_id FOR UPDATE"
+)
+_UPDATE_HOST = (
+    "UPDATE host_nodes SET held_unified_physical_memory_bytes = ?, held_device_memory_bytes = ?, "
+    "held_host_memory_bytes = ?, held_cpu_decode_millicores = ?, held_host_pcm_buffer_bytes = ?, "
+    "held_scratch_disk_bytes = ?, quarantined_unified_physical_memory_bytes = ?, "
+    "quarantined_device_memory_bytes = ?, quarantined_host_memory_bytes = ?, "
+    "quarantined_cpu_decode_millicores = ?, quarantined_host_pcm_buffer_bytes = ?, "
+    "quarantined_scratch_disk_bytes = ?, node_state = ?, version = version + 1 "
+    "WHERE host_node_id = ? AND version = ?"
+)
+_UPDATE_STOPPED_INSTANCE = (
+    "UPDATE engine_instances SET instance_state = ?, base_budget_kind = ?, stopped_at_us = ?, "
+    "quarantine_reason = ?, version = version + 1 "
+    "WHERE instance_id = ? AND instance_generation = ? AND version = ?"
+)
+_UPDATE_PREPARED_INSTANCE = (
+    "UPDATE engine_instances SET instance_state = ?, base_budget_kind = ?, stopped_at_us = ?, "
+    "quarantine_reason = ?, ready_at_us = ?, version = version + 1 "
+    "WHERE instance_id = ? AND instance_generation = ? AND version = ?"
+)
+_UPDATE_STOP_INTENT = (
+    "UPDATE runtime_instance_intents SET intent_state = ?, observation_document = ?, "
+    "stop_evidence_document = ?, error_code = ?, updated_at_us = ?, version = version + 1 "
+    "WHERE target_node_id = ? AND intent_id = ? AND version = ?"
+)
+_UPDATE_PREPARE_INTENT = (
+    "UPDATE runtime_instance_intents SET intent_state = ?, observation_document = ?, "
+    "stop_evidence_document = ?, error_code = ?, updated_at_us = ?, readiness_document = ?, "
+    "version = version + 1 WHERE target_node_id = ? AND intent_id = ? AND version = ?"
+)
+
+
+def managed_runtime_stop_grants(schema: str, role: str) -> tuple[str, ...]:
+    """Settle an original stop without creation, readiness or delivery privileges."""
+    return _observation_grants(schema, role, _UPDATE_STOPPED_INSTANCE, _UPDATE_STOP_INTENT)
+
+
+def managed_runtime_prepare_grants(schema: str, role: str) -> tuple[str, ...]:
+    """Record an original prepare observation and its first readiness receipt."""
+    return _observation_grants(schema, role, _UPDATE_PREPARED_INSTANCE, _UPDATE_PREPARE_INTENT)
+
+
+def _observation_grants(
+    schema: str, role: str, instance_statement: str, intent_statement: str
+) -> tuple[str, ...]:
+    statements = list(runtime_intent_read_grants(schema, role))
+    columns: tuple[str, ...]
+    for table, columns in (
+        (
+            "admission_leases",
+            (*selected_columns(_SELECT_LEASES), "instance_id", "instance_generation"),
+        ),
+        ("submit_intents", (*selected_columns(_SELECT_SUBMITS), "lease_id", "submit_intent_id")),
+    ):
+        statements.append(column_privilege(schema, role, "SELECT", table, columns))
+    for table, columns in (
+        ("host_nodes", assigned_columns(_UPDATE_HOST)),
+        ("engine_instances", assigned_columns(instance_statement)),
+        ("runtime_instance_intents", assigned_columns(intent_statement)),
+        ("resource_pools", ("version",)),
+        ("runtime_instance_heads", ("version",)),
+        ("admission_leases", ("version",)),
+        ("submit_intents", ("version",)),
+    ):
+        statements.append(column_privilege(schema, role, "UPDATE", table, columns))
+    return tuple(statements)
 
 
 def _validate_progress(record: RuntimeRecord, prepared: PreparedRuntimeObservation) -> bool:
@@ -73,8 +153,7 @@ def _prerequisites(
     request = record.request
     leases = _rows(
         cursor,
-        "SELECT lease_id, lease_state FROM admission_leases WHERE instance_id = ? "
-        "AND instance_generation = ? ORDER BY lease_id FOR UPDATE",
+        _SELECT_LEASES,
         (request.instance_id, request.instance_generation),
     )
     if any(
@@ -84,10 +163,7 @@ def _prerequisites(
         raise RuntimeRejectedError("reconciliation_required")
     submits = _rows(
         cursor,
-        "SELECT execution_state, cleanup_state FROM submit_intents WHERE lease_id IN "
-        "(SELECT lease_id FROM admission_leases WHERE instance_id = ? "
-        "AND instance_generation = ?) "
-        "ORDER BY submit_intent_id FOR UPDATE",
+        _SELECT_SUBMITS,
         (request.instance_id, request.instance_generation),
     )
     return RuntimeObservationPrerequisites(
@@ -227,34 +303,26 @@ def observe_in_transaction(
         or decision.quarantined != host.quarantined
         or decision.host_state != host.node_state
     ):
-        assignments = [
-            prefix + name + " = %s" for prefix in ("held_", "quarantined_") for name in DIMENSIONS
-        ]
         _changed(
             cursor,
-            "UPDATE host_nodes SET "
-            + ", ".join(assignments)
-            + ", node_state = ?, version = version + 1 "
-            "WHERE host_node_id = ? AND version = ?",
+            _UPDATE_HOST,
             decision.held.values
             + decision.quarantined.values
             + (decision.host_state, host.node_id, host.version),
         )
+    preparing = request.action == "prepare"
+    instance_values: tuple[object, ...] = (
+        decision.instance_state,
+        decision.base_budget_kind,
+        decision.stopped_at_us,
+        decision.quarantine_reason,
+    )
+    if preparing:
+        instance_values += (decision.ready_at_us,)
     _changed(
         cursor,
-        "UPDATE engine_instances SET instance_state = ?, base_budget_kind = ?, ready_at_us = ?, "
-        "stopped_at_us = ?, quarantine_reason = ?, version = version + 1 "
-        "WHERE instance_id = ? AND instance_generation = ? AND version = ?",
-        (
-            decision.instance_state,
-            decision.base_budget_kind,
-            decision.ready_at_us,
-            decision.stopped_at_us,
-            decision.quarantine_reason,
-            instance.instance_id,
-            instance.instance_generation,
-            instance.version,
-        ),
+        _UPDATE_PREPARED_INSTANCE if preparing else _UPDATE_STOPPED_INSTANCE,
+        (*instance_values, instance.instance_id, instance.instance_generation, instance.version),
     )
     readiness_document = record.readiness_document
     if readiness_document is None and decision.instance_state == "ready":
@@ -262,23 +330,19 @@ def observe_in_transaction(
             raise RuntimeRejectedError("reconciliation_required")
         readiness_document = readiness_to_document(command.readiness)
     original_document = record.observation_document if same else prepared.document
+    intent_values: tuple[object, ...] = (
+        decision.intent_state,
+        original_document,
+        prepared.stop_document,
+        observation.error_code,
+        now_us,
+    )
+    if preparing:
+        intent_values += (readiness_document,)
     _changed(
         cursor,
-        "UPDATE runtime_instance_intents SET intent_state = ?, observation_document = ?, "
-        "stop_evidence_document = ?, readiness_document = ?, error_code = ?, "
-        "updated_at_us = ?, version = version + 1 WHERE target_node_id = ? "
-        "AND intent_id = ? AND version = ?",
-        (
-            decision.intent_state,
-            original_document,
-            prepared.stop_document,
-            readiness_document,
-            observation.error_code,
-            now_us,
-            identity.target_node_id,
-            identity.intent_id,
-            record.version,
-        ),
+        _UPDATE_PREPARE_INTENT if preparing else _UPDATE_STOP_INTENT,
+        (*intent_values, identity.target_node_id, identity.intent_id, record.version),
     )
     updated = RuntimeRecord(
         record.request,

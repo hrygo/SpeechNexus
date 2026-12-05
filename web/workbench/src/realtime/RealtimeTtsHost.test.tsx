@@ -66,6 +66,48 @@ function fillReferences() {
     fireEvent.change(screen.getByLabelText(label!), { target: { value } });
 }
 
+it.each([
+  { count: 2000, text: "😀".repeat(2000), accepted: true },
+  { count: 2001, text: `${"😀".repeat(1999)}ab`, accepted: false },
+])("enforces the append limit for $count Unicode scalar values", async ({ text, accepted }) => {
+  const { socket, playback, controller } = focusFixture();
+  const message = async (value: unknown) => {
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify(value) }));
+    await controller.settled();
+  };
+  playback.mockResolvedValue({
+    push: vi.fn(),
+    snapshot: () => ({ state: "running", received: 0, rendered: 0 }),
+    stop: () => Promise.resolve(),
+  });
+  await controller.create(ttsRequest());
+  await controller.connect();
+  await message(ttsReady());
+  await controller.start("utterance-1");
+  await message(ttsStarted(3000));
+  render(<RealtimeTtsHost controller={controller} />);
+  const input = screen.getByRole<HTMLTextAreaElement>("textbox", { name: "待追加文本" });
+  const append = screen.getByRole("button", { name: "追加这段文本" });
+  fireEvent.change(input, { target: { value: text } });
+  if (accepted) {
+    expect(input.maxLength).toBeGreaterThanOrEqual(text.length);
+    expect(append).toBeEnabled();
+    fireEvent.click(append);
+    expect(socket.send).toHaveBeenCalledTimes(2);
+    expect(socket.send).toHaveBeenLastCalledWith(expect.stringContaining(JSON.stringify(text)));
+  } else {
+    expect(append).toBeDisabled();
+    const propsKey = Object.keys(append).find((key) => key.startsWith("__reactProps$"));
+    const props = propsKey
+      ? (append as unknown as Record<string, { onClick?: () => void }>)[propsKey]
+      : undefined;
+    expect(props?.onClick).toBeTypeOf("function");
+    act(() => props!.onClick!());
+    expect(socket.send).toHaveBeenCalledTimes(1);
+  }
+  controller.dispose();
+});
+
 it("keeps usable keyboard focus through pending TTS creation, unknown result and original-key replay", async () => {
   const f = focusFixture(),
     first = deferred<ReturnType<typeof ttsSession>>(),

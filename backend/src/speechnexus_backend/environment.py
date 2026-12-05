@@ -136,8 +136,43 @@ PLANES: tuple[NonSettingPlane, ...] = (
         runtime=True,
     ),
     NonSettingPlane(
+        keys=(
+            "SPEECHNEXUS_MANAGED_PREPARE_DATABASE_URL",
+            "SPEECHNEXUS_MANAGED_PREPARE_CONTROLLER_TOKEN",
+        ),
+        owner="the managed-prepare observation command line",
+        runtime=True,
+    ),
+    NonSettingPlane(
+        keys=(
+            "SPEECHNEXUS_MANAGED_INTENT_DATABASE_URL",
+            "SPEECHNEXUS_MANAGED_INTENT_OWNER_ID",
+            "SPEECHNEXUS_MANAGED_STOP_CONTROLLER_TOKEN",
+            "SPEECHNEXUS_MANAGED_STOP_DATABASE_URL",
+        ),
+        owner="the managed runtime intent command line",
+        runtime=True,
+    ),
+    NonSettingPlane(
+        keys=(
+            "SPEECHNEXUS_MANAGED_RENEWAL_DATABASE_URL",
+            "SPEECHNEXUS_MANAGED_RENEWAL_GATEWAY_TOKEN",
+        ),
+        owner="the managed readiness renewal and prepare commands",
+        runtime=True,
+    ),
+    NonSettingPlane(
         prefixes=("SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_",),
         owner="the job-cancellation worker entrypoint",
+        runtime=True,
+    ),
+    NonSettingPlane(
+        keys=(
+            "SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL",
+            "SPEECHNEXUS_REALTIME_ABORT_GATEWAY_ID",
+            "SPEECHNEXUS_REALTIME_ABORT_HOST_NODE_ID",
+        ),
+        owner="the realtime session lease-reconciler entrypoint",
         runtime=True,
     ),
     NonSettingPlane(

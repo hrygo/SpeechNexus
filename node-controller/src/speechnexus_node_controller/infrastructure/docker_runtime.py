@@ -11,9 +11,6 @@ needs before releasing reserved capacity.
 
 from __future__ import annotations
 
-import asyncio
-import hashlib
-import logging
 import secrets
 import socket
 import time
@@ -22,7 +19,6 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import wraps
 from ipaddress import ip_address
-from pathlib import Path
 from typing import Any, Final, ParamSpec, TypeVar
 
 import httpx
@@ -37,6 +33,7 @@ from speechnexus_node_controller.domain.intents import (
     IntentConflictError,
     MemoryArchitecture,
     NativeRuntimeEvidence,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeActionKind,
     RuntimeControllerUnavailableError,
@@ -63,15 +60,15 @@ from speechnexus_node_controller.infrastructure.engine_credentials import (
     EngineCredentials,
     engine_environment,
 )
+from speechnexus_node_controller.infrastructure.engine_warmup import read_warmup_body, run_warmup
 from speechnexus_node_controller.infrastructure.native_evidence import (
     controller_artifact_digest,
     template_digest,
 )
+from speechnexus_node_controller.infrastructure.native_model_directory import probe_model_directory
 
 _P = ParamSpec("_P")
 _R = TypeVar("_R")
-_MAX_WARMUP_BODY_BYTES: Final = 8 * 1024**2
-logger = logging.getLogger(__name__)
 
 
 def _runtime_action(action: str) -> Callable[[Callable[_P, _R]], Callable[_P, _R]]:
@@ -134,11 +131,12 @@ class DockerRuntimeSettings:
 
 @dataclass(slots=True)
 class _WarmupProgress:
-    """One container's share of a warmup action: deadline and its successes."""
+    """One container process's share of a warmup action."""
 
     instance_id: str
     instance_generation: int
     deadline: float
+    started_at: str | None
     completed: int = 0
 
 
@@ -359,6 +357,77 @@ class DockerNodeRuntime:
                 quarantine_reason="container labels do not match the recorded intent",
             )
         return self._observation(request, template, state, resumed=resumed)
+
+    @_runtime_action("read native identity")
+    def native_identity(
+        self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
+    ) -> NativeRuntimeIdentity | None:
+        """Read the exact approved process from the daemon without sending a probe."""
+        state = self._find(request.instance_id, request.instance_generation)
+        return self._native_identity(request, template, state)
+
+    @_runtime_action("probe native continuity")
+    def probe_native_continuity(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        expected: NativeRuntimeIdentity,
+    ) -> str | None:
+        """Read the generation's authenticated model directory between matching daemon facts."""
+        deadline = time.monotonic() + self._settings.readiness_timeout_seconds
+        before = self._find(request.instance_id, request.instance_generation)
+        if before is None or self._native_identity(request, template, before) != expected:
+            return None
+        port = template.readiness.port
+        address = next(iter(self._literal_addresses(before)), None)
+        if address is None or port is None or time.monotonic() >= deadline:
+            return None
+        served_model = probe_model_directory(
+            address,
+            port,
+            template,
+            self._engine_auth_headers(request, template)["Authorization"],
+            deadline=deadline,
+            monotonic=time.monotonic,
+        )
+        if served_model is None or time.monotonic() >= deadline:
+            return None
+        after = self._find(request.instance_id, request.instance_generation)
+        if (
+            after is None
+            or self._native_identity(request, template, after) != expected
+            or address not in self._literal_addresses(after)
+            or time.monotonic() >= deadline
+        ):
+            return None
+        return served_model
+
+    def _native_identity(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        state: ContainerState | None,
+    ) -> NativeRuntimeIdentity | None:
+        if (
+            state is None
+            or state.started_at is None
+            or not self._running_process(state)
+            or request.action is not RuntimeActionKind.PREPARE
+            or template.engine_auth is EngineAuthKind.NONE
+            or request.approved_template_id != template.template_id
+            or request.pool_id not in template.allowed_pool_ids
+            or state.labels.get(INTENT_ID_LABEL) != request.intent_id
+            or state.labels.get(FENCING_TOKEN_LABEL) != str(request.fencing_token)
+            or not self._engine_auth_matches(request, template, state)
+            or not self._resource_config_matches(template, state)
+        ):
+            return None
+        try:
+            # Docker has no separate Pod sandbox identity. Both IDs refer to the
+            # daemon's container, and StartedAt pins this run of its process.
+            return NativeRuntimeIdentity(state.container_id, state.container_id, state.started_at)
+        except ValueError:
+            return None
 
     def _require_approved_image(self, template: ApprovedRuntimeTemplate) -> None:
         identity = self._api.inspect_image(template.image_reference)
@@ -618,11 +687,7 @@ class DockerNodeRuntime:
                     "configuration is not approved"
                 ),
             )
-        if state.running and (
-            state.memory_limit_bytes != template.container_memory_limit_bytes
-            or state.memory_swap_limit_bytes != template.container_memory_limit_bytes
-            or (template.network_name is not None and state.network_mode != template.network_name)
-        ):
+        if state.running and not self._resource_config_matches(template, state):
             return InstanceObservation(
                 instance_id=request.instance_id,
                 instance_generation=request.instance_generation,
@@ -665,6 +730,11 @@ class DockerNodeRuntime:
             observed_peak_memory=self._observed_memory(request, state),
             error_code=warmup_error,
             native_runtime_evidence=native_evidence,
+            native_runtime_identity=(
+                self._native_identity(request, template, state)
+                if native_evidence is not None
+                else None
+            ),
         )
 
     def _warmup_error(
@@ -753,12 +823,17 @@ class DockerNodeRuntime:
         warmup = template.readiness.warmup
         if port is None or warmup is None:
             return ObservedInstanceState.LOADING
+        if not self._running_process(state):
+            return ObservedInstanceState.WARMING_UP
         key = (state.container_id, request.instance_generation)
         anchor_key = (request.instance_id, request.instance_generation)
         progress = self._warmup_progress.get(key)
         if progress is not None and progress.completed >= warmup.attempts:
-            self._warmup_deadlines.pop(anchor_key, None)
-            return ObservedInstanceState.READY
+            return (
+                ObservedInstanceState.READY
+                if progress.started_at == state.started_at
+                else ObservedInstanceState.WARMING_UP
+            )
         if request.action is not RuntimeActionKind.PREPARE:
             # A stop or drain observation never starts or spends the action budget.
             return ObservedInstanceState.WARMING_UP
@@ -784,8 +859,12 @@ class DockerNodeRuntime:
                 instance_id=request.instance_id,
                 instance_generation=request.instance_generation,
                 deadline=deadline,
+                started_at=state.started_at,
             )
             self._warmup_progress[key] = progress
+        elif progress.started_at != state.started_at:
+            progress.started_at = state.started_at
+            progress.completed = 0
         now = time.monotonic()
         if now >= progress.deadline:
             return ObservedInstanceState.WARMING_UP
@@ -800,7 +879,7 @@ class DockerNodeRuntime:
                 if time.monotonic() >= progress.deadline
                 else ObservedInstanceState.LOADING
             )
-        body = self._warmup_body(warmup)
+        body = read_warmup_body(warmup)
         if body is not None and self._run_warmup(
             address,
             port,
@@ -810,11 +889,36 @@ class DockerNodeRuntime:
             headers=self._engine_auth_headers(request, template),
             deadline=progress.deadline,
         ):
-            progress.completed += 1
+            current = self._api.inspect_container(state.container_id)
+            if (
+                current is None
+                or not self._running_process(current)
+                or current.container_id != state.container_id
+                or current.started_at != state.started_at
+                or address not in self._literal_addresses(current)
+                or not self._engine_auth_matches(request, template, current)
+                or not self._resource_config_matches(template, current)
+            ):
+                progress.completed = 0
+                return ObservedInstanceState.WARMING_UP
+            if time.monotonic() < progress.deadline:
+                progress.completed += 1
         if progress.completed >= warmup.attempts:
             self._warmup_deadlines.pop(anchor_key, None)
             return ObservedInstanceState.READY
         return ObservedInstanceState.WARMING_UP
+
+    @staticmethod
+    def _running_process(state: ContainerState) -> bool:
+        return state.status == "running" and state.running and not state.restarting
+
+    @staticmethod
+    def _resource_config_matches(template: ApprovedRuntimeTemplate, state: ContainerState) -> bool:
+        return (
+            state.memory_limit_bytes == template.container_memory_limit_bytes
+            and state.memory_swap_limit_bytes == template.container_memory_limit_bytes
+            and (template.network_name is None or state.network_mode == template.network_name)
+        )
 
     def _anchor_warmup_budget(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
@@ -967,23 +1071,6 @@ class DockerNodeRuntime:
                 continue
         return None
 
-    @staticmethod
-    def _warmup_body(warmup: WarmupRequest) -> bytes | None:
-        """Read the declared body and prove its digest before every attempt."""
-        try:
-            path = Path(warmup.body_path)
-            if path.stat().st_size > _MAX_WARMUP_BODY_BYTES:
-                return None
-            body = path.read_bytes()
-        except OSError:
-            logger.warning("warmup body is unreadable")
-            return None
-        digest = "sha256:" + hashlib.sha256(body).hexdigest()
-        if not body or digest != warmup.body_sha256:
-            logger.warning("warmup body does not match its approved digest")
-            return None
-        return body
-
     def _run_warmup(
         self,
         address: str,
@@ -995,67 +1082,16 @@ class DockerNodeRuntime:
         deadline: float,
         headers: dict[str, str] | None = None,
     ) -> bool:
-        """Send one fixed request and require a complete 200 response before the deadline."""
-        literal = ip_address(address)
-        host = f"[{literal}]" if literal.version == 6 else str(literal)
-        started = time.monotonic()
-        if deadline <= started:
-            return False
-
-        async def request() -> int | None:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TimeoutError
-            # One timer covers connect, response headers and the entire body.
-            # Per-read inactivity timeouts cannot stop a peer that keeps trickling.
-            async with asyncio.timeout(remaining):
-                async with (
-                    httpx.AsyncClient(
-                        trust_env=False,
-                        follow_redirects=False,
-                        timeout=remaining,
-                    ) as client,
-                    client.stream(
-                        "POST",
-                        f"http://{host}:{port}{warmup.path}",
-                        content=body,
-                        headers={
-                            "Content-Type": warmup.content_type,
-                            "Accept": "*/*",
-                            "Accept-Encoding": "identity",
-                            **(headers or {}),
-                        },
-                    ) as response,
-                ):
-                    if (
-                        response.status_code != 200
-                        or response.headers.get("content-encoding", "identity") != "identity"
-                    ):
-                        return None
-                    total = 0
-                    async for chunk in response.aiter_bytes(4096):
-                        total += len(chunk)
-                        if total > warmup.max_response_bytes:
-                            return None
-                    return total
-
-        try:
-            # The synchronous runtime port is called by the controller's worker
-            # thread. Closing this loop joins transport cleanup before returning.
-            total = asyncio.run(request())
-        except TimeoutError, httpx.HTTPError:
-            return False
-        if total is None or time.monotonic() >= deadline:
-            return False
-        logger.info(
-            "warmup attempt completed",
-            extra={
-                "attempt": attempt,
-                "elapsed_ms": round((time.monotonic() - started) * 1000),
-                "response_bytes": total,
-            },
+        return run_warmup(
+            address,
+            port,
+            warmup,
+            body,
+            attempt=attempt,
+            deadline=deadline,
+            headers=headers,
+            monotonic=time.monotonic,
         )
-        return True
 
     @staticmethod
     def _observed_memory(

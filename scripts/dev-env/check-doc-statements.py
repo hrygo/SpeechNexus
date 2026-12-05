@@ -194,7 +194,7 @@ CLAIMS = (
     Claim(
         name="public-job-routes-prd",
         doc=PRD,
-        required=(DOCUMENTED_ROUTES_ANCHOR, "尚未在参考部署上实际调用"),
+        required=(DOCUMENTED_ROUTES_ANCHOR, "参考部署的 Workbench 转写自动订阅了 SSE 事件流"),
         forbidden=("仅装配创建", "取消、重试和 SSE 仍须接线验收"),
         anchor=(JOBS_ROUTER, 'operation_id="createJob"'),
     ),

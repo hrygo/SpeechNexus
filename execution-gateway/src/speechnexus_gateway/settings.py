@@ -5,7 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any, Literal, get_args
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, IPvAnyAddress, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from speechnexus_gateway.environment import (
@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     control_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     recovery_config_file: Path | None = Field(default=None, repr=False)
     recovery_node_component_token: SecretStr | None = Field(default=None, repr=False)
+    realtime_asr_endpoint_file: Path | None = Field(default=None, repr=False)
+    realtime_asr_preview_endpoint_file: Path | None = Field(default=None, repr=False)
+    realtime_tts_config_file: Path | None = Field(default=None, repr=False)
+    realtime_trusted_proxy_ip: IPvAnyAddress | None = None
     file_asr_config_file: Path | None = Field(default=None, repr=False)
     file_asr_object_access_key: SecretStr | None = Field(default=None, min_length=1, repr=False)
     file_asr_object_secret_key: SecretStr | None = Field(default=None, min_length=1, repr=False)
@@ -129,6 +133,19 @@ class Settings(BaseSettings):
                 )
             if self.recovery_node_component_token == self.component_token:
                 raise ValueError("recovery requires an independent node credential")
+        if any(
+            path is not None and (not self.execution_control_enabled or not path.is_absolute())
+            for path in (self.realtime_asr_endpoint_file, self.realtime_asr_preview_endpoint_file)
+        ):
+            raise ValueError("realtime ASR requires owned control and an absolute endpoint file")
+        if self.realtime_tts_config_file is not None and (
+            not self.execution_control_enabled or not self.realtime_tts_config_file.is_absolute()
+        ):
+            raise ValueError("realtime TTS requires owned control and an absolute configuration")
+        if self.realtime_trusted_proxy_ip is not None and not self.execution_control_enabled:
+            raise ValueError(
+                "SPEECHNEXUS_GATEWAY_REALTIME_TRUSTED_PROXY_IP requires execution control"
+            )
         file_asr = (
             self.file_asr_config_file,
             self.file_asr_object_access_key,
@@ -205,3 +222,10 @@ class Settings(BaseSettings):
     @property
     def execution_control_enabled(self) -> bool:
         return self.component_token is not None
+
+    @property
+    def realtime_asr_enabled(self) -> bool:
+        return (
+            self.realtime_asr_endpoint_file is not None
+            or self.realtime_asr_preview_endpoint_file is not None
+        )

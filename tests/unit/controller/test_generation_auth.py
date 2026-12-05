@@ -1,7 +1,9 @@
 """Native auth must be effective before warmup/ready, including reused containers."""
 
 import hashlib
-from collections.abc import Iterator
+import json
+import time
+from collections.abc import Callable, Iterator
 from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +26,7 @@ from speechnexus_node_controller.domain.templates import (
     ReadinessRule,
     WarmupRequest,
 )
+from speechnexus_node_controller.infrastructure import docker_runtime
 from speechnexus_node_controller.infrastructure.docker_runtime import DockerNodeRuntime
 from speechnexus_node_controller.infrastructure.engine_credentials import EngineCredentials
 from speechnexus_node_controller.infrastructure.native_evidence import (
@@ -32,6 +35,9 @@ from speechnexus_node_controller.infrastructure.native_evidence import (
 )
 
 CREDENTIALS = EngineCredentials("00" * 32)
+_STARTED = "2026-12-02T09:08:07.123456789Z"
+_RESTARTED = "2026-12-02T09:08:07.123456790Z"
+_SERVED_MODEL = "synthetic-tts"
 
 
 def test_native_evidence_digests_are_stable_and_template_sensitive(tmp_path: Path) -> None:
@@ -70,6 +76,19 @@ def native_server() -> Iterator[tuple[ThreadingHTTPServer, list[str], list[str]]
             self.send_header("Content-Length", "0")
             self.end_headers()
 
+        def do_GET(self) -> None:
+            header = self.headers.get("Authorization", "")
+            seen.append(f"GET {self.path} {header}")
+            authenticated = header == "Bearer " + expected[0]
+            body = json.dumps(
+                {"object": "list", "data": [{"object": "model", "id": _SERVED_MODEL}]}
+            ).encode()
+            self.send_response(200 if authenticated and self.path == "/v1/models" else 401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
         def log_message(self, _format: str, *args: object) -> None:
             pass
 
@@ -106,6 +125,27 @@ def template(
             ),
         ),
         engine_auth=EngineAuthKind.VLLM_API_KEY_V1,
+    )
+
+
+def tts_model_template(
+    tmp_path: Path, port: int, model: str = _SERVED_MODEL
+) -> ApprovedRuntimeTemplate:
+    approved = template(tmp_path, port, "/v1/audio/speech")
+    warmup = approved.readiness.warmup
+    assert warmup is not None
+    content = json.dumps({"model": model, "input": "synthetic bounded warmup"}).encode()
+    Path(warmup.body_path).write_bytes(content)
+    warmup = replace(
+        warmup,
+        content_type="application/json",
+        body_sha256="sha256:" + hashlib.sha256(content).hexdigest(),
+    )
+    return replace(
+        approved,
+        allowed_pool_ids=frozenset({"tts-batch"}),
+        variant_slot="synthetic-tts",
+        readiness=replace(approved.readiness, warmup=warmup),
     )
 
 
@@ -152,6 +192,210 @@ def test_prepare_installs_native_key_and_authenticates_actual_warmup(
     )
     assert len(engine.created) == 1
     assert seen == ["Bearer " + key] * 2
+
+
+def test_native_identity_reads_current_exact_process_without_inference(
+    tmp_path: Path, native_server: Any
+) -> None:
+    server, seen, _ = native_server
+    approved = template(tmp_path, server.server_port, "/v1/audio/speech")
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest},
+        addresses=("127.0.0.1",),
+        started_at=_STARTED,
+    )
+    original = build_request()
+    prepared = runtime(engine).prepare(original, approved)
+    pin = prepared.native_runtime_identity
+    assert pin is not None
+    assert (pin.sandbox_id, pin.container_id, pin.started_at) == (
+        engine.created[0].container_id,
+        engine.created[0].container_id,
+        _STARTED,
+    )
+
+    restarted_controller = runtime(engine)
+    assert restarted_controller.native_identity(original, approved) == pin
+    assert (
+        restarted_controller.native_identity(replace(original, fencing_token=2), approved) is None
+    )
+    engine.created[0].started_at = _RESTARTED
+    current = restarted_controller.native_identity(original, approved)
+    assert current == replace(pin, started_at=_RESTARTED)
+    engine.created[0].restarting = True
+    assert restarted_controller.native_identity(original, approved) is None
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize("change", [None, "restart", "late"])
+def test_native_model_directory_requires_continuity_before_and_after_the_probe(
+    tmp_path: Path, native_server: Any, monkeypatch: pytest.MonkeyPatch, change: str | None
+) -> None:
+    server, seen, expected = native_server
+    approved = tts_model_template(tmp_path, server.server_port)
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest},
+        addresses=("127.0.0.1",),
+        started_at=_STARTED,
+    )
+    original = build_request(pool_id="tts-batch")
+    expected[0] = CREDENTIALS.for_instance(original)
+    adapter = runtime(engine)
+    pin = adapter.prepare(original, approved).native_runtime_identity
+    assert pin is not None
+    clock = [100.0]
+    called: list[str] = []
+
+    def model_directory(
+        address: str,
+        port: int,
+        supplied_template: ApprovedRuntimeTemplate,
+        authorization: str,
+        *,
+        deadline: float,
+        monotonic: Callable[[], float],
+    ) -> str:
+        assert (address, port) == ("127.0.0.1", server.server_port)
+        assert supplied_template == approved
+        assert authorization == "Bearer " + CREDENTIALS.for_instance(original)
+        assert deadline > monotonic() == clock[0]
+        called.append(address)
+        if change == "restart":
+            engine.created[0].started_at = _RESTARTED
+        if change == "late":
+            clock[0] = deadline + 1
+        return _SERVED_MODEL
+
+    monkeypatch.setattr(docker_runtime, "probe_model_directory", model_directory)
+    monkeypatch.setattr(time, "monotonic", lambda: clock[0])
+    assert (
+        adapter.probe_native_continuity(original, approved, replace(pin, started_at=_RESTARTED))
+        is None
+    )
+    assert called == []
+    assert adapter.probe_native_continuity(original, approved, pin) == (
+        _SERVED_MODEL if change is None else None
+    )
+    assert called == ["127.0.0.1"]
+    assert len(seen) == 1
+
+
+@pytest.mark.parametrize(
+    ("change", "model"),
+    [
+        (None, _SERVED_MODEL),
+        ("wrong_model", "not-served"),
+        ("invalid_alias", "synthetic/tts"),
+        ("wrong_credential", _SERVED_MODEL),
+    ],
+)
+def test_docker_probes_the_approved_model_through_the_authenticated_directory(
+    tmp_path: Path, native_server: Any, change: str | None, model: str
+) -> None:
+    server, seen, expected = native_server
+    approved = tts_model_template(tmp_path, server.server_port, model)
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest},
+        addresses=("127.0.0.1",),
+        started_at=_STARTED,
+    )
+    original = build_request(pool_id="tts-batch")
+    expected[0] = CREDENTIALS.for_instance(original)
+    adapter = runtime(engine)
+    pin = adapter.prepare(original, approved).native_runtime_identity
+    assert pin is not None
+    if change == "wrong_credential":
+        expected[0] = CREDENTIALS.for_instance(replace(original, instance_generation=2))
+
+    assert adapter.probe_native_continuity(original, approved, pin) == (
+        _SERVED_MODEL if change is None else None
+    )
+    bearer = "Bearer " + CREDENTIALS.for_instance(original)
+    assert seen == ([bearer] if change == "invalid_alias" else [bearer, f"GET /v1/models {bearer}"])
+
+
+def test_warmup_does_not_sign_ready_across_same_container_restart(
+    tmp_path: Path, native_server: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    server, seen, _ = native_server
+    approved = template(tmp_path, server.server_port, "/v1/audio/speech")
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest},
+        addresses=("127.0.0.1",),
+        started_at=_STARTED,
+    )
+    adapter = runtime(engine)
+    run_warmup = adapter._run_warmup
+
+    def restart_after_reply(*args: Any, **kwargs: Any) -> bool:
+        completed = run_warmup(*args, **kwargs)
+        engine.created[0].started_at = _RESTARTED
+        return completed
+
+    monkeypatch.setattr(adapter, "_run_warmup", restart_after_reply)
+    pending = adapter.prepare(build_request(), approved)
+    assert pending.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert pending.native_runtime_evidence is None
+    assert pending.native_runtime_identity is None
+    assert len(seen) == 1
+
+    ready = adapter.inspect(build_request(), approved)
+    assert ready is not None and ready.observed_instance_state is ObservedInstanceState.READY
+    assert ready.native_runtime_identity is not None
+    assert ready.native_runtime_identity.started_at == _RESTARTED
+    assert len(seen) == 2
+
+
+def test_warmup_restarts_its_attempt_count_when_the_container_process_changes(
+    tmp_path: Path, native_server: Any
+) -> None:
+    server, seen, expected = native_server
+    original = build_request(pool_id="tts-batch")
+    expected[0] = CREDENTIALS.for_instance(original)
+    approved = tts_model_template(tmp_path, server.server_port)
+    warmup = approved.readiness.warmup
+    assert warmup is not None
+    approved = replace(
+        approved, readiness=replace(approved.readiness, warmup=replace(warmup, attempts=2))
+    )
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest},
+        addresses=("127.0.0.1",),
+        started_at=_STARTED,
+    )
+    adapter = runtime(engine)
+    assert (
+        adapter.prepare(original, approved).observed_instance_state
+        is ObservedInstanceState.WARMING_UP
+    )
+    engine.created[0].started_at = _RESTARTED
+
+    first_on_restarted_process = adapter.inspect(original, approved)
+    assert first_on_restarted_process is not None
+    assert first_on_restarted_process.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert first_on_restarted_process.native_runtime_identity is None
+    ready = adapter.inspect(original, approved)
+    assert ready is not None and ready.observed_instance_state is ObservedInstanceState.READY
+    assert ready.native_runtime_identity is not None
+    assert ready.native_runtime_identity.started_at == _RESTARTED
+    assert len(seen) == 3
+
+
+def test_missing_started_at_preserves_ready_without_signing_continuity(
+    tmp_path: Path, native_server: Any
+) -> None:
+    server, seen, _ = native_server
+    approved = template(tmp_path, server.server_port, "/v1/audio/speech")
+    engine = FakeDockerEngine(
+        images={approved.image_reference: approved.image_digest}, addresses=("127.0.0.1",)
+    )
+    adapter = runtime(engine)
+    prepared = adapter.prepare(build_request(), approved)
+    assert prepared.observed_instance_state is ObservedInstanceState.READY
+    assert prepared.native_runtime_evidence is not None
+    assert prepared.native_runtime_identity is None
+    assert adapter.native_identity(build_request(), approved) is None
+    assert len(seen) == 1
 
 
 @pytest.mark.parametrize(

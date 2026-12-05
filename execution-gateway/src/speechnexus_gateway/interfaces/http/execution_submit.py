@@ -1,4 +1,4 @@
-"""Authenticated submit and abort routes.
+"""Authenticated execution preparation, submit and abort routes.
 
 Both routes refuse with a stable recovery instruction instead of inventing engine facts:
 without a configured engine adapter nothing is recorded, and an abort that the adapter
@@ -18,6 +18,7 @@ from speechnexus_gateway.application.abort_execution import (
     AbortExecutionRequest,
     ExecutionAbortService,
 )
+from speechnexus_gateway.application.realtime_stream_preparation import RealtimeStreamPreparation
 from speechnexus_gateway.application.submit_execution import SubmitExecutionService
 from speechnexus_gateway.domain.recovery import submission_response
 from speechnexus_gateway.interfaces.execution_payloads import (
@@ -36,8 +37,10 @@ from speechnexus_gateway.interfaces.http.control_security import ComponentCreden
 
 _REQUEST_ID_HEADER = {"X-Request-ID": {"schema": {"type": "string"}}}
 _SUBMIT_PATH = "/internal/v1/executions/submit"
+_REALTIME_PREPARE_PATH = "/internal/v1/executions/realtime/prepare"
 _ABORT_PATH = "/internal/v1/executions/{submit_intent_id}/abort"
 _ABORT_INTENT_PATH = "/internal/v1/executions/{submit_intent_id}/abort-intents"
+_REALTIME_ABORT_INTENT_PATH = "/internal/v1/executions/realtime/{submit_intent_id}/abort-intents"
 _IDENTIFIER_PATTERN = r"^[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]$"
 _NO_DISPATCH_ADAPTER = (
     "No engine dispatch adapter is configured on this gateway; the submission was not recorded."
@@ -58,6 +61,33 @@ def _error_responses(descriptions: dict[int, str]) -> dict[int | str, dict[str, 
         }
         for code, description in descriptions.items()
     }
+
+
+async def _accept_abort_intent(
+    request: Request, submit_intent_id: str, payload: AbortExecutionPayload, *, realtime_only: bool
+) -> ExecutionStatus | JSONResponse:
+    service = request.app.state.abort_execution
+    if not isinstance(service, ExecutionAbortService):
+        return control_response(
+            "control_store_unavailable", _NO_ABORT_ADAPTER, 503, "retry_transaction"
+        )
+    snapshot = await run_in_threadpool(
+        service.abort_idempotent,
+        AbortExecutionRequest(
+            submit_intent_id=submit_intent_id,
+            operation_id=payload["operation_id"],
+            attempt_id=payload["attempt_id"],
+            fencing_token=payload["fencing_token"],
+            reason=payload["reason"],
+            wait_timeout_ms=payload["wait_timeout_ms"],
+        ),
+        realtime_only=realtime_only,
+    )
+    if snapshot is None:
+        return control_response(
+            "control_execution_not_found", "No execution is recorded on this gateway.", 404
+        )
+    return parse("ExecutionStatusResponse", snapshot.status())
 
 
 def create_execution_submit_router(*, credential: ComponentCredential) -> APIRouter:
@@ -106,6 +136,37 @@ def create_execution_submit_router(*, credential: ComponentCredential) -> APIRou
             )
         outcome = await run_in_threadpool(
             service.submit,
+            submit_request_from_payload(payload, output_stream_id=derived_stream_id_for(payload)),
+        )
+        return parse(
+            "SubmitExecutionResponse",
+            submission_response(outcome.intent, idempotent_replay=outcome.idempotent_replay),
+        )
+
+    @router.post(
+        _REALTIME_PREPARE_PATH,
+        operation_id="prepareRealtimeExecution",
+        summary="Record the original realtime stage command before stream opening",
+        response_model=SubmitExecutionResponse,
+        responses={200: {"headers": _REQUEST_ID_HEADER}, **submit_errors},
+    )
+    async def prepare_realtime_execution(
+        payload: SubmitExecutionPayload,
+        request: Request,
+        _request_id: Annotated[
+            str | None, Header(alias="X-Request-ID", min_length=1, max_length=128)
+        ] = None,
+    ) -> SubmitExecutionResponse | JSONResponse:
+        service = request.app.state.realtime_stream_preparation
+        if not isinstance(service, RealtimeStreamPreparation):
+            return control_response(
+                "control_store_unavailable",
+                "Realtime preparation is unavailable on this gateway.",
+                503,
+                "retry_transaction",
+            )
+        outcome = await run_in_threadpool(
+            service.prepare,
             submit_request_from_payload(payload, output_stream_id=derived_stream_id_for(payload)),
         )
         return parse(
@@ -174,26 +235,25 @@ def create_execution_submit_router(*, credential: ComponentCredential) -> APIRou
             str | None, Header(alias="X-Request-ID", min_length=1, max_length=128)
         ] = None,
     ) -> ExecutionStatus | JSONResponse:
-        service = request.app.state.abort_execution
-        if not isinstance(service, ExecutionAbortService):
-            return control_response(
-                "control_store_unavailable", _NO_ABORT_ADAPTER, 503, "retry_transaction"
-            )
-        snapshot = await run_in_threadpool(
-            service.abort_idempotent,
-            AbortExecutionRequest(
-                submit_intent_id=submit_intent_id,
-                operation_id=payload["operation_id"],
-                attempt_id=payload["attempt_id"],
-                fencing_token=payload["fencing_token"],
-                reason=payload["reason"],
-                wait_timeout_ms=payload["wait_timeout_ms"],
-            ),
-        )
-        if snapshot is None:
-            return control_response(
-                "control_execution_not_found", "No execution is recorded on this gateway.", 404
-            )
-        return parse("ExecutionStatusResponse", snapshot.status())
+        return await _accept_abort_intent(request, submit_intent_id, payload, realtime_only=False)
+
+    @router.post(
+        _REALTIME_ABORT_INTENT_PATH,
+        operation_id="acceptRealtimeAbortIntent",
+        summary="Persist or recover the original realtime abort request",
+        response_model=ExecutionStatus,
+        responses={200: {"headers": _REQUEST_ID_HEADER}, **abort_errors},
+    )
+    async def accept_realtime_abort_intent(
+        submit_intent_id: Annotated[
+            str, Path(pattern=_IDENTIFIER_PATTERN, min_length=3, max_length=128)
+        ],
+        payload: AbortExecutionPayload,
+        request: Request,
+        _request_id: Annotated[
+            str | None, Header(alias="X-Request-ID", min_length=1, max_length=128)
+        ] = None,
+    ) -> ExecutionStatus | JSONResponse:
+        return await _accept_abort_intent(request, submit_intent_id, payload, realtime_only=True)
 
     return router

@@ -15,6 +15,18 @@ from speechnexus_backend.speech.infrastructure.binding_disable_targets_postgres 
     record_abort_intent,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_portable_sql.lease_binding import JOIN_LEASE_INSTANCE
+
+_LEASES_FOR_EVENT = (
+    "SELECT l.lease_id FROM admission_leases AS l "
+    + JOIN_LEASE_INSTANCE
+    + " JOIN speech_publication_lifecycle_events e "
+    "ON e.revision_id=engine.binding_revision_id AND e.action='model_binding.disable' "
+    "JOIN speech_binding_disable_intents i ON i.event_id=e.event_id "
+    "WHERE i.event_id=? AND l.gateway_id=? "
+    "AND l.host_node_id=? AND l.lease_state<>'released' "
+    "AND (CAST(? AS text) IS NULL OR l.lease_id>?) ORDER BY l.lease_id"
+)
 
 
 class PostgresDisableCoordinatorStore:
@@ -53,14 +65,7 @@ class PostgresDisableCoordinatorStore:
 
         def read(cursor: TargetCursor) -> list[str]:
             cursor.execute(
-                "SELECT l.lease_id FROM speech_binding_disable_intents i "
-                "JOIN speech_publication_lifecycle_events e ON e.event_id=i.event_id "
-                "JOIN admission_attempts a ON a.binding_revision_id=e.revision_id "
-                "JOIN admission_leases l ON l.operation_id=a.operation_id "
-                "AND l.attempt_id=a.attempt_id WHERE i.event_id=? "
-                "AND e.action='model_binding.disable' AND l.gateway_id=? "
-                "AND l.host_node_id=? AND l.lease_state<>'released' "
-                "AND (CAST(? AS text) IS NULL OR l.lease_id>?) ORDER BY l.lease_id",
+                _LEASES_FOR_EVENT,
                 (event_id, gateway_id, node_id, after, after),
             )
             leases = [row["lease_id"] for row in cursor.fetchmany(limit)]

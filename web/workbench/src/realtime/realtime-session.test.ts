@@ -1,3 +1,4 @@
+import { parse as parseEvent } from "@speechnexus/contracts/realtime-events";
 import { describe, expect, it, vi } from "vitest";
 import { RealtimeController, type RealtimeSocket } from "./realtime-session";
 import { RealtimeJournal, realtimeJournalKey } from "./realtime-journal";
@@ -335,6 +336,29 @@ describe("realtime session original intent and media ownership", () => {
     expect(f.client.cancel).not.toHaveBeenCalled();
     f.c.dispose();
   });
+  it("serializes commit and clear over the same locally buffered input", async () => {
+    const f = await connected();
+    await f.c.startCapture();
+    await f.c.clearAudioBuffer();
+    expect(f.socket.sent).toHaveLength(0);
+    const frame = (startSample: number) =>
+      f.options!.onFrame(
+        { token: "capture-demo", sampleRate: 24000, startSample, samples: new Float32Array(2400) },
+        new AbortController().signal,
+      );
+    await frame(0);
+    await Promise.all([f.c.clearAudioBuffer(), f.c.clearAudioBuffer(), f.c.commit()]);
+    expect(f.socket.sent).toHaveLength(2);
+    const cleared = parseEvent("RealtimeEvent", f.socket.sent[1]);
+    expect(cleared.type).toBe("input_audio_buffer.clear");
+    expect(cleared.event_id).toBeTypeOf("string");
+    expect(f.c.getSnapshot().stream).toMatchObject({ phase: "active", sent: 2400, uncommitted: 0 });
+    await frame(2400);
+    await f.c.commit();
+    expect(f.socket.sent.at(-1)).toMatchObject({ type: "input_audio_buffer.commit" });
+    expect(f.client.cancel).not.toHaveBeenCalled();
+    f.c.dispose();
+  });
   it("I2 orders final drafts by committed input despite reversed finals, empty text and duplicates", async () => {
     const f = await connected();
     f.socket.message({
@@ -518,6 +542,58 @@ describe("realtime session original intent and media ownership", () => {
     await f.c.startCapture();
     expect(f.capture).toHaveBeenCalledTimes(1);
     expect(f.c.getSnapshot().stream?.phase).toBe("draining");
+    f.c.dispose();
+  });
+  it.each(["acknowledged", "pending"])(
+    "preserves the %s drain when the server closes the socket",
+    async (state) => {
+      const f = await connected();
+      const reply = deferred<Awaited<ReturnType<RealtimeClient["cancel"]>>>();
+      f.client.cancel.mockReturnValueOnce(reply.promise);
+      const closing = f.c.close("drain");
+      const pending = f.c.getSnapshot().record.pending;
+      expect(pending).toMatchObject({ kind: "cancel", mode: "drain" });
+      const receipt = { ...session(), status: "draining", cleanup_state: "pending" } as const;
+      if (state === "acknowledged") {
+        reply.resolve(receipt);
+        await closing;
+        expect(f.c.getSnapshot().record.session?.status).toBe("draining");
+      }
+      f.client.current.mockResolvedValue({
+        ...session(),
+        status: "closed",
+        cleanup_state: "complete",
+        connection_url: null,
+        closed_at: new Date().toISOString(),
+      });
+      f.socket.close();
+      if (state === "pending") {
+        expect(f.c.getSnapshot().record.pending).toEqual(pending);
+        expect(f.client.current).toHaveBeenCalledTimes(1);
+        reply.resolve(receipt);
+        await closing;
+      }
+      await flush();
+      expect(f.client.cancel.mock.calls.map((call) => call[1])).toEqual(["drain"]);
+      expect(f.client.current).toHaveBeenCalledTimes(2);
+      expect(f.c.getSnapshot()).toMatchObject({
+        record: { pending: null },
+        current: { status: "closed", cleanup_state: "complete" },
+        stream: { phase: "disconnected" },
+      });
+      f.c.dispose();
+    },
+  );
+  it("still aborts when the socket closes without an existing drain intent", async () => {
+    const f = await connected();
+    f.socket.close();
+    await flush();
+    expect(f.client.cancel).toHaveBeenCalledExactlyOnceWith(
+      "session-demo",
+      "abort",
+      expect.any(String),
+    );
+    expect(f.c.getSnapshot().stream?.phase).toBe("disconnected");
     f.c.dispose();
   });
   it("persists before every create/replay and blocks changed recovery state", async () => {

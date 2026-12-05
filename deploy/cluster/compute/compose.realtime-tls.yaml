@@ -1,0 +1,40 @@
+# Overlay on compose.yaml only when the API uses the private HTTPS/WSS hop.
+services:
+  gateway:
+    environment:
+      SPEECHNEXUS_GATEWAY_REALTIME_TRUSTED_PROXY_IP: 127.0.0.1
+
+  gateway-realtime-tls:
+    image: ${CONTROLLER_RUNTIME_DELIVERY_PROXY_IMAGE:?set the pinned TLS proxy image from versions.env}
+    network_mode: host
+    depends_on:
+      gateway:
+        condition: service_started
+    entrypoint: ["/bin/sh", "/etc/speechnexus-tls-proxy/start.sh"]
+    environment:
+      GATEWAY_REALTIME_TLS_BIND_IP: ${GATEWAY_REALTIME_TLS_BIND_IP:?set the approved compute-host private IPv4 address}
+    user: "101:101"
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: ./gateway-realtime-https
+        target: /etc/speechnexus-tls-proxy
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GATEWAY_REALTIME_TLS_CERT_FILE:?set the Gateway TLS certificate chain file}
+        target: /run/speechnexus-tls/tls.crt
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GATEWAY_REALTIME_TLS_KEY_FILE:?set the Gateway TLS private key file}
+        target: /run/speechnexus-tls/tls.key
+        read_only: true
+        bind:
+          create_host_path: false

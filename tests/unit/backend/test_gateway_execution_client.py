@@ -6,8 +6,11 @@ import asyncio
 import copy
 import hashlib
 import json
+import ssl
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPSServer
 from pathlib import Path
-from typing import Any, cast
+from threading import Thread
+from typing import Any, Literal, cast
 
 import httpx
 import pytest
@@ -16,6 +19,7 @@ from speechnexus_contracts.execution import parse
 from speechnexus_contracts.execution_models import (
     ArtifactStorageReference,
     SubmitExecutionRequest,
+    TtsReadinessObservation,
 )
 
 from speechnexus_backend.settings import Settings
@@ -29,6 +33,7 @@ from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayTimeoutError,
     MinioExecutionResultObjects,
 )
+from tests.support.runtime_controller_tls import tls_files
 from tests.unit.backend.test_health import _settings
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -36,9 +41,9 @@ TOKEN = "synthetic-gateway-component-token"
 DIGEST = "sha256:" + "a" * 64
 
 
-def contract_command() -> dict[str, Any]:
+def contract_command(index: int = 0) -> dict[str, Any]:
     schema = json.loads((ROOT / "contracts/internal/execution-command.schema.json").read_text())
-    return cast(dict[str, Any], copy.deepcopy(schema["examples"][0]))
+    return cast(dict[str, Any], copy.deepcopy(schema["examples"][index]))
 
 
 def submit_request() -> SubmitExecutionRequest:
@@ -163,6 +168,47 @@ async def test_submit_posts_the_exact_contract_body_and_parses_the_response() ->
     ).encode()
     assert sent.content == expected
     assert json.loads(sent.content) == request
+
+
+@pytest.mark.parametrize("changed_lease", [False, True])
+async def test_realtime_prepare_checks_that_the_receipt_names_the_original(
+    changed_lease: bool,
+) -> None:
+    request = submit_request()
+    request["pool_id"] = "asr-realtime"
+    command = contract_command(1)
+    command.update(
+        task_kind="asr_realtime",
+        stage_role="asr_review",
+        audio={"stream_id": "stream-1", "stream_epoch": 1},
+    )
+    request = parse("SubmitExecutionRequest", {**request, "command": command})
+    response = {
+        **submit_response(),
+        "pool_id": "asr-realtime",
+        "lease_id": "another-lease" if changed_lease else request["lease_id"],
+        "execution_state": "submitting",
+        "dispatched_at": None,
+        "deadline_at": "2026-10-27T15:00:00Z",
+    }
+    calls: list[httpx.Request] = []
+
+    def handler(sent: httpx.Request) -> httpx.Response:
+        calls.append(sent)
+        return httpx.Response(200, json=response)
+
+    async with client(handler) as gateway:
+        if changed_lease:
+            with pytest.raises(GatewayResponseError) as caught:
+                await gateway.prepare_realtime(request)
+            assert caught.value.request_may_have_run
+        else:
+            assert await gateway.prepare_realtime(request) == response
+
+    assert len(calls) == 1
+    assert calls[0].method == "POST"
+    assert calls[0].url.path == "/internal/v1/executions/realtime/prepare"
+    assert json.loads(calls[0].content) == request
 
 
 async def test_connection_failure_is_classified_and_submit_is_not_retried() -> None:
@@ -521,7 +567,10 @@ def test_result_reader_rejects_a_different_storage_version() -> None:
 
 
 @pytest.mark.parametrize("malformed", [False, True])
-async def test_tts_configuration_evidence_is_authenticated_and_validated(malformed: bool) -> None:
+@pytest.mark.parametrize("pool_id", [None, "tts-realtime"])
+async def test_tts_configuration_evidence_is_authenticated_and_validated(
+    malformed: bool, pool_id: Literal["tts-realtime"] | None
+) -> None:
     evidence = {
         "gateway_policy_digest": DIGEST,
         "policy_revision_id": "policy-1",
@@ -539,12 +588,106 @@ async def test_tts_configuration_evidence_is_authenticated_and_validated(malform
 
     def handler(sent: httpx.Request) -> httpx.Response:
         assert sent.url.path == "/internal/v1/tts-configuration-evidence"
+        assert dict(sent.url.params) == ({} if pool_id is None else {"pool_id": pool_id})
         assert sent.headers["authorization"] == f"Bearer {TOKEN}"
         return httpx.Response(200, json=evidence)
 
     async with client(handler) as gateway:
         if malformed:
             with pytest.raises(GatewayResponseError):
-                await gateway.query_tts_configuration_evidence()
+                await gateway.query_tts_configuration_evidence(pool_id=pool_id)
         else:
-            assert await gateway.query_tts_configuration_evidence() == evidence
+            assert await gateway.query_tts_configuration_evidence(pool_id=pool_id) == evidence
+
+
+def tts_readiness_evidence() -> TtsReadinessObservation:
+    return {
+        "pool_id": "tts-batch",
+        "target_node_id": "node-1",
+        "gateway_id": "gateway-1",
+        "instance_id": "instance-1",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-1",
+        "served_model": "synthetic-tts",
+        "verified_at": "2026-12-02T10:00:00Z",
+        "proof_kind": "vllm_gateway_model_directory_v1",
+    }
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+async def test_tts_readiness_observation_is_authenticated_and_validated(malformed: bool) -> None:
+    evidence = dict(tts_readiness_evidence())
+    if malformed:
+        evidence["proof_kind"] = "wrong"
+
+    def handler(sent: httpx.Request) -> httpx.Response:
+        assert sent.method == "GET"
+        assert sent.url.path == "/internal/v1/tts-readiness-observation"
+        assert sent.headers["authorization"] == f"Bearer {TOKEN}"
+        return httpx.Response(200, json=evidence, headers={"Cache-Control": "no-store"})
+
+    async with client(handler) as gateway:
+        if malformed:
+            with pytest.raises(GatewayResponseError):
+                await gateway.query_tts_readiness_observation()
+        else:
+            assert await gateway.query_tts_readiness_observation() == evidence
+
+
+async def test_tts_readiness_observation_accepts_a_verified_private_ca(tmp_path: Path) -> None:
+    tls = await asyncio.to_thread(tls_files, tmp_path / "gateway-pki")
+    evidence = tts_readiness_evidence()
+    received: list[tuple[str, str | None]] = []
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            received.append((self.path, self.headers.get("Authorization")))
+            payload = json.dumps(evidence).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(payload)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(payload)
+
+    with ThreadingHTTPSServer(
+        ("127.0.0.1", 0), Handler, certfile=tls.certificate, keyfile=tls.key
+    ) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            for context in (None, tls.client_context()):
+                async with GatewayExecutionClient(
+                    base_url=f"https://127.0.0.1:{server.server_port}",
+                    credential=SecretStr(TOKEN),
+                    timeout_seconds=2,
+                    max_retries=0,
+                    backoff_seconds=0,
+                    ssl_context=context,
+                ) as gateway:
+                    if context is None:
+                        with pytest.raises(GatewayConnectionError):
+                            await gateway.query_tts_readiness_observation()
+                        assert received == []
+                    else:
+                        assert await gateway.query_tts_readiness_observation() == evidence
+        finally:
+            await asyncio.to_thread(server.shutdown)
+            thread.join()
+
+    assert received == [("/internal/v1/tts-readiness-observation", f"Bearer {TOKEN}")]
+
+
+def test_gateway_client_rejects_tls_context_without_peer_identity_check() -> None:
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+
+    with pytest.raises(ValueError, match="verifies the execution-gateway peer"):
+        GatewayExecutionClient(
+            base_url="https://127.0.0.1",
+            credential=SecretStr(TOKEN),
+            timeout_seconds=1,
+            max_retries=0,
+            backoff_seconds=0,
+            ssl_context=context,
+        )

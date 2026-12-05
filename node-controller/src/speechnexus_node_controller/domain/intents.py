@@ -17,6 +17,9 @@ from typing import Final
 
 _IDENTIFIER: Final = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]$")
 _DIGEST: Final = re.compile(r"^sha256:[0-9a-f]{64}$")
+_NATIVE_STARTED_AT: Final = re.compile(
+    r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?(?:Z|[+-]\d{2}:\d{2})"
+)
 
 POOL_IDS: Final = frozenset(
     {"asr-realtime", "tts-realtime", "asr-batch", "tts-batch", "voice-creation", "auxiliary"}
@@ -320,6 +323,26 @@ class NativeRuntimeEvidence:
 
 
 @dataclass(frozen=True, slots=True)
+class NativeRuntimeIdentity:
+    """Private identity of the engine process that passed warmup."""
+
+    sandbox_id: str = field(repr=False)
+    container_id: str = field(repr=False)
+    started_at: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        for identity in (self.sandbox_id, self.container_id):
+            if not isinstance(identity, str) or re.fullmatch(r"[!-~]{1,256}", identity) is None:
+                raise ValueError("invalid native runtime identity")
+        if self.started_at is not None and (
+            not isinstance(self.started_at, str)
+            or _NATIVE_STARTED_AT.fullmatch(self.started_at) is None
+            or datetime.fromisoformat(self.started_at).year < 1970
+        ):
+            raise ValueError("invalid native runtime start time")
+
+
+@dataclass(frozen=True, slots=True)
 class InstanceObservation:
     """What the node-local runtime reports for one instance generation.
 
@@ -343,6 +366,7 @@ class InstanceObservation:
     # lets the next generation proceed instead of waiting for stop evidence that
     # cannot exist (#1262).
     nothing_was_created: bool = False
+    native_runtime_identity: NativeRuntimeIdentity | None = None
 
 
 @dataclass(slots=True)
@@ -364,6 +388,7 @@ class RuntimeInstanceIntent:
     # therefore has no engine and cannot produce stop evidence, so the head must
     # not require it before admitting the next one (#1262).
     nothing_was_created: bool = False
+    native_runtime_identity: NativeRuntimeIdentity | None = None
 
     def __post_init__(self) -> None:
         if self.request.action is RuntimeActionKind.STOP:
@@ -388,6 +413,8 @@ class RuntimeInstanceIntent:
 
     def validate(self) -> None:
         """Enforce the response invariants of the runtime-control contract."""
+        if self.native_runtime_identity is not None and self.native_runtime_evidence is None:
+            raise ValueError("native identity requires readiness evidence")
         if self.intent_state is RuntimeIntentState.SUCCEEDED and self.error_code is not None:
             raise ValueError("succeeded intent carries no error code")
         if self.intent_state is RuntimeIntentState.FAILED and self.error_code is None:
@@ -420,6 +447,7 @@ class RuntimeInstanceIntent:
         """Fold one node-local observation into this intent."""
         if observation.observed_instance_state is not ObservedInstanceState.READY:
             self.native_runtime_evidence = None
+            self.native_runtime_identity = None
         if observation.observed_instance_state is ObservedInstanceState.QUARANTINED:
             self.intent_state = RuntimeIntentState.QUARANTINED
             self.error_code = RuntimeIntentErrorCode.UNTRACKED_INSTANCE_OBSERVED
@@ -435,6 +463,11 @@ class RuntimeInstanceIntent:
             self._fold_prepare(observation)
             self.native_runtime_evidence = (
                 observation.native_runtime_evidence
+                if observation.observed_instance_state is ObservedInstanceState.READY
+                else None
+            )
+            self.native_runtime_identity = (
+                observation.native_runtime_identity
                 if observation.observed_instance_state is ObservedInstanceState.READY
                 else None
             )

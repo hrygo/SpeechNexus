@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 from speechnexus_node_controller.domain.intents import (
     InstanceObservation,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeInstanceIntent,
     RuntimeInstanceIntentRequest,
@@ -19,6 +20,8 @@ from speechnexus_node_controller.domain.intents import (
 )
 from speechnexus_node_controller.domain.stop_checkpoint import StopCheckpoint
 from speechnexus_node_controller.domain.templates import ApprovedRuntimeTemplate
+
+NATIVE_SERVED_MODEL_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
 
 
 class IntentStore(Protocol):
@@ -73,6 +76,20 @@ class NodeRuntimePort(Protocol):
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
     ) -> InstanceObservation | None:
         """Resume only an accepted original stop, with durable target/exit checkpoints."""
+        ...
+
+
+@runtime_checkable
+class NativeRuntimeContinuityPort(Protocol):
+    """Read through the original, pinned native runtime without taking an action."""
+
+    def probe_native_continuity(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        expected: NativeRuntimeIdentity,
+    ) -> str | None:
+        """Return the matched native alias after confirming process continuity."""
         ...
 
 

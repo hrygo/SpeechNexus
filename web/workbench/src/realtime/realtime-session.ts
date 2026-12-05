@@ -1,4 +1,7 @@
 import { AsrProtocolError, AsrStream, freeze, type AsrSnapshot } from "./asr-stream";
+import { DuplexStream } from "./duplex-stream";
+import { openTtsPlayback, PlaybackCleanupError, type TtsPlayback } from "./tts-playback";
+import { canAppendTtsText, type TtsAudio, type TtsSnapshot, type TtsUtterance } from "./tts-stream";
 import {
   RealtimeResponseError,
   checkSession,
@@ -31,17 +34,23 @@ export interface RealtimeSocket extends EventTarget {
 type Dependencies = {
   socket: (url: URL) => RealtimeSocket;
   capture: typeof createMicrophoneCapture;
+  playback: typeof openTtsPlayback;
 };
 export type RealtimeSnapshot = {
   record: RealtimeRecord;
   current: RealtimeSession | null;
   stream: AsrSnapshot | null;
+  hasPreviousGap: boolean;
   busy: boolean;
   blocked: boolean;
   connecting: boolean;
-  committing: boolean;
+  sendingAudioBufferCommand: boolean;
   inputDeviceId: string | null;
   microphone: "idle" | "starting" | "running" | "stopping" | "failed";
+  tts: TtsSnapshot | null;
+  ttsDone: TtsUtterance["done"];
+  sendingTts: boolean;
+  playback: "idle" | "starting" | "running" | "stopping" | "failed";
   problem:
     | "storage"
     | "unknown"
@@ -50,6 +59,8 @@ export type RealtimeSnapshot = {
     | "protocol"
     | "capture"
     | "capture_cleanup"
+    | "playback"
+    | "playback_cleanup"
     | null;
 };
 const terminal = (s: RealtimeSession) => ["closed", "failed", "expired"].includes(s.status);
@@ -61,6 +72,11 @@ export class RealtimeController {
   #active = true;
   #socket: RealtimeSocket | null = null;
   #stream: AsrStream | null = null;
+  #duplex: DuplexStream | null = null;
+  #playback: TtsPlayback | null = null;
+  #playbackAbort: AbortController | null = null;
+  #playbackTimer: ReturnType<typeof setInterval> | null = null;
+  #playbackCleanupFailed = false;
   #epoch = 0;
   #read = 0;
   #reading: AbortController | null = null;
@@ -84,17 +100,23 @@ export class RealtimeController {
       record,
       current: null,
       stream: null,
+      hasPreviousGap: false,
       busy: false,
       blocked: false,
       connecting: false,
-      committing: false,
+      sendingAudioBufferCommand: false,
       inputDeviceId: null,
       microphone: "idle",
+      tts: null,
+      ttsDone: null,
+      sendingTts: false,
+      playback: "idle",
       problem: record.pending ? "unknown" : null,
     });
     this.#dependencies = {
       socket: (url) => new WebSocket(url),
       capture: createMicrophoneCapture,
+      playback: openTtsPlayback,
       ...dependencies,
     };
   }
@@ -113,6 +135,12 @@ export class RealtimeController {
         ...this.#state,
         microphone: "failed",
         problem: this.#state.problem === "storage" ? "storage" : "capture_cleanup",
+      });
+    if (this.#playbackCleanupFailed)
+      this.#state = freeze({
+        ...this.#state,
+        playback: "failed",
+        problem: this.#state.problem === "storage" ? "storage" : "playback_cleanup",
       });
     this.#listeners.forEach((f) => f());
   }
@@ -154,6 +182,8 @@ export class RealtimeController {
       this.#capturePending ||
       this.#device ||
       this.#captureCleanupFailed ||
+      this.#playbackCleanupFailed ||
+      this.#state.playback !== "idle" ||
       this.#state.microphone !== "idle"
     )
       return;
@@ -181,7 +211,15 @@ export class RealtimeController {
     )
       return;
     this.#stream = null;
-    this.#publish({ stream: null, current: null, problem: null });
+    this.#duplex = null;
+    this.#publish({
+      stream: null,
+      tts: null,
+      ttsDone: null,
+      hasPreviousGap: this.#state.hasPreviousGap || Boolean(this.#state.stream?.gaps.length),
+      current: null,
+      problem: null,
+    });
     await this.replay();
   }
   async replay() {
@@ -221,6 +259,13 @@ export class RealtimeController {
       }
     } finally {
       this.#publish({ busy: false });
+      // The socket can close before the original drain reply arrives.
+      if (
+        command.kind === "cancel" &&
+        command.mode === "drain" &&
+        this.#stream?.getSnapshot().phase === "disconnected"
+      )
+        void this.refresh();
       if (
         !this.#active &&
         !this.#disposed &&
@@ -259,6 +304,7 @@ export class RealtimeController {
       !this.#idle() ||
       !this.#active ||
       this.#socket ||
+      this.#state.connecting ||
       this.#state.record.pending ||
       !this.#state.record.session
     )
@@ -281,51 +327,100 @@ export class RealtimeController {
     try {
       const socket = this.#dependencies.socket(connectionUrl(current));
       this.#socket = socket;
-      const stream = new AsrStream({ sessionId: current.id, mode: "nexus", expected: current });
+      this.#queue = Promise.resolve();
+      const duplex = current.effective_configuration.models.tts ? new DuplexStream(current) : null;
+      this.#duplex = duplex;
+      const stream =
+        duplex?.asr ?? new AsrStream({ sessionId: current.id, mode: "nexus", expected: current });
       this.#stream = stream;
-      this.#publish({ stream: stream.getSnapshot(), problem: null });
+      this.#publish({
+        stream: stream.getSnapshot(),
+        tts: duplex?.tts.getSnapshot() ?? null,
+        problem: null,
+      });
       const valid = () => !this.#disposed && this.#socket === socket && epoch === this.#epoch;
+      const fail = () => {
+        if (!valid()) return;
+        this.#publish({ problem: "protocol" });
+        this.#drop("protocol_error");
+        void this.close("abort");
+      };
+      const received = (audio: TtsAudio | null) => {
+        const asr = stream.getSnapshot(),
+          tts = duplex?.tts.getSnapshot() ?? null,
+          ttsDone = duplex?.getOperations().tts?.done ?? null;
+        if (audio && this.#playback && this.#state.playback === "running") {
+          try {
+            this.#playback.push(audio.startSample, audio.samples);
+          } catch {
+            this.#publish({ problem: "playback" });
+            void this.stopPlayback();
+          }
+        }
+        this.#publish({ stream: asr, tts, ttsDone, connecting: asr.phase === "awaiting" });
+        if (ttsDone?.status === "cancelled") void this.stopPlayback();
+        if (asr.phase === "active" && this.#handshake) {
+          clearTimeout(this.#handshake);
+          this.#handshake = null;
+        }
+        this.#saveFinals();
+        if (this.#state.blocked) this.#drop("storage_unavailable");
+        else if (tts?.phase === "disconnected") {
+          this.#drop("session_gap");
+          void this.close("abort");
+        } else if (asr.phase === "closed") {
+          this.#drop("session_closed", tts?.utterance?.done?.status === "succeeded");
+          void this.refresh();
+        }
+      };
+      let pendingBytes = 0,
+        pendingMessages = 0;
       socket.addEventListener("message", (event) => {
         if (!valid()) return;
         try {
           const text = (event as MessageEvent<unknown>).data;
-          identity(
-            typeof text === "string" &&
-              new TextEncoder().encode(text).byteLength <=
-                (stream.getSnapshot().limits?.max_message_bytes ?? 65536),
-          );
-          stream.receive(JSON.parse(text) as unknown);
-          this.#publish({
-            stream: stream.getSnapshot(),
-            connecting: stream.getSnapshot().phase === "awaiting",
-          });
-          if (stream.getSnapshot().phase === "active" && this.#handshake) {
-            clearTimeout(this.#handshake);
-            this.#handshake = null;
-          }
-          this.#saveFinals();
-          if (this.#state.blocked) {
-            this.#drop("storage_unavailable");
+          identity(typeof text === "string");
+          const bytes = new TextEncoder().encode(text).byteLength;
+          identity(bytes <= (stream.getSnapshot().limits?.max_message_bytes ?? 65536));
+          if (!duplex) {
+            stream.receive(JSON.parse(text) as unknown);
+            received(null);
             return;
           }
-          if (stream.getSnapshot().phase === "closed") {
-            this.#drop("session_closed");
-            void this.refresh();
-          }
+          identity(pendingBytes + bytes <= 330000 && pendingMessages < 512);
+          pendingBytes += bytes;
+          pendingMessages++;
+          this.#queue = this.#queue
+            .then(async () => {
+              if (!valid()) return;
+              const audio = await duplex.receive(JSON.parse(text) as unknown);
+              if (valid()) received(audio);
+            })
+            .catch(fail)
+            .finally(() => {
+              pendingBytes -= bytes;
+              pendingMessages--;
+            });
         } catch {
-          this.#publish({ problem: "protocol" });
-          this.#drop("protocol_error");
-          void this.close("abort");
+          fail();
         }
       });
       const lost = () => {
-        if (valid()) {
-          this.#drop("connection_lost");
-          void this.close("abort");
-        }
+        if (!valid()) return;
+        const { session, pending } = this.#state.record;
+        const draining =
+          session?.status === "draining" ||
+          (pending?.kind === "cancel" && pending.mode === "drain");
+        this.#drop("connection_lost");
+        if (draining) void this.refresh();
+        else void this.close("abort");
       };
-      socket.addEventListener("close", lost);
-      socket.addEventListener("error", lost);
+      const settle = () => {
+        if (duplex) void this.#queue.then(lost);
+        else lost();
+      };
+      socket.addEventListener("close", settle);
+      socket.addEventListener("error", settle);
       this.#handshake = setTimeout(() => {
         if (valid()) {
           this.#drop("admission_timeout");
@@ -369,10 +464,11 @@ export class RealtimeController {
     if (captions.length !== previous.length || captions.some((c, i) => c !== previous[i]))
       this.#persist({ ...this.#state.record, captions });
   }
-  async #send(value: unknown, epoch: number) {
+  async #send(value: unknown, epoch: number, lane: "asr" | "tts" = "asr") {
     const run = async () => {
+      if (lane === "tts" && epoch === this.#epoch && this.#state.ttsDone) return false;
       const socket = this.#socket,
-        stream = this.#stream;
+        stream = lane === "asr" ? this.#stream : this.#duplex?.tts;
       identity(
         !this.#disposed &&
           this.#active &&
@@ -387,7 +483,6 @@ export class RealtimeController {
             this.#active &&
             epoch === this.#epoch &&
             this.#socket === socket &&
-            this.#stream === stream &&
             socket.readyState === 1,
         );
         const bytes = new TextEncoder().encode(text).byteLength;
@@ -395,10 +490,18 @@ export class RealtimeController {
         identity(socket.bufferedAmount + bytes <= (5 * 24000 * 2 * 4) / 3);
         socket.send(text);
       });
-      this.#publish({ stream: stream.getSnapshot() });
+      this.#publish({
+        stream: this.#stream?.getSnapshot() ?? null,
+        tts: this.#duplex?.tts.getSnapshot() ?? null,
+        current: lane === "tts" ? null : this.#state.current,
+      });
+      return true;
     };
     const task = this.#queue.then(run);
-    this.#queue = task.catch(() => undefined);
+    this.#queue = task.then(
+      () => undefined,
+      () => undefined,
+    );
     return task;
   }
   async selectInputDevice(inputDeviceId: string | null) {
@@ -553,32 +656,178 @@ export class RealtimeController {
       return;
     void this.close("abort");
   }
-  async commit() {
+  commit() {
+    return this.#sendAudioBufferCommand("commit");
+  }
+  clearAudioBuffer() {
+    return this.#sendAudioBufferCommand("clear");
+  }
+  async #sendAudioBufferCommand(action: "commit" | "clear") {
     if (
       !this.#idle() ||
-      this.#state.committing ||
+      !this.#active ||
+      this.#state.record.pending ||
+      this.#state.sendingAudioBufferCommand ||
       this.#state.stream?.phase !== "active" ||
       !this.#state.stream.uncommitted
     )
       return;
-    this.#publish({ committing: true });
+    this.#publish({ sendingAudioBufferCommand: true });
     try {
       await this.#send(
-        { type: "input_audio_buffer.commit", event_id: crypto.randomUUID() },
+        { type: `input_audio_buffer.${action}`, event_id: crypto.randomUUID() },
         this.#epoch,
       );
     } catch (error: unknown) {
       if (error instanceof AsrProtocolError && error.code === "empty_audio_buffer") return;
       this.#publish({ problem: "protocol" });
-      this.#drop("commit_failed");
+      this.#drop(`${action}_failed`);
       void this.close("abort");
     } finally {
-      this.#publish({ committing: false });
+      this.#publish({ sendingAudioBufferCommand: false });
     }
   }
-  #drop(reason: string) {
+  async startTts() {
+    const tts = this.#state.tts;
+    if (
+      !this.#idle() ||
+      !this.#active ||
+      this.#state.record.pending ||
+      this.#state.playback !== "idle" ||
+      tts?.phase !== "active" ||
+      tts.epoch === null ||
+      tts.utterance ||
+      this.#state.ttsDone ||
+      !this.#persist(this.#state.record)
+    )
+      return;
+    const epoch = this.#epoch;
+    const abort = new AbortController();
+    this.#playbackAbort = abort;
+    this.#publish({ playback: "starting", problem: null });
+    const timeout = setTimeout(() => abort.abort(), 15000);
+    try {
+      const playback = await this.#dependencies.playback(tts.epoch, epoch, abort.signal);
+      this.#playback = playback;
+      if (abort.signal.aborted || epoch !== this.#epoch) {
+        await this.stopPlayback();
+        return;
+      }
+      if (!(await this.#sendTts("start", crypto.randomUUID()))) {
+        await this.stopPlayback();
+        return;
+      }
+      if (abort.signal.aborted || epoch !== this.#epoch) return;
+      this.#publish({ playback: "running" });
+      this.#playbackTimer = setInterval(() => {
+        const state = playback.snapshot();
+        if (state.state === "failed") {
+          this.#publish({ problem: "playback" });
+          void this.stopPlayback();
+        } else if (this.#state.tts?.utterance?.done && state.rendered === state.received) {
+          void this.stopPlayback();
+        }
+      }, 50);
+    } catch (error) {
+      if (error instanceof PlaybackCleanupError) this.#playbackCleanupFailed = true;
+      if (epoch === this.#epoch && this.getSnapshot().playback !== "stopping")
+        this.#publish({ problem: "playback" });
+      await this.stopPlayback();
+    } finally {
+      clearTimeout(timeout);
+      if (this.#playbackAbort === abort && !this.#playback) {
+        this.#playbackAbort = null;
+        this.#publish({ playback: "idle" });
+      }
+    }
+  }
+  async #sendTts(kind: string, utteranceId: string, fields: Record<string, unknown> = {}) {
+    if (
+      !this.#idle() ||
+      !this.#active ||
+      this.#state.record.pending ||
+      this.#state.sendingTts ||
+      this.#state.ttsDone ||
+      this.#state.tts?.phase !== "active" ||
+      this.#state.record.session?.status === "draining"
+    )
+      return false;
+    const epoch = this.#epoch;
+    this.#publish({ sendingTts: true });
+    try {
+      return await this.#send(
+        {
+          type: `nexus.tts.${kind}`,
+          event_id: crypto.randomUUID(),
+          utterance_id: utteranceId,
+          ...fields,
+        },
+        epoch,
+        "tts",
+      );
+    } catch {
+      if (epoch === this.#epoch) {
+        this.#publish({ problem: "protocol" });
+        this.#drop("tts_send_failed");
+        void this.close("abort");
+      }
+      return false;
+    } finally {
+      this.#publish({ sendingTts: false });
+    }
+  }
+  appendTts(text: string) {
+    const u = this.#state.tts?.utterance;
+    if (!canAppendTtsText(text, u)) return Promise.resolve(false);
+    return this.#sendTts("append_text", u.id, { text_seq: u.sent + 1, text });
+  }
+  finishTts() {
+    const u = this.#state.tts?.utterance;
+    if (u?.phase !== "accepting" || !u.accepted || u.sent !== u.accepted) return;
+    return this.#sendTts("finish_text", u.id);
+  }
+  cancelTts() {
+    const u = this.#state.tts?.utterance;
+    if (
+      !u?.operationId ||
+      u.phase === "terminal" ||
+      u.phase === "cancelling" ||
+      this.#state.tts?.phase !== "active" ||
+      !this.#idle() ||
+      !this.#active ||
+      this.#state.record.pending ||
+      this.#state.sendingTts
+    )
+      return;
+    void this.stopPlayback();
+    return this.#sendTts("cancel", u.id);
+  }
+  async stopPlayback() {
+    this.#playbackAbort?.abort();
+    if (this.#playbackTimer) {
+      clearInterval(this.#playbackTimer);
+      this.#playbackTimer = null;
+    }
+    const playback = this.#playback;
+    if (!playback) {
+      if (this.#playbackAbort) this.#publish({ playback: "stopping" });
+      return;
+    }
+    this.#playback = null;
+    this.#playbackAbort = null;
+    this.#publish({ playback: "stopping" });
+    try {
+      await playback.stop();
+      identity(playback.snapshot().state === "stopped");
+    } catch {
+      this.#playbackCleanupFailed = true;
+    }
+    this.#publish({ playback: "idle" });
+  }
+  #drop(reason: string, keepPlayback = false) {
     ++this.#epoch;
     void this.#stopDevice();
+    if (!keepPlayback) void this.stopPlayback();
     if (this.#handshake) {
       clearTimeout(this.#handshake);
       this.#handshake = null;
@@ -592,9 +841,11 @@ export class RealtimeController {
         /* Cleanup remains unknown until GET. */
       }
     this.#stream?.disconnect(reason);
+    this.#duplex?.tts.disconnect();
     this.#publish({
       connecting: false,
       stream: this.#stream?.getSnapshot() ?? null,
+      tts: this.#duplex?.tts.getSnapshot() ?? null,
     });
   }
   #stopDevice() {
@@ -640,7 +891,11 @@ export class RealtimeController {
     if (!this.#persist({ ...this.#state.record, pending })) return;
     if (mode === "drain") {
       this.#stream?.drain();
-      this.#publish({ stream: this.#stream?.getSnapshot() ?? null });
+      this.#duplex?.tts.drain();
+      this.#publish({
+        stream: this.#stream?.getSnapshot() ?? null,
+        tts: this.#duplex?.tts.getSnapshot() ?? null,
+      });
     }
     await this.replay();
   }

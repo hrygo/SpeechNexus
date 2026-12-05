@@ -196,6 +196,7 @@ export interface components {
       type: "nexus.tts.append_text";
       utterance_id: components["schemas"]["Identifier"];
       text_seq: number;
+      /** @description New utterance text. Debit the number of Unicode scalar values from TtsTextCredit. Reject unpaired surrogates before accepting text. The negotiated UTF-8 message size limit also applies. */
       text: string;
     };
     NexusTtsCommitText: components["schemas"]["BaseClientEvent"] & {
@@ -209,6 +210,7 @@ export interface components {
       type: "nexus.tts.finish_text";
       utterance_id: components["schemas"]["Identifier"];
     };
+    /** @description In duplex, durably cancel only the original TTS stage for the current utterance. ASR continues. A printable ASCII event_id of 8 to 128 characters is also the Idempotency-Key for HTTP replay on the original Operation. An unavailable cancellation outcome emits tts_cancellation_outcome_unknown without closing ASR. After acceptance, additional TTS work is rejected with tts_stage_cancel_requested. The original TTS Operation completes independently after cleanup, observable through nexus.operation.done or the Operation resource. */
     NexusTtsCancel: components["schemas"]["BaseClientEvent"] & {
       /** @constant */
       type: "nexus.tts.cancel";
@@ -665,7 +667,7 @@ export interface components {
       type: "nexus.tts.started";
       utterance_id: components["schemas"]["Identifier"];
       audio: components["schemas"]["PcmDescriptor"];
-      text_credit: number;
+      text_credit: components["schemas"]["TtsTextCredit"];
     };
     PcmDescriptor: components["schemas"]["External_shared_public_audio_schema_json_PcmDescriptor"];
     External_shared_public_audio_schema_json_PcmDescriptor: {
@@ -676,12 +678,14 @@ export interface components {
       /** @constant */
       channels: 1;
     };
+    /** @description Remaining capacity for new text in this utterance, measured in Unicode scalar values. It replaces the remaining credit at the acknowledged public append watermark. It is neither an additive grant nor an absolute offset. Zero allows no new text. */
+    TtsTextCredit: number;
     NexusTtsTextAck: components["schemas"]["BaseNexusServerEvent"] & {
       /** @constant */
       type: "nexus.tts.text_ack";
       utterance_id: components["schemas"]["Identifier"];
       accepted_through_text_seq: number;
-      text_credit: number;
+      text_credit: components["schemas"]["TtsTextCredit"];
     };
     NexusTtsAudioDelta: components["schemas"]["BaseNexusServerEvent"] & {
       /** @constant */

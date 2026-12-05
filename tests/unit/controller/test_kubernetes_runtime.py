@@ -20,7 +20,13 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import subprocess
+import sys
+from collections.abc import Callable, Iterator
+from dataclasses import replace
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -36,19 +42,26 @@ from tests.fake.controller import (
 from tests.fake.kubernetes_cluster import (
     NAMESPACE,
     POD_UID,
+    REPLACEMENT_POD_UID,
     FakeClock,
     FakeKubernetesCluster,
     api_for,
     pod_from_manifest,
 )
 
+from speechnexus_node_controller.application.runtime_control import NodeRuntimeControlService
 from speechnexus_node_controller.domain.intents import (
     IntentConflictError,
+    MemoryHold,
     ObservedInstanceState,
+    RuntimeActionKind,
     RuntimeControllerUnavailableError,
     RuntimeIntentErrorCode,
+    RuntimeIntentState,
 )
 from speechnexus_node_controller.domain.templates import (
+    ApprovedRuntimeTemplate,
+    ApprovedTemplateRegistry,
     EngineAuthKind,
     ReadinessKind,
     ReadinessRule,
@@ -61,13 +74,16 @@ from speechnexus_node_controller.infrastructure.kubernetes_runtime import (
     GENERATION_LABEL,
     INSTANCE_ID_ANNOTATION,
     INSTANCE_ID_LABEL,
+    POOL_ID_LABEL,
     TEMPLATE_ID_ANNOTATION,
     KubernetesNodeRuntime,
     KubernetesRuntimeSettings,
 )
+from speechnexus_node_controller.infrastructure.sqlite_intent_store import SqliteIntentStore
 
 NODE_ID = "node-local-1"
 POD_NAME = f"engine-{SAMPLE_INSTANCE_ID}-1"
+KUBERNETES_NODE_NAME = "compute-1.example"
 
 
 _Clock = FakeClock
@@ -122,10 +138,112 @@ def test_prepare_creates_one_pod_for_the_generation_and_reports_ready(
     container = body["spec"]["containers"][0]
     assert container["resources"] == {"limits": {"memory": str(GIB)}}
     assert body["spec"]["restartPolicy"] == "Never"
+    assert "affinity" not in body["spec"]
     # The engine receives no API credential; only the controller has one.
     assert body["spec"]["automountServiceAccountToken"] is False
     # The Pod UID is the fencing anchor recorded the moment the API answered.
     assert runtime._pod_uids[(request.instance_id, request.instance_generation)] == POD_UID
+
+
+class _PlacementCluster(_FakeCluster):
+    physical_node: str | None = KUBERNETES_NODE_NAME
+
+    def _advance(self, pod: dict[str, Any]) -> None:
+        super()._advance(pod)
+        spec = dict(pod["spec"])
+        if self.physical_node is None:
+            spec.pop("nodeName", None)
+        else:
+            spec["nodeName"] = self.physical_node
+        pod["spec"] = spec
+
+
+def test_prepare_pins_the_exact_kubernetes_node_without_bypassing_the_scheduler(
+    tmp_path: Path,
+) -> None:
+    cluster = _PlacementCluster()
+    runtime, _ = _runtime(tmp_path, cluster, kubernetes_node_name=KUBERNETES_NODE_NAME)
+    request = build_request()
+
+    observation = runtime.prepare(request, build_template())
+
+    assert observation.observed_instance_state is ObservedInstanceState.READY
+    spec = cluster.created[0]["spec"]
+    assert "nodeName" not in spec
+    affinity = spec["affinity"]["nodeAffinity"]["requiredDuringSchedulingIgnoredDuringExecution"]
+    node_match = {"key": "metadata.name", "operator": "In", "values": [KUBERNETES_NODE_NAME]}
+    assert affinity == {"nodeSelectorTerms": [{"matchFields": [node_match]}]}
+
+
+@pytest.mark.parametrize("physical_node", ["other-compute.example", None])
+def test_prepare_and_stop_require_observed_kubernetes_placement(
+    tmp_path: Path, physical_node: str | None
+) -> None:
+    cluster = _PlacementCluster()
+    cluster.physical_node = physical_node
+    checkpoints = InMemoryStopCheckpoints()
+    runtime, _ = _runtime(
+        tmp_path, cluster, checkpoints=checkpoints, kubernetes_node_name=KUBERNETES_NODE_NAME
+    )
+    request = build_request()
+    stop = replace(request, intent_id="intent-stop", action=RuntimeActionKind.STOP, fencing_token=2)
+    template = build_template()
+
+    if physical_node is None:
+        with pytest.raises(RuntimeControllerUnavailableError, match="Kubernetes node"):
+            runtime.prepare(request, template)
+    else:
+        observed = runtime.prepare(request, template)
+        assert observed.observed_instance_state is ObservedInstanceState.QUARANTINED
+        assert observed.native_runtime_evidence is None
+
+    assert cluster.pods[POD_NAME]["status"]["phase"] == "Running"
+    failure = IntentConflictError if physical_node else RuntimeControllerUnavailableError
+    with pytest.raises(failure, match="Kubernetes node"):
+        runtime.stop(stop, template)
+    assert cluster.deletes == []
+    assert checkpoints.get_stop_checkpoint(stop) is None
+
+
+def test_unscheduled_pending_pod_keeps_loading(tmp_path: Path) -> None:
+    cluster = _PlacementCluster()
+    cluster.physical_node = None
+    cluster.ready_after_gets = None
+    runtime, _ = _runtime(
+        tmp_path, cluster, kubernetes_node_name=KUBERNETES_NODE_NAME, pod_ready_timeout_seconds=2.0
+    )
+
+    observation = runtime.prepare(build_request(), build_template())
+
+    assert observation.observed_instance_state is ObservedInstanceState.LOADING
+    assert observation.error_code is RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED
+
+
+def test_stop_does_not_capture_exit_from_a_pod_on_another_node_after_delete(
+    tmp_path: Path,
+) -> None:
+    class DriftedCluster(_PlacementCluster):
+        def _mark_terminating(self, pod: dict[str, Any]) -> None:
+            super()._mark_terminating(pod)
+            pod["spec"]["nodeName"] = "other-compute.example"
+
+    cluster = DriftedCluster()
+    cluster.exit_code_on_delete = 0
+    checkpoints = InMemoryStopCheckpoints()
+    runtime, _ = _runtime(
+        tmp_path, cluster, checkpoints=checkpoints, kubernetes_node_name=KUBERNETES_NODE_NAME
+    )
+    request = build_request()
+    stop = replace(request, intent_id="intent-stop", action=RuntimeActionKind.STOP, fencing_token=2)
+    template = build_template()
+    assert runtime.prepare(request, template).observed_instance_state is ObservedInstanceState.READY
+
+    with pytest.raises(IntentConflictError, match="Kubernetes node"):
+        runtime.stop(stop, template)
+
+    assert len(cluster.deletes) == 1
+    checkpoint = checkpoints.get_stop_checkpoint(stop)
+    assert checkpoint is not None and checkpoint.stage == "deletion_requested"
 
 
 def test_prepare_waits_for_the_pod_ready_condition_before_reporting_ready(
@@ -418,8 +536,8 @@ def test_a_pod_ready_observation_is_not_instance_readiness_for_warmup(
         ),
     )
 
-    # Existence lookup, then one poll that sees the Pod Ready: the transport
-    # layer is up, so the only remaining state is controller-side warmup.
+    # This fake reports Pod Ready without an engine container ID, which cannot
+    # prove that a response belongs to the observed engine.
     assert cluster.gets == 2
     assert observation.observed_instance_state is ObservedInstanceState.WARMING_UP
     assert observation.error_code is None
@@ -453,13 +571,581 @@ def test_prepare_supplies_the_per_generation_native_credential(
     container = cluster.created[0]["spec"]["containers"][0]
     environment = {entry["name"]: entry["value"] for entry in container["env"]}
     assert environment["VLLM_API_KEY"] == credentials.for_instance(request)
-    evidence = runtime._native_evidence(request, template)
-    assert evidence is not None
-    assert evidence.native_auth_kind == "vllm_api_key_v1"
-    assert evidence.image_digest == IMAGE_DIGEST
 
 
 _WARMUP_BODY = b"synthetic-warmup-body"
+_NATIVE_WARMUP_BODY = b'{ "model": "synthetic-tts", "input": "warmup" }\n'
+_NATIVE_WARMUP_PATH = "/v1/audio/speech"
+_MODEL_DIRECTORY = b'{"object":"list","data":[{"object":"model","id":"synthetic-tts"}]}'
+_SYNTHETIC_CREDENTIALS = EngineCredentials("a" * 64)
+
+
+class _WarmupCluster(_FakeCluster):
+    """Point the Pod's running engine at a loopback server."""
+
+    engine_container_id = "containerd://warmup-engine-1"
+    engine_started_at = "2026-12-02T02:00:00Z"
+    engine_address = "127.0.0.1"
+    physical_node: str | None = None
+
+    def _advance(self, pod: dict[str, Any]) -> None:
+        super()._advance(pod)
+        status = pod["status"]
+        if status["phase"] == "Running":
+            if self.physical_node is not None:
+                pod["spec"] = {**pod["spec"], "nodeName": self.physical_node}
+            status["podIP"] = self.engine_address
+            engine = status["containerStatuses"][0]
+            engine["containerID"] = self.engine_container_id
+            running = engine["state"].get("running")
+            if isinstance(running, dict):
+                running["startedAt"] = self.engine_started_at
+
+
+class _WarmupEngine:
+    port: int
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str | None, str | None, bytes]] = []
+        self.model_reads: list[tuple[str, str | None]] = []
+        self.retirement_reply: Callable[[str, str | None], tuple[int, bytes]] = (
+            lambda _path, _authorization: (404, b"{}")
+        )
+        self.reply: Callable[[], int] = lambda: 200
+        self.model_reply: Callable[[], tuple[int, bytes]] = lambda: (200, _MODEL_DIRECTORY)
+        self.truncate_response = False
+
+
+@pytest.fixture
+def warmup_engine() -> Iterator[_WarmupEngine]:
+    engine = _WarmupEngine()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            authorization = self.headers.get("Authorization")
+            retirement = self.path.startswith("/v1/nexus/realtime-tts/units/")
+            if retirement:
+                status, response = engine.retirement_reply(self.path, authorization)
+            else:
+                engine.model_reads.append((self.path, authorization))
+                status, response = engine.model_reply()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(response)))
+            if retirement:
+                self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(response)
+
+        def do_POST(self) -> None:
+            engine.requests.append(
+                (
+                    self.path,
+                    self.headers.get("Authorization"),
+                    self.headers.get("Content-Type"),
+                    self.rfile.read(int(self.headers["Content-Length"])),
+                )
+            )
+            self.send_response(engine.reply())
+            response = b"synthetic audio"
+            self.send_header("Content-Length", str(len(response) + int(engine.truncate_response)))
+            self.end_headers()
+            self.wfile.write(response)
+
+        def log_message(self, _format: str, *args: object) -> None:
+            pass
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        engine.port = server.server_port
+        thread = Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True)
+        thread.start()
+        try:
+            yield engine
+        finally:
+            server.shutdown()
+            thread.join(timeout=2)
+
+
+def _native_warmup_template(
+    tmp_path: Path,
+    engine: _WarmupEngine,
+    *,
+    body_sha256: str | None = None,
+    timeout_seconds: float = 30.0,
+) -> ApprovedRuntimeTemplate:
+    body = tmp_path / "native-warmup.json"
+    body.write_bytes(_NATIVE_WARMUP_BODY)
+    digest = "sha256:" + hashlib.sha256(_NATIVE_WARMUP_BODY).hexdigest()
+    return build_template(
+        command=("/usr/bin/engine", "--port", str(engine.port)),
+        pools=frozenset({"tts-batch", "asr-batch"}),
+        variant_slot="synthetic-tts",
+        engine_auth=EngineAuthKind.VLLM_API_KEY_V1,
+        readiness=ReadinessRule(
+            kind=ReadinessKind.HTTP_WARMUP_OK,
+            port=engine.port,
+            warmup=WarmupRequest(
+                path=_NATIVE_WARMUP_PATH,
+                content_type="application/json",
+                body_path=str(body),
+                body_sha256=body_sha256 or digest,
+                attempts=2,
+                timeout_seconds=timeout_seconds,
+            ),
+        ),
+    )
+
+
+def test_prepare_requires_two_authenticated_native_warmup_responses(
+    tmp_path: Path, warmup_engine: _WarmupEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request(pool_id="tts-batch", instance_id="instance-tts-test")
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+
+    expected_post = (
+        _NATIVE_WARMUP_PATH,
+        f"Bearer {_SYNTHETIC_CREDENTIALS.for_instance(request)}",
+        "application/json",
+        _NATIVE_WARMUP_BODY,
+    )
+    partial = runtime.prepare(request, template)
+
+    descriptor = tmp_path / "gateway-file-tts-endpoint.json"
+    descriptor.write_text(
+        json.dumps(
+            {
+                "protocol": "vllm_api_key_v1",
+                "port": warmup_engine.port,
+                "target": {
+                    "host_node_id": request.target_node_id,
+                    "pool_id": request.pool_id,
+                    "instance_id": request.instance_id,
+                    "instance_generation": request.instance_generation,
+                },
+            }
+        )
+    )
+    renderer = Path(__file__).resolve().parents[3] / "deploy/cluster/render-gateway-endpoint.py"
+    service_arguments = ["--kind", "tts", "--service-manifest", "--file", str(descriptor)]
+    rendered = subprocess.run(
+        [sys.executable, str(renderer), *service_arguments],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    selector = json.loads(rendered.stdout)["spec"]["selector"]
+    labels = dict(cluster.created[0]["metadata"]["labels"])
+    assert all(labels.get(key) == value for key, value in selector.items())
+    labels[GENERATION_LABEL] = str(request.instance_generation + 1)
+    assert not all(labels.get(key) == value for key, value in selector.items())
+
+    assert warmup_engine.requests == [expected_post]
+    assert partial.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert partial.native_runtime_evidence is None
+    assert partial.native_runtime_identity is None
+
+    live = runtime.native_identity(request, template)
+    assert live is not None
+    assert (live.sandbox_id, live.container_id, live.started_at) == (
+        POD_UID,
+        cluster.engine_container_id,
+        cluster.engine_started_at,
+    )
+    assert warmup_engine.requests == [expected_post]
+
+    observation = runtime.inspect(request, template)
+
+    assert warmup_engine.requests == [expected_post, expected_post]
+    assert observation is not None
+    assert observation.observed_instance_state is ObservedInstanceState.READY
+    evidence = observation.native_runtime_evidence
+    assert evidence is not None
+    assert evidence.native_auth_kind == EngineAuthKind.VLLM_API_KEY_V1.value
+    assert evidence.image_digest == IMAGE_DIGEST
+    assert observation.native_runtime_identity == live
+
+    confirmed = runtime.inspect(request, template)
+
+    assert confirmed is not None
+    assert confirmed.observed_instance_state is ObservedInstanceState.READY
+    assert confirmed.native_runtime_evidence == evidence
+    assert confirmed.native_runtime_identity == live
+    assert warmup_engine.requests == [expected_post, expected_post]
+
+
+def test_native_identity_reads_the_live_pod_without_adopting_or_warming_it(
+    tmp_path: Path, warmup_engine: _WarmupEngine
+) -> None:
+    cluster = _WarmupCluster()
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    runtime, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    runtime.prepare(request, template)
+    ready = runtime.inspect(request, template)
+    assert ready is not None
+    original = ready.native_runtime_identity
+    assert original is not None
+
+    restarted, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    assert restarted.native_identity(request, template) == original
+    assert restarted._pod_uids == {}
+    assert restarted._prepare_actions == {}
+
+    cluster.replacement_uid = REPLACEMENT_POD_UID
+    replacement = restarted.native_identity(request, template)
+    assert replacement is not None
+    assert replacement.sandbox_id == REPLACEMENT_POD_UID
+    assert replacement != original
+    assert restarted._pod_uids == {}
+
+    pod = next(iter(cluster.pods.values()))
+    pod["metadata"]["deletionTimestamp"] = "2026-12-02T02:01:00Z"
+    assert restarted.native_identity(request, template) is None
+    del pod["metadata"]["deletionTimestamp"]
+    for variable in pod["spec"]["containers"][0]["env"]:
+        if variable["name"] == "VLLM_API_KEY":
+            variable["value"] = "0" * 64
+    assert restarted.native_identity(request, template) is None
+
+    cluster.pod_read_status = 403
+    with pytest.raises(RuntimeControllerUnavailableError, match="native identity"):
+        restarted.native_identity(request, template)
+    cluster.pod_read_status = 200
+    cluster.pods.clear()
+    assert restarted.native_identity(request, template) is None
+    assert cluster.deletes == []
+    assert len(cluster.created) == 1
+    assert len(warmup_engine.requests) == 2
+    assert warmup_engine.model_reads == []
+
+
+def test_native_continuity_rereads_the_pod_around_an_authenticated_model_lookup(
+    tmp_path: Path, warmup_engine: _WarmupEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cluster = _WarmupCluster()
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    runtime, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    runtime.prepare(request, template)
+    ready = runtime.inspect(request, template)
+    assert ready is not None
+    original = ready.native_runtime_identity
+    assert original is not None
+
+    restarted, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    mismatch = replace(original, container_id="containerd://a-different-engine")
+    assert restarted.probe_native_continuity(request, template, mismatch) is None
+    assert warmup_engine.model_reads == []
+
+    initial_reads = cluster.gets
+
+    def checked_models() -> tuple[int, bytes]:
+        assert cluster.gets == initial_reads + 1
+        return 200, _MODEL_DIRECTORY
+
+    warmup_engine.model_reply = checked_models
+    monkeypatch.setenv("HTTP_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("ALL_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("NO_PROXY", "")
+    assert restarted.probe_native_continuity(request, template, original) == "synthetic-tts"
+    assert cluster.gets == initial_reads + 2
+    assert warmup_engine.model_reads == [
+        ("/v1/models", f"Bearer {_SYNTHETIC_CREDENTIALS.for_instance(request)}")
+    ]
+    assert len(warmup_engine.requests) == 2
+    assert restarted._prepare_actions == {}
+    assert restarted._pod_uids == {}
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "auth_rejected",
+        "empty_models",
+        "wrong_model",
+        "pod_replaced",
+        "container_replaced",
+        "pod_address_changed",
+        "pod_node_changed",
+        "pool_relabelled",
+        "api_unavailable",
+        "pod_missing",
+        "late_response",
+    ],
+)
+def test_ready_pod_with_failed_native_continuity_is_refused(
+    tmp_path: Path, warmup_engine: _WarmupEngine, fault: str
+) -> None:
+    cluster = _WarmupCluster()
+    cluster.physical_node = KUBERNETES_NODE_NAME
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    runtime, clock = _runtime(
+        tmp_path,
+        cluster,
+        credentials=_SYNTHETIC_CREDENTIALS,
+        kubernetes_node_name=KUBERNETES_NODE_NAME,
+    )
+    runtime.prepare(request, template)
+    ready = runtime.inspect(request, template)
+    assert ready is not None
+    original = ready.native_runtime_identity
+    assert original is not None
+
+    def models_with_fault() -> tuple[int, bytes]:
+        match fault:
+            case "auth_rejected":
+                return 401, _MODEL_DIRECTORY
+            case "empty_models":
+                return 200, b'{"object":"list","data":[]}'
+            case "wrong_model":
+                return 200, _MODEL_DIRECTORY.replace(b"synthetic-tts", b"other-model")
+            case "pod_replaced":
+                cluster.replacement_uid = REPLACEMENT_POD_UID
+            case "container_replaced":
+                cluster.engine_container_id = "containerd://warmup-engine-2"
+            case "pod_address_changed":
+                cluster.engine_address = "127.0.0.2"
+            case "pod_node_changed":
+                cluster.physical_node = "other-compute.example"
+            case "pool_relabelled":
+                next(iter(cluster.pods.values()))["metadata"]["labels"][POOL_ID_LABEL] = (
+                    "other-pool"
+                )
+            case "api_unavailable":
+                cluster.pod_read_status = 403
+            case "pod_missing":
+                cluster.pods.clear()
+            case "late_response":
+                clock.now += 6
+        return 200, _MODEL_DIRECTORY
+
+    warmup_engine.model_reply = models_with_fault
+    assert runtime.probe_native_continuity(request, template, original) is None
+    assert len(warmup_engine.model_reads) == 1
+    assert len(warmup_engine.requests) == 2
+
+
+@pytest.mark.parametrize("rejected_status,truncated", [(401, False), (200, True)])
+def test_prepare_needs_two_completed_successful_warmup_responses(
+    tmp_path: Path,
+    warmup_engine: _WarmupEngine,
+    rejected_status: int,
+    truncated: bool,
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    partial = runtime.prepare(request, template)
+    assert partial.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert len(warmup_engine.requests) == 1
+
+    warmup_engine.reply = lambda: rejected_status
+    warmup_engine.truncate_response = truncated
+    rejected = runtime.inspect(request, template)
+
+    assert len(warmup_engine.requests) == 2
+    assert rejected is not None
+    assert rejected.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert rejected.native_runtime_evidence is None
+
+
+def test_prepare_sends_no_warmup_request_when_the_body_digest_differs(
+    tmp_path: Path, warmup_engine: _WarmupEngine
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    template = _native_warmup_template(tmp_path, warmup_engine, body_sha256="sha256:" + "0" * 64)
+
+    observation = runtime.prepare(build_request(), template)
+
+    assert warmup_engine.requests == []
+    assert observation.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert observation.native_runtime_evidence is None
+
+
+@pytest.mark.parametrize("drift", ["credential", "args"])
+def test_prepare_quarantines_a_ready_pod_with_an_unapproved_engine_launch(
+    tmp_path: Path, warmup_engine: _WarmupEngine, drift: str
+) -> None:
+    class DriftedCluster(_WarmupCluster):
+        def _advance(self, pod: dict[str, Any]) -> None:
+            super()._advance(pod)
+            engine = next(item for item in pod["spec"]["containers"] if item["name"] == "engine")
+            if drift == "credential":
+                engine["env"] = [
+                    entry for entry in engine["env"] if entry["name"] != "VLLM_API_KEY"
+                ]
+            else:
+                engine["args"] = [*engine["args"][:1], "--api-key=synthetic-override"]
+
+    cluster = DriftedCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    template = _native_warmup_template(tmp_path, warmup_engine)
+
+    observation = runtime.prepare(build_request(), template)
+
+    assert cluster.pods[POD_NAME]["status"]["conditions"] == [{"type": "Ready", "status": "True"}]
+    assert warmup_engine.requests == []
+    assert observation.observed_instance_state is ObservedInstanceState.QUARANTINED
+    assert observation.native_runtime_evidence is None
+
+
+@pytest.mark.parametrize("replaced", ["pod_uid", "engine_container_id", "started_at"])
+def test_warmup_discards_the_final_response_when_the_running_identity_changes(
+    tmp_path: Path, warmup_engine: _WarmupEngine, replaced: str
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    partial = runtime.prepare(request, template)
+    assert partial.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert len(warmup_engine.requests) == 1
+
+    def replace_running_identity() -> int:
+        if replaced == "pod_uid":
+            cluster.replacement_uid = REPLACEMENT_POD_UID
+        elif replaced == "engine_container_id":
+            cluster.engine_container_id = "containerd://warmup-engine-2"
+        else:
+            cluster.engine_started_at = "2026-12-02T02:01:00Z"
+        return 200
+
+    warmup_engine.reply = replace_running_identity
+    observation = runtime.inspect(request, template)
+
+    assert len(warmup_engine.requests) == 2
+    assert observation is not None
+    assert observation.observed_instance_state is not ObservedInstanceState.READY
+    assert observation.native_runtime_evidence is None
+    assert observation.native_runtime_identity is None
+
+
+def test_a_warmup_response_that_finishes_after_the_deadline_cannot_grant_readiness(
+    tmp_path: Path, warmup_engine: _WarmupEngine
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request()
+    timeout_seconds = 5.0
+    template = _native_warmup_template(tmp_path, warmup_engine, timeout_seconds=timeout_seconds)
+    partial = runtime.prepare(request, template)
+    assert partial.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert len(warmup_engine.requests) == 1
+
+    def finish_after_deadline() -> int:
+        clock.now += timeout_seconds + 1
+        return 200
+
+    warmup_engine.reply = finish_after_deadline
+    observation = runtime.inspect(request, template)
+
+    assert len(warmup_engine.requests) == 2
+    assert observation is not None
+    assert observation.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert observation.error_code is RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED
+    assert observation.native_runtime_evidence is None
+
+    retried = runtime.prepare(request, template)
+
+    assert len(warmup_engine.requests) == 2
+    assert retried.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert retried.error_code is RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_restarted_inspect_cannot_send_warmup_or_reuse_unobserved_progress(
+    tmp_path: Path, warmup_engine: _WarmupEngine, resumed: bool
+) -> None:
+    cluster = _WarmupCluster()
+    previous, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request()
+    template = _native_warmup_template(tmp_path, warmup_engine)
+    assert previous.prepare(request, template).observed_instance_state is (
+        ObservedInstanceState.WARMING_UP
+    )
+    ready = previous.inspect(request, template)
+    assert ready is not None
+    assert ready.observed_instance_state is ObservedInstanceState.READY
+    assert len(warmup_engine.requests) == 2
+
+    restarted, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    observation = restarted.inspect(request, template, resumed=resumed)
+
+    assert len(warmup_engine.requests) == 2
+    assert observation is not None
+    assert observation.observed_instance_state is ObservedInstanceState.WARMING_UP
+    assert observation.error_code is None
+    assert observation.native_runtime_evidence is None
+
+
+def test_pending_tts_intent_persists_warmup_readiness_and_replays_evidence_after_restart(
+    tmp_path: Path, warmup_engine: _WarmupEngine
+) -> None:
+    cluster = _WarmupCluster()
+    runtime, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    request = build_request(pool_id="tts-batch")
+    templates = ApprovedTemplateRegistry((_native_warmup_template(tmp_path, warmup_engine),))
+    path = tmp_path / "intents.sqlite3"
+    with contextlib.closing(SqliteIntentStore(path)) as store:
+        service = NodeRuntimeControlService(
+            node_id=NODE_ID, templates=templates, store=store, runtime=runtime
+        )
+        service.submit_intent(request)
+
+        warming = store.get(request.intent_id)
+        assert warming is not None
+        assert warming.intent_state is RuntimeIntentState.RECONCILING
+        assert warming.observed_instance_state is ObservedInstanceState.WARMING_UP
+        assert warming.memory_hold is MemoryHold.PEAK
+        assert warming.native_runtime_evidence is None
+        assert warming.native_runtime_identity is None
+        assert len(warmup_engine.requests) == 1
+
+        report = service.observe_pending()
+
+        assert report.updated == 1
+        assert report.failed == 0
+        ready = store.get(request.intent_id)
+        assert ready is not None
+        assert ready.intent_state is RuntimeIntentState.SUCCEEDED
+        assert ready.observed_instance_state is ObservedInstanceState.READY
+        assert ready.memory_hold is MemoryHold.STEADY
+        evidence = ready.native_runtime_evidence
+        assert evidence is not None
+        assert evidence.native_auth_kind == EngineAuthKind.VLLM_API_KEY_V1.value
+        assert evidence.image_digest == IMAGE_DIGEST
+        identity = ready.native_runtime_identity
+        assert identity is not None
+        assert (identity.sandbox_id, identity.container_id, identity.started_at) == (
+            POD_UID,
+            cluster.engine_container_id,
+            cluster.engine_started_at,
+        )
+        assert len(warmup_engine.requests) == 2
+
+    previous_kubernetes_requests = len(cluster.requests)
+    restarted, _clock = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    with contextlib.closing(SqliteIntentStore(path)) as reopened:
+        service = NodeRuntimeControlService(
+            node_id=NODE_ID, templates=templates, store=reopened, runtime=restarted
+        )
+
+        assert service.get_intent(request.intent_id) == ready
+        replay = service.submit_intent(request)
+        assert replay.idempotent_replay
+        assert replay.intent == ready
+        assert service.observe_pending().examined == 0
+
+    assert len(cluster.requests) == previous_kubernetes_requests
+    assert len(warmup_engine.requests) == 2
 
 
 def _warmup_body(tmp_path: Path) -> Path:

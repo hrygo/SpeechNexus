@@ -1723,6 +1723,7 @@ dependencies = [
     { name = "speechnexus-contracts" },
     { name = "speechnexus-portable-sql" },
     { name = "uvicorn", extra = ["standard"] },
+    { name = "websockets" },
 ]
 
 [package.optional-dependencies]
@@ -1746,6 +1747,7 @@ requires-dist = [
     { name = "speechnexus-contracts", editable = "packages/contracts" },
     { name = "speechnexus-portable-sql", editable = "packages/portable-sql" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54,<0.55" },
+    { name = "websockets", specifier = ">=17.3,<18" },
 ]
 provides-extras = ["migrations"]
 

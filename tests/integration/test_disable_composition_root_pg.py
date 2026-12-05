@@ -27,6 +27,10 @@ from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema impor
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
 )
+from speechnexus_backend.speech.infrastructure.gateway_query_grants import gateway_keyed_lock_grants
+from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+    gateway_realtime_fence_grants,
+)
 from speechnexus_gateway.app import create_app
 from speechnexus_gateway.domain.canonical import command_digest
 from speechnexus_gateway.domain.ports import AbortOutcome, DispatchOutcome, EngineObservation
@@ -98,7 +102,11 @@ def seed_binding(foundation: Foundation) -> None:
         "INSERT INTO speech_publications (kind,object_id,revision,revision_id,published_at_us) "
         "VALUES ('binding','synthetic','1','binding-test',1)"
     )
-    for statement in gateway_binding_barrier_grants(db.schema, foundation.gateway_role):
+    for statement in (
+        *gateway_binding_barrier_grants(db.schema, foundation.gateway_role),
+        *gateway_keyed_lock_grants(db.schema, foundation.gateway_role),
+        *gateway_realtime_fence_grants(db.schema, foundation.gateway_role),
+    ):
         db.query(statement)
 
 
@@ -350,10 +358,25 @@ async def test_worker_restarts_original_abort_via_real_gateway(
     db = foundation.database
     seed_second_attempt(foundation)
     seed_binding(foundation)
-    # Exclude the foundation's unrelated synthetic execution from this disable.
+    # The sibling binding is served by a different pinned generation. Keep the
+    # same recipe binding on the attempt so the disable must use the stage binding.
     db.query(
-        "UPDATE admission_attempts SET binding_revision_id='other-binding' "
-        "WHERE attempt_id='attempt-test'"
+        "INSERT INTO engine_instances (instance_id, instance_generation, host_node_id, "
+        "pool_id, gateway_id, binding_revision_id, manifest_id, approved_template_id, "
+        "management_mode, loading_policy, config_digest, instance_state, max_slots, held_slots) "
+        "SELECT 'instance-unrelated', 1, host_node_id, pool_id, gateway_id, 'other-binding', "
+        "manifest_id, approved_template_id, management_mode, loading_policy, config_digest, "
+        "instance_state, max_slots, held_slots FROM engine_instances "
+        "WHERE instance_id='instance-test' AND instance_generation=1"
+    )
+    db.query(
+        "INSERT INTO runtime_instance_heads "
+        "(instance_id, current_generation, generation_high_water) "
+        "VALUES ('instance-unrelated', 1, 1)"
+    )
+    db.query(
+        "UPDATE admission_leases SET instance_id='instance-unrelated' "
+        "WHERE lease_id='lease-test-stage-main'"
     )
     db.query(
         "INSERT INTO speech_publication_heads (kind,object_id,revision,revision_id,updated_at_us) "

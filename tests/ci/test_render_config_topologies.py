@@ -8,8 +8,9 @@ the receipts would keep being signed from the old database -- green, and wrong, 
 same shape as #1253. The engine/object-storage hop and the database hop therefore
 have to be two switches, and ``data-plane`` is the one topology where they disagree.
 
-This test imports ``render-config.py`` and calls the pure function that decides the
-readiness values. It never calls kubectl, reads ``.runtime`` or touches a cluster.
+This test imports ``render-config.py`` to check readiness and run the full renderer.
+The render uses synthetic inputs and a client-side kubectl stand-in. It never reads
+``.runtime`` or touches a cluster.
 
 Mutations that must turn it red:
 
@@ -34,13 +35,27 @@ Mutations that must turn it red:
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import re
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, cast
+from textwrap import dedent
+from types import SimpleNamespace
+from typing import Any, Protocol, cast
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 RENDER_CONFIG = ROOT / "deploy/cluster/app-plane/render-config.py"
+SPEECH_RECIPE_EXAMPLE = ROOT / "deploy/private/speech-recipe.example.json"
+REALTIME_GATEWAY_ROUTES_KEY = "SPEECHNEXUS_REALTIME_GATEWAY_ROUTES"
+REALTIME_GATEWAY_ORIGIN_KEY = "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"
+REALTIME_GATEWAY_CA_KEY = "SPEECHNEXUS_REALTIME_GATEWAY_CA_FILE"
+REALTIME_GATEWAY_ROUTES_FILE = "realtime-gateway-routes.json"
 
 ENV = {
     "SPEECHNEXUS_REGISTRATION_DATABASE_URL": "postgresql://speechnexus:pw@postgres:5432/speechnexus",
@@ -59,7 +74,7 @@ ENGINE_HEALTH = "http://engine-asr-1:18190/health"
 
 
 class Renderer(Protocol):
-    """The two things this test reads from the deployment renderer."""
+    """Configuration and full rendering entry points under test."""
 
     _DATA_PLANE_SECRETS: tuple[str, ...]
 
@@ -68,6 +83,8 @@ class Renderer(Protocol):
     def gateway_origin(self, topology: str) -> str: ...
 
     def workbench_saved_asset_zone(self, env: dict[str, str]) -> dict[str, str]: ...
+
+    def main(self, argv: list[str]) -> int: ...
 
     WORKBENCH_ORIGINS: tuple[str, ...]
 
@@ -192,6 +209,532 @@ class DataPlaneObjectSetTests(unittest.TestCase):
             self.assertNotIn(writer, rendered)
 
 
+class FileTtsRenderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.runtime = Path(temp.name)
+        self.output = self.runtime / "out"
+        self.private = self.runtime / "private"
+        self.private.mkdir()
+        self.recipe = self.private / "speech-recipe.json"
+        self.versions = self.runtime / "versions.env"
+        self.env_file = self.runtime / "compose.env"
+        env = dict(ENV, POSTGRES_USER="tester", POSTGRES_PASSWORD="test", POSTGRES_DB="speech")
+        for role in (
+            "API",
+            "ARTIFACT_RETENTION",
+            "JOB_DISPATCH",
+            "JOB_WRITER",
+            "MIGRATION",
+            "WORKBENCH",
+            "WORKBENCH_CLEANUP",
+        ):
+            env[f"SPEECHNEXUS_{role}_DATABASE_URL"] = CLUSTER_PG
+        for role in (
+            "ARTIFACT_READER",
+            "AUDIT_READER",
+            "BINDING_ADMIN_READER",
+            "BINDING_LIFECYCLE",
+            "BINDING_LIST_READER",
+            "BINDING_WRITER",
+            "CATALOG_READER",
+            "JOB_ADMISSION",
+            "MODEL_INSTANCE_READER",
+            "QUARANTINE_RELEASE",
+            "RESOURCE_POOL_READER",
+            "SPEECH_SETTLEMENT",
+            "WORKSPACE_WRITER",
+        ):
+            env[f"SPEECHNEXUS_{role}_ROLE_PASSWORD"] = "synthetic"
+        env["SPEECHNEXUS_WORKBENCH_CURSOR_KEY"] = "synthetic"
+        env["SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"] = "synthetic"
+        self.env_file.write_text("".join(f"{key}={value}\n" for key, value in env.items()))
+        self.enterContext(
+            patch.multiple(
+                RENDERER,
+                RUNTIME=self.runtime,
+                ENV_FILE=self.env_file,
+                PRIVATE=self.private,
+                VERSIONS=self.versions,
+                create=True,
+            )
+        )
+        self.kubectl_calls: list[list[str]] = []
+        self.enterContext(patch.object(RENDERER, "subprocess", SimpleNamespace(run=self.dry_run)))
+        self.stdout = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def dry_run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.kubectl_calls.append(args)
+        self.assertEqual(args[:4], ["kubectl", "-n", "speechnexus", "create"])
+        self.assertEqual(args[-3:], ["--dry-run=client", "-o", "yaml"])
+        data = {}
+        first_source = 7 if args[4] == "secret" else 6
+        sources = args[first_source:-3]
+        if any(source.startswith("--from-env-file=") for source in sources):
+            self.assertTrue(all(source.startswith("--from-env-file=") for source in sources))
+        for source in sources:
+            if source.startswith("--from-env-file="):
+                for line in Path(source.split("=", 1)[1]).read_text().splitlines():
+                    key, _, value = line.partition("=")
+                    data[key] = value
+            else:
+                option, key, path = source.split("=", 2)
+                self.assertEqual(option, "--from-file")
+                data[key] = Path(path).read_bytes().decode("utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
+
+    def render(self, topology: str = "in-cluster") -> None:
+        self.assertEqual(
+            RENDERER.main(["--topology", topology, "--output-dir", str(self.output)]), 0
+        )
+
+    def rendered(self, name: str) -> dict[str, str]:
+        return cast(dict[str, str], json.loads((self.output / f"{name}.yaml").read_text()))
+
+    def configure_realtime(self, **overrides: str) -> None:
+        self.versions.write_text(
+            "REALTIME_ASR_ENABLED=true\nREALTIME_TTS_ENABLED=true\nPYTHON_IMAGE=python:synthetic\n"
+        )
+        values = {
+            "SPEECHNEXUS_REALTIME_DEPLOYMENT_ID": "deployment-demo",
+            REALTIME_GATEWAY_ORIGIN_KEY: "https://gateway.mesh.test:18444",
+            "SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS": '["10.0.0.17"]',
+            "SPEECHNEXUS_REALTIME_SESSION_ROLE_PASSWORD": "session@synthetic",
+            "SPEECHNEXUS_REALTIME_CLEANUP_ROLE_PASSWORD": "cleanup-synthetic",
+            "REALTIME_PUBLIC_ORIGIN": "https://workbench.mesh.test",
+            "REALTIME_PUBLIC_INGRESS_CLASS": "private-ingress",
+            "REALTIME_PUBLIC_TLS_SECRET": "workbench-tls",
+            **overrides,
+        }
+        with self.env_file.open("a") as handle:
+            handle.writelines(f"{key}={value}\n" for key, value in values.items())
+        for name in ("asr-recipe.json", "tts-recipe.json", "duplex-recipe.json", "gateway-ca.pem"):
+            path = self.private / ("realtime-" + name)
+            path.write_text("synthetic " + name)
+            path.chmod(0o600)
+
+    def test_realtime_release_wires_one_deployment_and_the_workbench_tls_origin(self) -> None:
+        sdk_defaults = {
+            "model": "asr-sdk",
+            "profile": {"id": "approved-profile", "revision": "3"},
+            "binding": {"id": "approved-binding", "revision": "8"},
+        }
+        sdk_key = "SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS"
+        self.configure_realtime(**{sdk_key: json.dumps(sdk_defaults)})
+        self.render()
+        api = self.rendered("api-env")
+        self.assertEqual(api["SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL"], "http://127.0.0.1:8010")
+        self.assertEqual(
+            api["SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"], "https://gateway.mesh.test:18444"
+        )
+        self.assertEqual(
+            api["SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL"],
+            "postgresql://sn_realtime_session:session%40synthetic@postgres:5432/speech",
+        )
+        self.assertEqual(json.loads(api[sdk_key]), sdk_defaults)
+        self.assertNotIn(sdk_key, self.rendered("workbench-api-env"))
+        self.assertNotIn("SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL", api)
+        self.assertEqual(
+            self.rendered("realtime-session-cleanup-env"),
+            {
+                "SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL": (
+                    "postgresql://sn_realtime_cleanup:cleanup-synthetic@postgres:5432/speech"
+                )
+            },
+        )
+        self.assertIn("https://workbench.mesh.test", api["SPEECHNEXUS_ASSET_ALLOWED_ORIGINS"])
+        self.assertIn("workbench.mesh.test", api["SPEECHNEXUS_ASSET_ALLOWED_HOSTS"])
+        self.assertIn(
+            "https://workbench.mesh.test",
+            self.rendered("workbench-api-env")["SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS"],
+        )
+        private = self.rendered("private-config")
+        for kind in ("asr", "tts", "duplex"):
+            name = f"realtime-{kind}-recipe.json"
+            self.assertEqual(
+                api[f"SPEECHNEXUS_REALTIME_{kind.upper()}_RECIPE_FILE"],
+                f"/run/speechnexus-private/{name}",
+            )
+            self.assertIn(name, private)
+        self.assertIn("realtime-gateway-ca.pem", private)
+        self.assertEqual(api["SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS"], '["10.0.0.17"]')
+
+        worker = json.loads((self.output / "realtime-session-cleanup.yaml").read_text())
+        container = worker["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["image"], "python:synthetic")
+        self.assertEqual(container["args"][1], api["SPEECHNEXUS_REALTIME_DEPLOYMENT_ID"])
+        self.assertEqual(
+            container["env"][0]["valueFrom"]["secretKeyRef"]["name"],
+            "realtime-session-cleanup-env",
+        )
+        ingress = json.loads((self.output / "workbench-realtime.yaml").read_text())["spec"]
+        self.assertEqual(ingress["ingressClassName"], "private-ingress")
+        self.assertEqual(
+            ingress["tls"], [{"hosts": ["workbench.mesh.test"], "secretName": "workbench-tls"}]
+        )
+        ws, web = ingress["rules"][0]["http"]["paths"]
+        self.assertEqual(
+            (ws["path"], ws["pathType"], ws["backend"]["service"]["name"]),
+            ("/v1/realtime", "Exact", "api"),
+        )
+        self.assertEqual((web["path"], web["backend"]["service"]["name"]), ("/", "workbench"))
+
+    def test_realtime_external_proxy_uses_the_existing_tls_origin_without_an_ingress(self) -> None:
+        origin = "https://192.0.2.20:18481"
+        self.configure_realtime(
+            REALTIME_PUBLIC_INGRESS_MODE="external",
+            REALTIME_PUBLIC_ORIGIN=origin,
+            REALTIME_PUBLIC_INGRESS_CLASS="",
+            REALTIME_PUBLIC_TLS_SECRET="",
+        )
+        self.render()
+        api = self.rendered("api-env")
+        self.assertIn(origin, json.loads(api["SPEECHNEXUS_ASSET_ALLOWED_ORIGINS"]))
+        self.assertIn("192.0.2.20", json.loads(api["SPEECHNEXUS_ASSET_ALLOWED_HOSTS"]))
+        self.assertEqual(api["SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS"], '["10.0.0.17"]')
+        self.assertIn(
+            origin,
+            json.loads(self.rendered("workbench-api-env")["SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS"]),
+        )
+        self.assertTrue((self.output / "realtime-session-cleanup.yaml").is_file())
+        self.assertFalse((self.output / "workbench-realtime.yaml").exists())
+
+    def test_realtime_external_proxy_refuses_a_stale_ingress_in_the_output_directory(self) -> None:
+        self.configure_realtime(REALTIME_PUBLIC_INGRESS_MODE="external")
+        self.output.mkdir()
+        old_ingress = self.output / "workbench-realtime.yaml"
+        old_ingress.write_text("previous Kubernetes ingress")
+        with self.assertRaisesRegex(SystemExit, "workbench-realtime.yaml.*fresh output directory"):
+            self.render()
+        self.assertEqual(list(self.output.iterdir()), [old_ingress])
+        self.assertEqual(old_ingress.read_text(), "previous Kubernetes ingress")
+        self.assertEqual(self.kubectl_calls, [])
+
+    def test_invalid_realtime_ingress_mode_refuses_rendering(self) -> None:
+        self.configure_realtime(REALTIME_PUBLIC_INGRESS_MODE="external-typo")
+        with self.assertRaisesRegex(SystemExit, "REALTIME_PUBLIC_INGRESS_MODE"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_invalid_realtime_inputs_fail_before_emitting_objects(self) -> None:
+        self.configure_realtime(SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL="http://gateway.mesh.test")
+        with self.assertRaisesRegex(SystemExit, "GATEWAY_BASE_URL must be an HTTPS origin"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def write_gateway_routes(self) -> Path:
+        path = self.private / REALTIME_GATEWAY_ROUTES_FILE
+        routes = [
+            {
+                "gateway_id": f"gateway-{index}",
+                "host_node_id": f"node-{index}",
+                "origin": f"https://gateway-{index}.mesh.test:18444",
+                "credential": f"synthetic-route-credential-{index}",
+            }
+            for index in (1, 2)
+        ]
+        path.write_bytes((json.dumps(routes, indent=2).replace("\n", "\r\n") + "\r\n").encode())
+        path.chmod(0o600)
+        return path
+
+    def test_gateway_routes_are_file_sources_for_api_and_cleanup_only(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        path = self.write_gateway_routes()
+        self.render()
+        cleanup_secret = "realtime-session-cleanup-env"
+        recipients = {"api-env", cleanup_secret}
+        flag = f"--from-file={REALTIME_GATEWAY_ROUTES_KEY}={path}"
+        self.assertEqual({args[6] for args in self.kubectl_calls if flag in args}, recipients)
+        actual_recipients = set()
+        for manifest in self.output.glob("*.yaml"):
+            values = json.loads(manifest.read_text())
+            if REALTIME_GATEWAY_ROUTES_KEY in values:
+                actual_recipients.add(manifest.stem)
+                self.assertEqual(values[REALTIME_GATEWAY_ROUTES_KEY].encode(), path.read_bytes())
+                self.assertEqual(manifest.stat().st_mode & 0o777, 0o600)
+            else:
+                self.assertNotIn("synthetic-route-credential", manifest.read_text())
+        self.assertEqual(actual_recipients, recipients)
+        self.assertNotIn("synthetic-route-credential", str(self.kubectl_calls))
+        self.assertNotIn("synthetic-route-credential", self.stdout.getvalue())
+
+        api = self.rendered("api-env")
+        self.assertNotIn(REALTIME_GATEWAY_ORIGIN_KEY, api)
+        self.assertEqual(api["SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL"], "http://127.0.0.1:8010")
+        ca_name = "realtime-gateway-ca.pem"
+        self.assertEqual(api[REALTIME_GATEWAY_CA_KEY], f"/run/speechnexus-private/{ca_name}")
+        self.assertIn(ca_name, self.rendered("private-config"))
+        self.assertNotIn(REALTIME_GATEWAY_ROUTES_FILE, self.rendered("private-config"))
+
+        worker = json.loads((self.output / "realtime-session-cleanup.yaml").read_text())
+        pod = worker["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        worker_env = {entry["name"]: entry for entry in container["env"]}
+        self.assertEqual(
+            worker_env[REALTIME_GATEWAY_ROUTES_KEY]["valueFrom"]["secretKeyRef"],
+            {"name": cleanup_secret, "key": REALTIME_GATEWAY_ROUTES_KEY},
+        )
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertEqual(pod["securityContext"]["runAsUser"], 10001)
+        self.assertEqual(len(pod["volumes"]), 1)
+        volume = pod["volumes"][0]
+        projection = volume["secret"]
+        self.assertEqual(projection["secretName"], "private-config")
+        self.assertEqual(projection["items"], [{"key": ca_name, "path": ca_name}])
+        self.assertTrue(projection["defaultMode"] & 0o004)
+        self.assertEqual(len(container["volumeMounts"]), 1)
+        mount = container["volumeMounts"][0]
+        self.assertTrue(mount["readOnly"])
+        self.assertEqual(mount["name"], volume["name"])
+        self.assertEqual(
+            worker_env[REALTIME_GATEWAY_CA_KEY]["value"], f"{mount['mountPath']}/{ca_name}"
+        )
+
+    def test_gateway_routes_can_use_system_trust_without_a_ca_projection(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        self.write_gateway_routes()
+        (self.private / "realtime-gateway-ca.pem").unlink()
+        self.render()
+        self.assertNotIn(REALTIME_GATEWAY_CA_KEY, self.rendered("api-env"))
+        worker = json.loads((self.output / "realtime-session-cleanup.yaml").read_text())
+        pod = worker["spec"]["template"]["spec"]
+        self.assertNotIn("volumes", pod)
+        self.assertNotIn(
+            REALTIME_GATEWAY_CA_KEY, {entry["name"] for entry in pod["containers"][0]["env"]}
+        )
+
+    def test_gateway_routes_conflict_with_an_explicit_single_gateway_origin(self) -> None:
+        self.configure_realtime()
+        self.write_gateway_routes()
+        with self.assertRaisesRegex(SystemExit, "cannot combine.*GATEWAY_BASE_URL"):
+            self.render()
+        self.assertEqual(self.kubectl_calls, [])
+        self.assertFalse(self.output.exists())
+
+    def test_gateway_routes_refuse_files_with_unsafe_metadata(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        path = self.write_gateway_routes()
+        path.chmod(0o640)
+        with self.assertRaisesRegex(SystemExit, "realtime-gateway-routes.json must be a nonempty"):
+            self.render()
+        self.assertEqual(self.kubectl_calls, [])
+        self.assertFalse(self.output.exists())
+
+    def test_gateway_routes_require_the_private_source_file(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        with self.assertRaisesRegex(SystemExit, "requires realtime-gateway-routes.json"):
+            self.render()
+        (self.private / REALTIME_GATEWAY_ROUTES_FILE).symlink_to("missing.json")
+        with self.assertRaisesRegex(SystemExit, "realtime-gateway-routes.json must be a nonempty"):
+            self.render()
+        self.assertEqual(self.kubectl_calls, [])
+        self.assertFalse(self.output.exists())
+
+    def test_gateway_routes_never_use_the_compose_env_as_a_source(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ROUTES_KEY: "synthetic-route-credential"})
+        with self.assertRaisesRegex(SystemExit, "GATEWAY_ROUTES must be supplied through"):
+            self.render()
+        self.assertEqual(self.kubectl_calls, [])
+        self.assertFalse(self.output.exists())
+
+    def test_gateway_routes_suppress_kubectl_errors_that_may_echo_secret_data(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        path = self.write_gateway_routes()
+        flag = f"--from-file={REALTIME_GATEWAY_ROUTES_KEY}={path}"
+        for phase, argv, message in (
+            ("create", ["--output-dir", str(self.output)], "render api-env failed"),
+            ("apply", [], "apply api-env failed"),
+        ):
+            with self.subTest(phase=phase):
+
+                def run(
+                    args: list[str], *, failure_phase: str = phase, **kwargs: object
+                ) -> subprocess.CompletedProcess[str]:
+                    if args[1] == "get":
+                        return subprocess.CompletedProcess(args, 0)
+                    if args[3] == "apply":
+                        body = cast(str, kwargs["input"])
+                        if REALTIME_GATEWAY_ROUTES_KEY in body:
+                            return subprocess.CompletedProcess(args, 1, stderr=body)
+                        return subprocess.CompletedProcess(args, 0)
+                    if failure_phase == "create" and flag in args:
+                        return subprocess.CompletedProcess(
+                            args, 1, stderr=path.read_bytes().decode()
+                        )
+                    return self.dry_run(args, **kwargs)
+
+                with (
+                    patch.object(RENDERER, "subprocess", SimpleNamespace(run=run)),
+                    redirect_stderr(io.StringIO()) as stderr,
+                    self.assertRaisesRegex(SystemExit, message),
+                ):
+                    RENDERER.main(argv)
+                self.assertNotIn("synthetic-route-credential", stderr.getvalue())
+
+    def test_realtime_requires_each_enabled_lane_recipe_before_render(self) -> None:
+        self.configure_realtime()
+        (self.private / "realtime-tts-recipe.json").rename(self.private / "unused-recipe.json")
+        with self.assertRaisesRegex(SystemExit, "requires realtime-tts-recipe.json"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_realtime_rejects_a_proxy_network_instead_of_an_exact_peer(self) -> None:
+        self.configure_realtime(SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS='["10.0.0.0/24"]')
+        with self.assertRaisesRegex(SystemExit, "must list exact ingress peer IPs as JSON"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_partial_topology_has_no_realtime_objects(self) -> None:
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        self.write_gateway_routes()
+        self.render("data-plane")
+        self.assertFalse((self.output / "workbench-realtime.yaml").exists())
+        self.assertFalse((self.output / "realtime-session-cleanup-env.yaml").exists())
+        self.assertNotIn("realtime-asr-recipe.json", self.rendered("private-config"))
+        self.assertFalse(
+            any(
+                REALTIME_GATEWAY_ROUTES_KEY in argument
+                for args in self.kubectl_calls
+                for argument in args
+            )
+        )
+
+    def opt_in(self) -> None:
+        self.versions.write_text(
+            "FILE_TTS_ENABLED=true\nENGINE_ADDRESS=10.20.30.40:18190\n"
+            "FILE_TTS_ENGINE_ADDRESS=10.20.30.41:18290\n"
+        )
+
+    def private_recipe(self) -> dict[str, Any]:
+        recipe = json.loads(
+            SPEECH_RECIPE_EXAMPLE.read_text()
+            .replace("-compose-example", "-render-test")
+            .replace("node-local-1", "node-render-test")
+            .replace("gateway-1", "gateway-render-test")
+            .replace("instance-tts-1", "instance-tts-render-test")
+        )
+        binding = recipe["runtime_plan"]["binding"]
+        binding["config_digest"] = "sha256:" + sha256(b"render-test-config").hexdigest()
+        for field in ("topology_digest", "qualification_digest"):
+            recipe["runtime_plan"][field] = "sha256:" + sha256(field.encode()).hexdigest()
+        return cast(dict[str, Any], recipe)
+
+    def write_recipe(self, recipe: dict[str, Any]) -> str:
+        recipe.pop("recipe_digest", None)
+        canonical = json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode()
+        recipe["recipe_digest"] = "sha256:" + sha256(canonical).hexdigest()
+        raw = json.dumps(recipe)
+        self.recipe.write_text(raw)
+        self.recipe.chmod(0o600)
+        return raw
+
+    def test_default_renders_asr_and_preserves_shared_settlement(self) -> None:
+        self.render()
+
+        api = self.rendered("api-env")
+        self.assertEqual(api["SPEECHNEXUS_SPEECH_ENABLED"], "false")
+        self.assertNotIn("SPEECHNEXUS_SPEECH_RECIPE_FILE", api)
+        self.assertEqual(
+            api["SPEECHNEXUS_SPEECH_SETTLEMENT_DATABASE_URL"],
+            "postgresql://sn_speech_settlement:synthetic@postgres:5432/speech",
+        )
+        self.assertEqual(
+            api["SPEECHNEXUS_TRANSCRIPTION_RECIPE_FILE"],
+            "/run/speechnexus-private/transcription-recipe.json",
+        )
+        self.assertEqual(api["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr")
+        self.assertEqual(self.rendered("dispatch-env")["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr")
+        self.assertEqual(set(self.rendered("private-config")), {"transcription-recipe.json"})
+        self.assertFalse(self.recipe.exists())
+
+    def test_explicit_disable_ignores_an_existing_speech_recipe(self) -> None:
+        self.versions.write_text("FILE_TTS_ENABLED=false\n")
+        self.recipe.write_text(SPEECH_RECIPE_EXAMPLE.read_text())
+
+        self.render()
+
+        self.assertEqual(self.rendered("api-env")["SPEECHNEXUS_SPEECH_ENABLED"], "false")
+        self.assertEqual(set(self.rendered("private-config")), {"transcription-recipe.json"})
+
+    def test_opt_in_renders_private_recipe_and_both_dispatch_kinds(self) -> None:
+        self.opt_in()
+        asr_example = ROOT / "deploy/private/transcription-recipe.example.json"
+        original_asr = "\n" + asr_example.read_text()
+        (self.private / "transcription-recipe.json").write_text(original_asr)
+        original_tts = self.write_recipe(self.private_recipe())
+
+        self.render()
+
+        api = self.rendered("api-env")
+        self.assertEqual(api["SPEECHNEXUS_SPEECH_ENABLED"], "true")
+        self.assertEqual(
+            api["SPEECHNEXUS_SPEECH_RECIPE_FILE"], "/run/speechnexus-private/speech-recipe.json"
+        )
+        self.assertEqual(api["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr,tts")
+        self.assertEqual(self.rendered("dispatch-env")["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr,tts")
+        private = self.rendered("private-config")
+        self.assertEqual(private["speech-recipe.json"], original_tts)
+        self.assertEqual(private["transcription-recipe.json"], original_asr)
+
+    def test_enabled_renderer_refuses_missing_or_malformed_private_recipe(self) -> None:
+        self.opt_in()
+        for invalid in (None, "{", "{}"):
+            with self.subTest(invalid=invalid):
+                if invalid is not None:
+                    self.recipe.write_text(invalid)
+                    self.recipe.chmod(0o600)
+                with self.assertRaisesRegex(SystemExit, "speech-recipe.json"):
+                    self.render()
+                self.assertFalse(self.output.exists())
+
+    def test_enabled_renderer_refuses_a_recipe_with_a_sample_identity(self) -> None:
+        self.opt_in()
+        recipe = self.private_recipe()
+        recipe["stage"]["stage_id"] = "stage-tts-compose-example"
+        self.write_recipe(recipe)
+
+        with self.assertRaisesRegex(SystemExit, "speech-recipe.json.*example"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_enabled_renderer_refuses_a_recipe_with_a_malformed_nested_value(self) -> None:
+        self.opt_in()
+        recipe = self.private_recipe()
+        recipe["stage"]["minimum_slots"] = True
+        self.write_recipe(recipe)
+
+        with self.assertRaisesRegex(SystemExit, "speech-recipe.json.*stage.minimum_slots"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_full_render_rejects_invalid_switch_or_missing_enabled_address(self) -> None:
+        for flag, field in (("TRUE", "FILE_TTS_ENABLED"), ("true", "FILE_TTS_ENGINE_ADDRESS")):
+            with self.subTest(flag=flag):
+                self.versions.write_text(f"FILE_TTS_ENABLED={flag}\n")
+                with self.assertRaisesRegex(SystemExit, field):
+                    self.render()
+                self.assertFalse(self.output.exists())
+
+    def test_partial_topologies_render_only_existing_readiness_and_data_objects(self) -> None:
+        self.opt_in()
+        for topology, expected in (
+            ("tunnel", {"readiness-env", "private-config"}),
+            (
+                "data-plane",
+                {"readiness-env", "private-config", "postgres-credentials", "migrate-credentials"},
+            ),
+        ):
+            with self.subTest(topology=topology):
+                self.output = self.runtime / topology
+                self.render(topology)
+                self.assertEqual({path.stem for path in self.output.iterdir()}, expected)
+                self.assertEqual(
+                    set(self.rendered("private-config")), {"transcription-recipe.json"}
+                )
+                self.assertFalse(self.recipe.exists())
+
+
 GATEWAY_APPS = ("api", "job-dispatch")
 
 DOCUMENT = re.compile(r"(?m)^---\s*$")
@@ -218,6 +761,48 @@ def deployment_text(path: Path, select: str) -> str:
 
 def host_network(path: Path, select: str) -> bool:
     return "hostNetwork: true" in deployment_text(path, select)
+
+
+class RecipeStagingTests(unittest.TestCase):
+    def test_api_stages_the_required_asr_recipe_and_an_optional_tts_recipe(self) -> None:
+        api = deployment_text(ROOT / "deploy/cluster/app-plane/api.yaml", "api")
+        command = re.search(
+            r"(?ms)^        - name: stage-recipes\n.*?^            - -c\n"
+            r"^            - (.*?)^          securityContext:",
+            api,
+        )
+        assert command is not None
+        shell = command[1]
+        if shell.startswith("|\n"):
+            shell = dedent(shell.removeprefix("|\n"))
+        else:
+            shell = " ".join(line.strip() for line in shell.splitlines())
+
+        for include_tts in (False, True):
+            with self.subTest(include_tts=include_tts), tempfile.TemporaryDirectory() as temp:
+                src = Path(temp) / "source"
+                dst = Path(temp) / "staged"
+                src.mkdir()
+                dst.mkdir()
+                recipes = {"transcription-recipe.json": "asr\n"}
+                if include_tts:
+                    recipes["speech-recipe.json"] = "tts\n"
+                    for name in (
+                        "asr-recipe.json",
+                        "tts-recipe.json",
+                        "duplex-recipe.json",
+                        "gateway-ca.pem",
+                    ):
+                        recipes["realtime-" + name] = "synthetic\n"
+                for name, fixture in recipes.items():
+                    (src / name).write_text(fixture)
+                stage = shell.replace("/src/", f"{src}/").replace(
+                    "/run/speechnexus-private/", f"{dst}/"
+                )
+                result = subprocess.run(["/bin/sh", "-c", stage], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual({path.name: path.read_text() for path in dst.iterdir()}, recipes)
+                self.assertTrue(all(path.stat().st_mode & 0o777 == 0o400 for path in dst.iterdir()))
 
 
 class GatewayOriginTests(unittest.TestCase):

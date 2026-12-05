@@ -58,6 +58,7 @@ from speechnexus_backend.speech.infrastructure.runtime_codec import (
     prepare_request,
 )
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
+    decode_observation,
     prepare_observation,
     readiness_from_document,
     readiness_to_document,
@@ -800,6 +801,19 @@ def _existing_result(
             raise RegistrationError(
                 "reconciliation_required",
                 "the ready instance lacks a successful observation and readiness receipt",
+            )
+        try:
+            observation = decode_observation(intent["observation_document"]).observation
+        except ValueError:
+            raise RegistrationError(
+                "reconciliation_required",
+                "the stored prepare observation is invalid; inspect the recorded generation",
+            ) from None
+        if observation.native_runtime_evidence is not None:
+            raise RegistrationError(
+                "native_readiness_requires_controller",
+                f"instance {spec.instance_id} generation {spec.generation} has native controller "
+                "readiness evidence; use the managed runtime readiness path",
             )
         try:
             readiness = readiness_from_document(intent["readiness_document"])
@@ -1604,6 +1618,12 @@ def _void_readiness_for_mismatch(
         with connection.transaction(), connection.cursor() as raw:
             raw.execute("SELECT set_config('search_path', ?, true)", (schema + ",pg_catalog",))
             cursor = _Cursor(raw, time.monotonic() + max(1.0, timeout_seconds))
+            # Order the established mismatch against pending admission and managed renewal.
+            cursor.execute(
+                "SELECT instance_id FROM engine_instances "
+                "WHERE instance_id = ? AND instance_generation = ? FOR UPDATE",
+                (spec.instance_id, spec.generation),
+            )
             # The database clock, so the void and the receipt that beat it later are
             # ordered by one clock rather than by this host's.
             insert_if_absent(

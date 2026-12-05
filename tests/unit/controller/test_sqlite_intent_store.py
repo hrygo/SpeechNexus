@@ -18,6 +18,7 @@ from speechnexus_node_controller.domain.intents import (
     InstanceObservation,
     MemoryHold,
     NativeRuntimeEvidence,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeActionKind,
     RuntimeInstanceIntent,
@@ -27,6 +28,8 @@ from speechnexus_node_controller.domain.intents import (
 )
 from speechnexus_node_controller.domain.payloads import (
     intent_record_payload,
+    intent_response_payload,
+    parse_intent_record,
     request_payload,
 )
 from speechnexus_node_controller.infrastructure.sqlite_intent_store import (
@@ -108,6 +111,9 @@ def test_native_ready_evidence_survives_restart_without_private_data(tmp_path: P
         observed_instance_state=ObservedInstanceState.READY,
         memory_hold=MemoryHold.STEADY,
         native_runtime_evidence=evidence,
+        native_runtime_identity=NativeRuntimeIdentity(
+            "synthetic-pod-uid", "containerd://synthetic-id", "2026-12-02T10:49:13.123456789Z"
+        ),
     )
     first = _store(tmp_path)
     first.add(intent)
@@ -116,7 +122,16 @@ def test_native_ready_evidence_survives_restart_without_private_data(tmp_path: P
     try:
         loaded = restarted.get("intent-1")
         assert loaded is not None and loaded.native_runtime_evidence == evidence
-        assert "VLLM_API_KEY" not in json.dumps(intent_record_payload(loaded))
+        assert loaded.native_runtime_identity == intent.native_runtime_identity
+        record = intent_record_payload(loaded)
+        assert "VLLM_API_KEY" not in json.dumps(record)
+        assert "synthetic-pod-uid" not in json.dumps(
+            intent_response_payload(loaded, include_native=True)
+        )
+        del record["state"]["native_runtime_identity"]
+        legacy = parse_intent_record(record)
+        assert legacy.native_runtime_evidence == evidence
+        assert legacy.native_runtime_identity is None
     finally:
         restarted.close()
     intent.mark_observed(
@@ -130,6 +145,7 @@ def test_native_ready_evidence_survives_restart_without_private_data(tmp_path: P
         at=FIXED_NOW,
     )
     assert intent.native_runtime_evidence is None
+    assert intent.native_runtime_identity is None
 
 
 def test_a_succeeded_stop_keeps_its_verified_evidence(tmp_path: Path) -> None:

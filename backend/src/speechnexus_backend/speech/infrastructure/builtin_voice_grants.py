@@ -4,6 +4,9 @@ from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema im
     coordination_keyed_lock_grants,
 )
 from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_name
+from speechnexus_backend.speech.infrastructure.realtime_pcm_observation_schema import (
+    managed_pcm_reader_grants,
+)
 
 
 def builtin_source_approval_writer_grants(schema: str, role: str) -> tuple[str, ...]:
@@ -67,6 +70,7 @@ def builtin_publisher_grants(schema: str, role: str) -> tuple[str, ...]:
     schema, role = checked_sql_name(schema), checked_sql_name(role)
     return (
         *qualification_reader_grants(schema, role),
+        *managed_pcm_reader_grants(schema, role),
         f'GRANT SELECT ON "{schema}".speech_binding_revisions, '
         f'"{schema}".speech_binding_publication_evidence, '
         f'"{schema}".speech_builtin_voice_operator_attestations TO "{role}"',

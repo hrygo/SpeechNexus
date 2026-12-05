@@ -224,6 +224,32 @@ async def test_a_conflicting_replay_and_a_mismatched_digest_never_dispatch_again
     assert harness.ledger.get("intent-2") is None
 
 
+async def test_generic_submit_refuses_realtime_before_recording_or_dispatching(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(tmp_path)
+    command = contract_command(1)
+    assert isinstance(command, dict)
+    command.update(
+        task_kind="asr_realtime",
+        stage_role="asr_review",
+        audio={"stream_id": "stream-asr", "stream_epoch": 1},
+    )
+    body = submit_body(
+        command=command,
+        identity_changes={"pool_id": "asr-realtime"},
+        max_output_audio_ms=None,
+        sample_rate_hz=None,
+    )
+    parse("SubmitExecutionRequest", body)
+    response = await post(harness.app, SUBMIT_PATH, body)
+
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "invalid_execution_request"
+    assert harness.ledger.get(body["submit_intent_id"]) is None
+    assert harness.engine.dispatch_count == 0
+
+
 @pytest.mark.parametrize("authorization", [None, "Bearer wrong"])
 async def test_submit_requires_the_component_credential(
     tmp_path: Path, authorization: str | None
@@ -330,6 +356,27 @@ async def test_abort_routes_share_original_replay_and_reject_changed_intent(tmp_
         assert conflict.status_code == 409
         assert conflict.json()["error"]["code"] == "control_state_conflict"
     assert harness.abort.calls == [("intent-1", "client_cancelled", 1000)]
+
+
+async def test_realtime_recovery_routes_refuse_file_submits_before_reading_or_writing_abort(
+    tmp_path: Path,
+) -> None:
+    harness = Harness(tmp_path)
+    identity = "submit-" + "1" * 64
+    request = submit_body(identity_changes={"submit_intent_id": identity})
+    assert (await post(harness.app, SUBMIT_PATH, request)).status_code == 200
+    accept = "application/vnd.speechnexus.execution-recovery.v1+json"
+    realtime = f"/internal/v1/executions/realtime/{identity}"
+    async with AsyncClient(
+        transport=ASGITransport(app=harness.app), base_url="http://test"
+    ) as client:
+        recovery = await client.get(realtime + "/recovery", headers=HEADERS | {"Accept": accept})
+        abort = await client.post(realtime + "/abort-intents", headers=HEADERS, json=abort_body())
+        legacy = await client.get(f"/internal/v1/executions/{identity}", headers=HEADERS)
+
+    assert recovery.status_code == abort.status_code == 404
+    assert legacy.status_code == 200 and legacy.json()["execution_state"] == "executing"
+    assert not harness.ledger._abort_receipts and not harness.abort.calls
 
 
 async def test_a_pcm_stage_names_one_stable_stream_for_the_whole_attempt(tmp_path: Path) -> None:

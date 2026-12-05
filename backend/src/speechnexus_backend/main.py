@@ -7,6 +7,7 @@ import sys
 import uvicorn
 
 from speechnexus_backend.settings import Settings
+from speechnexus_backend.speech.domain.realtime_sessions import REALTIME_PUBLIC_MAX_MESSAGE_BYTES
 from speechnexus_backend.speech.infrastructure.tts_settlement_preflight import (
     SettlementPreflightUnavailableError,
 )
@@ -23,6 +24,8 @@ def main() -> None:
             log_level=settings.log_level,
             proxy_headers=False,
             server_header=False,
+            ws="websockets-sansio",
+            ws_max_size=REALTIME_PUBLIC_MAX_MESSAGE_BYTES,
         )
     except SettlementPreflightUnavailableError as refusal:
         # A database this process can reach but never migrated is a deployment

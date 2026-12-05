@@ -26,11 +26,11 @@
 
 ## 运维必须做
 
-### 1. 迁移到 `0066_claim_bucket_table`
+### 1. 数据库迁移
 
 #### 部署顺序：迁移（含授权重放）先于新构建
 
-顺序是硬约束，不是建议：先把库迁到 head（当前是 `0068_canonical_event_tables`，其中包含
+先把库迁到 head（当前是 `0091_realtime_pcm_observations`，其中包含
 `0064` 加上的 `bucket_no` 与 `due_at`），重放下节三个身份的 `coordination_jobs` INSERT 授权，
 **再**启动新构建。新构建的 Job 写入在 INSERT 里固定提供 `bucket_no` 与 `due_at`
 （`backend/src/speechnexus_backend/speech/infrastructure/job_writer_columns.py:29`），
@@ -50,7 +50,7 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 之后不要回退到 `0064` 以下再运行新构建，否则同样是这个错误。
 
 `v0.1.0` 的目录树停在 `0057_asr_settlement`（发布说明写的 head 是
-`0056_debt_probe_live_state_index`，但 tag 里已经有 0057），此后新增十个 revision：
+`0056_debt_probe_live_state_index`，但 tag 里已经有 0057）。后续修订如下。
 
 | 迁移 | 做什么 |
 | --- | --- |
@@ -71,6 +71,29 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 | `0072_readiness_voids` | 建 `runtime_readiness_voids`：**检测即作废**的只追加审计账本（主键 `(instance_id, instance_generation, observed_generation)`，外键指向 `engine_instances(instance_id, instance_generation)`，表级 `CHECK (observed_generation <> instance_generation)`）；作废只由续租在**确定**代次不一致时写一行（`ON CONFLICT` 语义由保存点去重），控制器不可达等**不确定**情形不写；准入与小时报按同一条规则（`voided_at_us >= receipt.verified_at_us`）判它是否仍适用，后续成功续租签出的新收据自动覆盖作废，无需撤销动作；`downgrade` 只 DROP 这张表 |
 | `0073_cancellation_judged_at` | 给取消对账账本补 `judged_at_us`：`exhausted`（`claim_due` 永久跳过的唯一标记）过去没有时间点，`settled_at_us` 的列级约束只允许 `settled`，所以「系统什么时候决定不再重试」查不到；新列只由 `exhausted` 写入（`terminal_unconfirmed` 仍可认领，不写），列级 `CHECK (judged_at_us IS NULL OR last_outcome = 'exhausted')` 让时刻与判定无法各说一套；语义是排程决定，**不是算力停止的证据**，不释放槽位、不参与放行判断；历史行留 NULL，`downgrade` 只删这一列 |
 | `0074_cancellation_backfill` | 把 `0073` 之前就已 `exhausted` 的行补上判定时刻：真实集群里 8 条放弃行的 `updated_at_us` 等于 `next_check_at_us`——最后一次写这行的语句就是 `_RECORD_EXHAUSTED` 那条 UPDATE，所以时刻**记在旧列里**，只是没进新列。本修订 `UPDATE … SET judged_at_us = updated_at_us WHERE last_outcome='exhausted' AND judged_at_us IS NULL`（幂等），让「`exhausted` 必有时刻」对历史行同样成立，否则体检器会在真实集群永久报红；`downgrade` 是**有意空操作**（补出来的值与正常写入的值不可区分，清空等于毁证据，要撤就撤 `0073` 的列） |
+| `0075_readiness_renewals` | 新增受管 TTS 代次的只追加续证账本 |
+| `0076_realtime_sessions` | 保存实时会话、固定命令和首次幂等回执 |
+| `0077_realtime_connection` | 固定实时会话与已准入连接、epoch 及 operation/attempt 的关联 |
+| `0078_realtime_session_closure` | 持久保存原会话的结束请求和首次取消回执 |
+| `0079_realtime_stream_claims` | 保存 Gateway 对原 realtime submit 的唯一流认领 |
+| `0080_realtime_pcm_profiles` | 为 Gateway 提供已准入的 ASR PCM 参数投影 |
+| `0081_realtime_asr_segments` | 保存 ASR 已冻结区间的发送许可和相关引擎终态 |
+| `0082_realtime_tts_units` | 保存已冻结 TTS 单元的原发送许可和经核验的原生完成事实 |
+| `0083_realtime_tts_profiles` | 为 Gateway 提供已准入的 TTS 文本额度和 PCM 参数投影 |
+| `0084_realtime_tts_text_events` | 保存原文本命令摘要和 ACK 水位。二进制回退保留历史回执 |
+| `0085_realtime_tts_unit_redaction` | 支持按确认的原操作清除实时 TTS 文本并保留执行墓碑。二进制回退保留墓碑 |
+| `0086_realtime_duplex_profiles` | 扩展 Gateway 的 ASR PCM 与 TTS 文本及 PCM 视图，从同一原准入投影双工两阶段的参数。沿用两个视图的列与授权 |
+| `0087_duplex_tts_deletion` | 既有实时 TTS 删除函数可定位双工的原 TTS 阶段并保留 `EXECUTE` 授权。恢复已接受的双工 TTS 删除需数据库达到此修订或更新版本 |
+| `0088_duplex_tts_cancel` | 持久化原双工 TTS 阶段的取消围栏和首次幂等回执。回退保留已接受的取消与回执 |
+| `0089_realtime_tts_retirement` | 保存原发送单元的退役确认及流末 PCM 水位。回退保留两类事实 |
+| `0090_realtime_qual_profiles` | 加入受管实时资格的 ASR PCM 与 TTS 配置投影。 |
+| `0091_realtime_pcm_observations` | 追加原生 PCM 审计观察。按原运行身份回放资格、网关读取与发布权限。 |
+| `managed_realtime_pcm_approval_grants` | 资格发布者按批准范围读取原生观察并发布受管实时资格。 |
+| `qualification_readiness_reader_grants` | 资格身份按列读取同代有效就绪证据。 |
+| `realtime_qualification_observer_grants` | 观察者读取原操作与停止证据并追加 PCM 观察。 |
+| `realtime_qualification_probe_grants` | 隔离探针执行原实时准入和有界回收。 |
+| `managed_pcm_reader_grants` | 实时入口按批准范围读取发布的 PCM 资格。 |
+| `realtime_tts_qualification_profile_grants` | 资格执行身份读取原实时 TTS 观察所需的配置投影。 |
 | `0001_jobs` | 行为不变，只是把草案 epoch 列 `claim_expires_at_us` 从 `JOB_DDL` 移到本修订自己的 `_LEGACY_DRAFT_COLUMNS` 里补一条 `ALTER`：`JOB_DDL` 现在描述 head 形状（也是 InnoDB 验证 schema 的来源），历史列留在已发布修订里，`0064`/`0065` 才有列可读、空库仍能重放到 `0069`，`0070` 再删它 |
 | `0008_runtime_delivery` | 参数标记迁到 `?` 契约后，迁移把唯一的占位符内联成迁移事务时间戳；行为不变，仍给旧 outbox 行补 `unknown` 投递相位 |
 | `0023_publication_lifecycle`（视图定义） | 视图里的 `::numeric` 改成标准 `CAST(... AS numeric)`，语义等价；只在重新 bootstrap 时生效，不新增迁移 |
@@ -83,7 +106,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
   'select version_num from speech.alembic_version'
 ```
 
-第二段的期望输出是 `0074_cancellation_backfill`。迁移身份是独立 DDL 身份
+第二段的期望输出是 `0091_realtime_pcm_observations`。迁移身份是独立 DDL 身份
 （`SPEECHNEXUS_MIGRATION_DATABASE_URL`），不要用 `sn_api`。`0058`–`0063` 六个 revision 的
 `downgrade` 全部显式 `raise`（计划是删除凭据、账本是删除事实、索引是轮询读的访问路径），
 回退没有 `alembic downgrade` 这条路径，只能显式处理数据后手工回收。`0064` 只删自己加的
@@ -98,6 +121,34 @@ canonical 列，`0065` 把 `last_event_seq` 归零（并防御性清掉 `bucket_
 `coordination_jobs` 的行都不动。`0069` 的 `downgrade` 只放开两个 `NOT NULL`（列与值都保留）。`0070` 的 `downgrade` **拒绝执行**：`claim_expires_at_us` 是单向退役，删列之后再跑 `0064`/`0065` 是 `42703`（`0064` 的回填语句读这一列），所以回退只有备份恢复一条路（计划 §6）。
 `0072` 的 `downgrade` 只 DROP `runtime_readiness_voids`：表里可能已有真实作废行，删表不改变收据本身（收据在 `runtime_instance_intents.readiness_document`），但会丢掉「哪一代对哪一代、凭什么、什么时候」的审计，所以真实回退前先导出这张表，并让续租重新签一次收据。
 `0071` 的 `downgrade` 只 DROP `runtime_generation_adoptions`：这张表只有收养命令写，删表不改变账本的头、实例行或池的 fencing epoch —— 已经发生的收养仍然是事实，只是失去它自己的审计行，所以真实回退前先导出这张表。
+
+迁移后在启动新构建前用集群角色清单重放对应授权，并在启用实时 lane 的部署中配置独立的实时 session 与 cleanup 身份。
+
+| 授权声明 | 用途 |
+| --- | --- |
+| `runtime_intent_read_grants` | 读取原运行意图、宿主与实例身份、固定的 outbox 事件 |
+| `managed_runtime_intent_grants` | 创建或查询受管运行意图并锁定原权限行 |
+| `managed_runtime_prepare_grants` | 写入受管准备观察及原代次首次就绪记录 |
+| `managed_runtime_stop_grants` | 写入受管停止观察并结算原实例代次 |
+| `readiness_renewal_writer_grants` | 受管 TTS 续证写者锁定原始权威并追加续证 |
+| `realtime_session_grants` | 实时会话身份读取准入事实、固定会话与连接并写首次回执，记录双工原 TTS 取消及回执 |
+| `realtime_cleanup_grants` | 会话收尾身份读取原关闭、TTS 取消和释放事实，并记录释放和结算 |
+| `realtime_role_grants` | 按声明的表级与列级清单为实时角色生成授权 |
+| `verify_realtime_role_grants` | 启动时审核实时身份的实际授权 |
+| `gateway_realtime_fence_grants` | Gateway 读取原准入流、关闭状态及双工 TTS 取消围栏，参与原授权的锁序 |
+| `gateway_realtime_stream_claim_grants` | Gateway 读取及追加唯一流认领 |
+| `gateway_realtime_pcm_profile_grants` | Gateway 读取已准入的 ASR PCM 参数 |
+| `gateway_realtime_asr_segment_grants` | Gateway 读取及追加 ASR 段发送与完成事实 |
+| `realtime_tts_profile_grants` | Gateway 读取已准入的 TTS 文本额度与 PCM 参数 |
+| `gateway_realtime_tts_unit_grants` | Gateway 按列追加原发送记录，读取及追加 native done、退役确认与流末交付水位 |
+| `gateway_realtime_tts_text_grants` | Gateway 读取或追加原文本控制回执 |
+| `realtime_tts_deletion_grants` | Job writer 调用限定于原实时 TTS 操作的预检及确认清理函数 |
+
+启用双工独立取消前重放 `realtime_session_grants`、`realtime_cleanup_grants` 和
+`gateway_realtime_fence_grants`。二进制回退前保留执行取消围栏的 Gateway 与收尾进程，直到已受理取消的原 TTS 租约全部释放。
+
+启用实时 TTS 退役结算前，迁移到 `0089_realtime_tts_retirement` 并重放
+`gateway_realtime_tts_unit_grants`。受管引擎须提供同代凭据保护的单元退役查询。旧引擎无法提供单元退役时，阶段保留原预算，等待可信的整实例停止证据。
 
 `0068` 自己只建对象，但 S1（事件双写）给了 `job_events` 第一个写者，于是多了一条运维动作：
 部署新构建之前重放 `job_dispatch_grants`（见第 9 条）。读路径仍留在草案
@@ -291,6 +342,9 @@ from speechnexus_backend.speech.infrastructure.job_schema import (
     deletion_execution_grants,
     deletion_plan_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
+    realtime_tts_deletion_grants,
+)
 
 key = "SPEECHNEXUS_JOB_WRITER_DATABASE_URL"
 dsn = os.environ.get(key, "").strip()
@@ -298,17 +352,19 @@ if not dsn:
     raise SystemExit(f"{key} is blank, so there is no Job writer identity to grant")
 role = unquote(urlsplit(dsn).username or "")
 with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as connection:
-    for grants in (deletion_plan_grants, deletion_execution_grants):
+    for grants in (deletion_plan_grants, deletion_execution_grants, realtime_tts_deletion_grants):
         for statement in grants("speech", role):
             connection.execute(statement)
         print(f"re-applied {grants.__name__} to {role}")
 PY
 ```
 
-这两组给的是列级 `INSERT`/`UPDATE`（`speech_deletion_ledger`、`speech_content_deletions`、
+`deletion_plan_grants` 和 `deletion_execution_grants` 给的是列级 `INSERT`/`UPDATE`（`speech_deletion_ledger`、`speech_content_deletions`、
 `speech_asset_events`、`speech_artifacts`、`speech_assets`、`admission_operations` 各按声明
 列），外加恰好两张表的 `DELETE`；没有表级 `INSERT`，也没有执行/结算/租约证据的写权。
 writer 启动期逐列比对声明面，多授一列会被拒绝。
+`realtime_tts_deletion_grants` 只给两个限定函数的 `EXECUTE`，与迁移一起早于新构建应用。
+参考部署验收会按完整函数签名核对已安装的 `EXECUTE`。
 
 核实：**实跑 + 读代码**。2026-11-20 在迁移到 `0063` 的临时 PostgreSQL 上，
 `provision-job-roles.py --print-statements` 渲染的 249 条语句全部成功执行；同一 schema 上
@@ -376,8 +432,11 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 | `job_event_grants` | `canonical_event_schema.py` | **新增**：`job_events` 的 `USAGE`、按列 `SELECT (event_seq, event_digest, payload_ref, job_id)` 与 `INSERT (job_id, event_seq, event_digest, payload_ref)`；S1 起由 `job_dispatch_grants` 调用，见第 9 条。S2 给 `SELECT` 补上谓词列 `job_id`，读面从 `JOB_EVENT_PRIVILEGES` 派生，见第 10 条 |
 | `coordination_keyed_lock_grants` | `coordination_keyed_lock_schema.py` | **新增**，见第 6 条 |
 | `gateway_keyed_lock_grants` | `gateway_query_grants.py` | **新增**，见第 6 条 |
-| `gateway_query_grants` | `gateway_query_grants.py` | 未变（同文件被改，函数体没动；只读读者的授权面由 `reader_authority.py` 逐列核对，本次没有扩它） |
+| `gateway_query_grants` | `gateway_query_grants.py` | 为 `sn_gateway_query` 增加 `engine_instances` 的 `SELECT (instance_id, instance_generation, binding_revision_id)`，按原租约的实例代次读取阶段绑定 |
 | `gateway_query_target_grants` | `gateway_query_grants.py` | 未变 |
+| `disable_coordinator_grants` | `binding_disable_targets_schema.py` | 为 `sn_disable_scan` 增加相同的三个只读列，按阶段绑定捕获禁用目标 |
+| `disable_settlement_grants` | `binding_disable_targets_schema.py` | 未变 |
+| `disable_target_grants` | `binding_disable_targets_schema.py` | 未变 |
 | `canonical_event_grants` | `canonical_event_schema.py` | **变**：拆成 `job_event_grants`（事件表那两条）加 `coordination_outbox` 的 `INSERT (delivered_at)`／`UPDATE (delivered_at)`；自身仍无事件行的 `UPDATE`/`DELETE`。S1 只用到 `job_event_grants`，outbox 那两条还没有调用点 |
 
 ### 5. 重跑 `coordination_runtime_grants`：网关改为锁 canonical Job 行读围栏

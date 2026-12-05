@@ -22,6 +22,8 @@ export type Contracts = Pick<
   | "ExecutionAudioStagingResult"
   | "ExecutionAudioStagingResultResponse"
   | "TtsConfigurationEvidence"
+  | "TtsReadinessObservation"
+  | "RealtimeReadinessObservation"
 >;
 const parseValue = createProfileParser(validators);
 export function parse<K extends keyof Contracts>(name: K, value: unknown): Contracts[K] {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ipaddress import ip_address
 from pathlib import Path
 from typing import Any, Literal, Self
 from urllib.parse import urlsplit
@@ -14,6 +15,7 @@ from speechnexus_backend.environment import (
     refuse_unrecognised_prefixed_environment,
 )
 from speechnexus_backend.speech.domain.gateway_origin import plaintext_origin_opt_in
+from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 
 ProcessRole = Literal[
     "api",
@@ -186,6 +188,9 @@ class Settings(BaseSettings):
 
     job_writer_database_url: SecretStr | None = Field(default=None, min_length=1)
     job_admission_database_url: SecretStr | None = Field(default=None, min_length=1)
+    # Deployments can publish the worker's kind selection to limit new admissions.
+    # An unset selection preserves admission for every kind supported by the release.
+    job_dispatch_kinds: str | None = None
     voice_publisher_database_url: SecretStr | None = Field(default=None, min_length=1)
     job_receive_max_bytes: int = Field(default=262144, ge=1, le=1048576)
     job_receive_timeout_seconds: float = Field(default=5, gt=0, le=30)
@@ -200,6 +205,20 @@ class Settings(BaseSettings):
     execution_gateway_max_retries: int = Field(default=2, ge=0, le=5)
     execution_gateway_backoff_seconds: float = Field(default=0.25, ge=0, le=10)
     execution_gateway_max_response_bytes: int = Field(default=1_048_576, ge=1024, le=4_194_304)
+
+    realtime_asr_enabled: Literal["true", "false"] = "false"
+    realtime_tts_enabled: Literal["true", "false"] = "false"
+    realtime_session_database_url: SecretStr | None = Field(default=None, min_length=1)
+    realtime_deployment_id: str | None = None
+    realtime_asr_recipe_file: Path | None = None
+    realtime_asr_sdk_defaults: dict[str, Any] | None = None
+    realtime_tts_recipe_file: Path | None = None
+    realtime_duplex_recipe_file: Path | None = None
+    realtime_session_transaction_timeout_seconds: float = Field(default=3, gt=0, le=30)
+    realtime_gateway_base_url: AnyHttpUrl | None = None
+    realtime_gateway_routes: SecretStr | None = None
+    realtime_gateway_ca_file: Path | None = None
+    realtime_public_trusted_proxy_ips: tuple[str, ...] = ()
 
     transcription_recipe_file: Path | None = None
     transcription_input_bucket: str | None = Field(default=None, min_length=3, max_length=63)
@@ -247,8 +266,17 @@ class Settings(BaseSettings):
         "quarantine_release_database_url",
         "job_writer_database_url",
         "job_admission_database_url",
+        "job_dispatch_kinds",
         "voice_publisher_database_url",
         "execution_gateway_component_credential",
+        "realtime_session_database_url",
+        "realtime_deployment_id",
+        "realtime_asr_recipe_file",
+        "realtime_tts_recipe_file",
+        "realtime_duplex_recipe_file",
+        "realtime_gateway_base_url",
+        "realtime_gateway_routes",
+        "realtime_gateway_ca_file",
         "profile_publication_evidence_file",
         "transcription_recipe_file",
         "transcription_input_bucket",
@@ -266,6 +294,29 @@ class Settings(BaseSettings):
     def empty_profile_writer_is_disabled(cls, value: Any) -> Any:
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         return None if isinstance(raw, str) and not raw.strip() else value
+
+    @field_validator("job_dispatch_kinds")
+    @classmethod
+    def validate_job_dispatch_kinds(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_dispatch_kinds(value)
+        return value
+
+    @field_validator("realtime_public_trusted_proxy_ips")
+    @classmethod
+    def validate_realtime_trusted_proxy_ips(cls, values: tuple[str, ...]) -> tuple[str, ...]:
+        addresses: list[str] = []
+        try:
+            for value in values:
+                address = ip_address(value)
+                if "%" in value or address.is_unspecified or address.is_multicast:
+                    raise ValueError
+                addresses.append(str(address))
+        except ValueError:
+            raise ValueError(
+                "SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS requires exact proxy IP addresses"
+            ) from None
+        return tuple(dict.fromkeys(addresses))
 
     @field_validator("asset_inspection_url")
     @classmethod
@@ -334,9 +385,8 @@ class Settings(BaseSettings):
             raise ValueError("Configure one explicit binding writer mode")
         if (self.object_storage_access_key is None) != (self.object_storage_secret_key is None):
             raise ValueError("Configure both object-storage keys together")
-        if (self.execution_gateway_base_url is None) != (
-            self.execution_gateway_component_credential is None
-        ):
+        gateway_url = self.execution_gateway_base_url or self.realtime_gateway_base_url
+        if (gateway_url is None) != (self.execution_gateway_component_credential is None):
             raise ValueError("Configure both execution-gateway URL and credential together")
         for host in self.asset_allowed_hosts:
             if not host or host != host.lower() or any(c in host for c in "*/@?# "):

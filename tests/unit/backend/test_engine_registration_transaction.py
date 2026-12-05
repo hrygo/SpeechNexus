@@ -48,6 +48,7 @@ from speechnexus_backend.speech.domain.runtime_intents import (
 from speechnexus_backend.speech.domain.runtime_observations import VerifiedRuntimeReadiness
 from speechnexus_backend.speech.infrastructure.runtime_codec import encode_record, prepare_request
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
+    prepare_observation,
     readiness_to_document,
     validate_stored_readiness,
 )
@@ -302,7 +303,18 @@ def intent_row(
         "intent_state": state,
         "request_digest": DIGEST,
         "request_document": request_document(spec, intent_id, token=token),
-        "observation_document": "{}" if observation else None,
+        "observation_document": prepare_observation(
+            registration.prepared_observation_wire(
+                plan=spec.plan,
+                instance_id=spec.instance_id,
+                instance_generation=spec.generation,
+                intent_id=intent_id,
+                fencing_token=token,
+                observed_at_us=NOW,
+            )
+        ).document
+        if observation
+        else None,
         "readiness_document": receipt if receipt is not None else readiness(spec),
         "version": version,
         "host_node_id": spec.plan.binding.target_node_id,
@@ -1135,7 +1147,7 @@ def stub_domain(
         row = store.intents[(spec.plan.binding.target_node_id, seen["intent_id"])]
         row.update(
             intent_state="succeeded",
-            observation_document="{}",
+            observation_document=prepared.document,
             readiness_document=readiness(spec),
         )
         return SimpleNamespace(outcome=observe, error_code="runtime_observe_rejected")

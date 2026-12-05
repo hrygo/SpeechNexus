@@ -109,6 +109,7 @@ def _run(
         workspace_id="ws-demo",
         binding_id="binding-test",
         binding_revision="1",
+        binding_revision_id="binding-test-revision-1",
         storage_bucket="synthetic",
         now_us=NOW,
     )

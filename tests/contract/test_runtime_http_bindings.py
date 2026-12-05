@@ -17,13 +17,14 @@ ROOT = Path(__file__).resolve().parents[2]
 EXAMPLES = json.loads((ROOT / "tests/fixtures/contracts/runtime-http.json").read_text())["examples"]
 
 
-def test_runtime_http_surface_includes_original_intents_and_checkpoint_backed_stop_query() -> None:
+def test_runtime_http_surface_includes_the_declared_intent_and_observation_routes() -> None:
     manifest = json.loads((ROOT / "contracts/bindings.json").read_text())
     source = generator().bundle_http_surface(manifest["http_surfaces"]["runtime"])
     assert contract() == source
     assert set(source["paths"]) == {
         "/internal/v1/nodes/{node_id}/instance-intents",
         "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}",
+        "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation",
         "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/qualification-observation",
         "/internal/v1/nodes/{node_id}/instances/{instance_id}/generations/"
         "{instance_generation}/verified-stop",

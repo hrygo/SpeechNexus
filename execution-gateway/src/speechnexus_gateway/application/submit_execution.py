@@ -22,6 +22,10 @@ from speechnexus_gateway.domain.ports import (
     EngineObservationPort,
     SubmissionLedger,
 )
+from speechnexus_gateway.domain.realtime_stream import (
+    ASR_REALTIME_POOL_ID,
+    requests_realtime_tts,
+)
 from speechnexus_gateway.domain.submission import (
     DispatchResult,
     EngineObservedState,
@@ -70,6 +74,8 @@ class SubmitExecutionService:
         """Persist, then dispatch once; replays and conflicts never dispatch."""
         identity = request.identity
         check_gateway_scope(self._ingress, identity)
+        if identity.pool_id == ASR_REALTIME_POOL_ID or requests_realtime_tts(request.command):
+            raise InvalidExecutionRequestError("realtime execution requires stream preparation")
         digest = command_digest(request.command)
         if digest != identity.command_digest:
             raise InvalidExecutionRequestError(

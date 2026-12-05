@@ -105,12 +105,7 @@ ENV_EXCEPTIONS: dict[str, str] = {
     # see docs/operations/compose-minimal.md §"不创建的账号".
     "SPEECHNEXUS_BINDING_DEFAULTS_WRITER_DATABASE_URL": "defaults-writer not created by design",
     "SPEECHNEXUS_PROFILE_WRITER_DATABASE_URL": "profile-writer identity is not created by design",
-    # File TTS and voice-clone/voice-design lanes are not assembled in the two-host
-    # deployment yet; their gateway config files and object credentials arrive with
-    # those lanes (phase C of the plan).
-    "SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE": "file TTS lane not assembled",
-    "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY": "file TTS lane not assembled",
-    "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY": "file TTS lane not assembled",
+    # Voice clone and design each need their own resident engine and credentials.
     "SPEECHNEXUS_GATEWAY_FILE_VOICE_CLONE_CONFIG_FILE": "voice clone lane not assembled",
     "SPEECHNEXUS_GATEWAY_FILE_VOICE_CLONE_OBJECT_ACCESS_KEY": "voice clone lane not assembled",
     "SPEECHNEXUS_GATEWAY_FILE_VOICE_CLONE_OBJECT_SECRET_KEY": "voice clone lane not assembled",

@@ -57,7 +57,7 @@ deletion_object_storage_unconfigured` 是部署缺口（`retryable=false`）：�
 2. 所有者在短事务中读取目标版本与完整依赖快照，建立不可变 plan。依赖按
    `(owner,kind,id,revision,relation)` 排序，不得重复同一关系。
    Speech 侧支持 `asset`、`artifact`、`voice_revision` 与 `operation_content` 目标。
-   `asset`、`artifact` 与 `operation_content` 和资产写路径保持同一锁序：先以
+   `asset`、`artifact` 与 Job 的 `operation_content` 和资产写路径保持同一锁序：先以
    `FOR KEY SHARE` 锁 `speech_workspaces` 行，再以 `FOR SHARE` 锁目标行，最后插入
    计划行，避免与资产写路径反向加锁而死锁；`voice_revision` 只锁
    `speech_voice_drafts` 行（执行 `FOR UPDATE`、准入 `FOR SHARE`），不触碰 workspace
@@ -66,6 +66,11 @@ deletion_object_storage_unconfigured` 是部署缺口（`retryable=false`）：�
    blocks` 依赖；`operation_content` 固定 Job 的 `status_version` 与请求摘要，活跃 Job
    以自身 `active_execution / blocks` 阻断，引用该 Job 的声音草稿 revision 以
    `persistent_reference / blocks` 阻断，Artifact 与 intent 只进入私有内容快照。
+   实时 TTS 的 `operation_content` 使用公开 Operation ID，公开 revision 为 `1`。双工 TTS 按
+   部署、workspace 和公开 TTS Operation ID 定位该阶段的原尝试、租约与冻结提交。私有快照
+   固定部署、workspace、原操作和尝试、租约、提交以及有序合成单元摘要，双工快照还固定原准入
+   Operation ID 和 TTS 阶段。只有原租约已归还，
+   且原提交有可信停止和资源释放证据或能证明从未派发时，预检才允许确认清理。
    `artifact` 固定内容摘要、对象键与存储版本（Artifact 无 revision 列，公开 revision
    恒为 `1`），把引用该报告的执行证据（`speech_voice_capability_evidence` 的
    `report_artifact_id`）作为 `persistent_reference / blocks` 依赖。`voice_revision`
@@ -163,12 +168,18 @@ revision 的 intent，也不会是 500 或未知结果。这条保证依赖**写
 （`reason=confirmed_deletion`，与保留期到期的 `retention_expired` 可区分）并固定对象
 版本；对象清除是唯一的事务外步骤，由部署注入的对象存储身份执行，失败则账本保持
 `queued/pending`、`result` 为空，不声明成功。对象清除确认后再以同一锁序把资产推进到
-`deleted` 并把内容账本标为 `complete`。`operation_content` 在同一事务内删除
+`deleted` 并把内容账本标为 `complete`。Job 的 `operation_content` 在同一事务内删除
 `speech_job_intents` 行（正文与摘要一起消失，重试无法重放正文，#540），并把 0007 的
 私有命令行按命令形状约束改写成 tombstones（`request_document=NULL`、
 `command_redacted_at_us`、`command_deletion_job_id`、`command_deletion_evidence_digest`、
 版本加一）。执行身份、状态事件、`admission_leases`、结算与 `gateway_*` 事实不属于
 删除范围，也不被改写。
+
+实时 TTS 的 `operation_content` 按资源池、租约、提交的顺序加锁复核原计划。在写入确认账本的
+同一事务内清除原私有提交和每个合成单元的 `request_document`，记录同一删除 ID 与计划摘要。
+Job writer 通过受限函数读取预检摘要和确认清理，无权直接读写合成单元。原公开 Operation、
+调度标识、发送许可、文本摘要与 ACK、停止与预算事实保留。双工确认和恢复重放只清除原 TTS 阶段正文，
+同一准入下的 ASR 和其证据保留。
 
 `artifact` 的对象清除同样在事务外进行：接受时账本 `queued` 并固定对象键与存储版本，
 清除确认后用带身份与摘要条件的 `UPDATE` 把行推进到 `deleted / deleted_at_us`（与 0054
@@ -211,8 +222,8 @@ Workbench 自己的计划删除。删除执行的授权（`deletion_execution_gr
 ### Speech 读面
 
 `GET /v1/nexus/deletions/{deletion_id}` 是 0059 账本的只读投影：它在 `READ ONLY`
-事务里按 `(workspace_id, id)` 读取一行，`status`、`cleanup_state`、`result` 与
-`error` 直接来自该行，不重算计划、不校验计划摘要、不领取对象清除认领、不写任何行，
+事务里按 `(workspace_id, id)` 读取一行，实时 TTS 删除回执也按原计划核对部署。
+`status`、`cleanup_state`、`result` 与 `error` 直接来自账本行。读取不领取对象清除认领、不写任何行，
 也不执行对象清除。因此同一 `deletion_id` 的重复读取不会改变账本，进程重启后由新连接池
 读同一行即得到与重启前逐字节一致的 body（时间戳来自 PostgreSQL，不是进程时钟）。
 账本产生 `queued`（`cleanup_state=pending`、`result=null`）、`succeeded`
@@ -222,8 +233,8 @@ Workbench 自己的计划删除。删除执行的授权（`deletion_execution_gr
 `error` 是 `deletion_target_in_use`，由 0063 的 `error` 列持久化，读面与创建时的
 202 逐字节一致。
 
-路由只需要 `SELECT speech_deletion_ledger`；执行授权组（`deletion_execution_grants`）
-本就包含这条 `SELECT`，读面不需要额外列、额外迁移或写入权限。缺少该 `SELECT` 时进程
+既有资源的回执只需要 `SELECT speech_deletion_ledger`，实时 TTS 回执另需读取计划的部署范围。
+执行授权组（`deletion_execution_grants`）已包含账本 `SELECT`。缺少账本 `SELECT` 时进程
 照常启动，路由返回不可重试的 `503 deletion_not_configured`，不会以空 `200` 或 `404`
 掩盖部署缺口。
 

@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import json
+import uuid
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
+from psycopg.conninfo import make_conninfo
+from psycopg.errors import InsufficientPrivilege
 from tests.integration.test_coordination_foundation import foundation as foundation
 from tests.integration.test_production_admission import AdmissionDatabase
 from tests.integration.test_production_admission import admission_database as admission_database
@@ -18,17 +24,28 @@ from tests.unit.backend.test_tts_durable_intent import plan
 from tests.unit.test_file_tts_artifacts import tts_inputs as tts_inputs
 
 from speechnexus_backend.speech.application.speech_synthesis import SpeechUnavailableError
-from speechnexus_backend.speech.domain.admission import AdmitRecipe, rejected
+from speechnexus_backend.speech.domain.admission import (
+    AdmitRecipe,
+    ApprovedAdmissionRecipe,
+    rejected,
+)
 from speechnexus_backend.speech.domain.speech_synthesis import SpeechFormat
 from speechnexus_backend.speech.infrastructure.admission_codec import (
     business_command_from_value,
     prepare_admission,
 )
+from speechnexus_backend.speech.infrastructure.effective_readiness import readiness_receipt_digest
+from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool, speech_pool
 from speechnexus_backend.speech.infrastructure.qualification_admission_grants import (
     qualification_admission_grants,
+    qualification_authorizer_grants,
 )
 from speechnexus_backend.speech.infrastructure.qualification_admission_postgres import (
     PostgresQualificationAdmission,
+)
+from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
+    readiness_from_document,
+    readiness_to_document,
 )
 from speechnexus_backend.speech.infrastructure.transcription_submit import command_digest
 from speechnexus_backend.speech.infrastructure.tts_admission import (
@@ -42,14 +59,14 @@ pytestmark = pytest.mark.integration
 
 
 class Capture:
-    command: AdmitRecipe
+    command: AdmitRecipe[ApprovedAdmissionRecipe]
 
-    def admit(self, command: AdmitRecipe) -> Any:
+    def admit(self, command: AdmitRecipe[ApprovedAdmissionRecipe]) -> Any:
         self.command = command
         return rejected(command.request.identity, "policy_or_resource_disabled")
 
 
-def _command(admission: AdmissionDatabase) -> AdmitRecipe:
+def _command(admission: AdmissionDatabase) -> AdmitRecipe[ApprovedAdmissionRecipe]:
     pool = admission.runtime.pool
     assert pool is not None
     capture = Capture()
@@ -82,7 +99,7 @@ def _command(admission: AdmissionDatabase) -> AdmitRecipe:
     return AdmitRecipe(request, business, capture.command.approved_recipe)
 
 
-@pytest.mark.parametrize("expiry_case", ["none", "source", "authorization"])
+@pytest.mark.parametrize("expiry_case", ["none", "source", "authorization", "renewed"])
 def test_private_authorized_probe_uses_regular_admission_and_replays(
     admission_database: AdmissionDatabase,
     monkeypatch: pytest.MonkeyPatch,
@@ -200,7 +217,15 @@ def test_private_authorized_probe_uses_regular_admission_and_replays(
         "native_authority": True,
     }
     bundle = _real_tts_bundle(admission, auth, tts_inputs, artifacts)
-    _issue_real_authorization(admission, auth, observation, tts_inputs, bundle, monkeypatch)
+    renewed = expiry_case == "renewed"
+    if renewed:
+        observed = datetime.fromtimestamp(admission.runtime.now() / 1_000_000 - 420, tz=UTC)
+        timestamp = observed.isoformat()
+        observation.update(created_at=timestamp, updated_at=timestamp)
+        observation["native_runtime_evidence"]["observed_at"] = timestamp
+    _issue_real_authorization(
+        admission, auth, observation, tts_inputs, bundle, monkeypatch, renewed
+    )
     missing_native = dict(observation)
     missing_native.pop("native_runtime_evidence")
     db.query(
@@ -238,9 +263,54 @@ def test_private_authorized_probe_uses_regular_admission_and_replays(
         "WHERE authorization_id='auth-test'",
         (json.dumps(auth),),
     )
-    if expiry_case != "none":
+    if expiry_case in {"source", "authorization"}:
         _assert_final_lock_expiry_rolls_back(admission, port, command, expiry_case)
         return
+    if renewed:
+        before = admission.snapshot()
+        tip = db.query(
+            "SELECT previous_receipt_digest,receipt_document,verified_at_us "
+            "FROM engine_readiness_renewals"
+        )[0]
+        receipt = readiness_from_document(tip["receipt_document"])
+        stale = replace(receipt, verified_at_us=receipt.verified_at_us - 360_000_000)
+        wrong_fence = replace(receipt, fencing_token=receipt.fencing_token + 1)
+        change_tip = (
+            "UPDATE engine_readiness_renewals SET previous_receipt_digest=%s,"
+            "receipt_document=%s,verified_at_us=%s"
+        )
+        for predecessor, document, timestamp_us in (
+            (digest, tip["receipt_document"], tip["verified_at_us"]),
+            (tip["previous_receipt_digest"], "{}", tip["verified_at_us"]),
+            (tip["previous_receipt_digest"], readiness_to_document(stale), stale.verified_at_us),
+            (
+                tip["previous_receipt_digest"],
+                readiness_to_document(wrong_fence),
+                receipt.verified_at_us,
+            ),
+        ):
+            db.query(change_tip, (predecessor, document, timestamp_us))
+            assert port.admit_recipe(command).outcome == "rejected"
+            assert admission.snapshot() == before
+        db.query(
+            change_tip,
+            (tip["previous_receipt_digest"], tip["receipt_document"], tip["verified_at_us"]),
+        )
+        db.query(
+            "INSERT INTO runtime_readiness_voids "
+            "(instance_id,instance_generation,observed_generation,reason,void_source,voided_at_us,"
+            "document) VALUES (%s,%s,%s,'generation_mismatch','renewal',%s,'{}')",
+            (
+                stage.instance_id,
+                stage.instance_generation,
+                stage.instance_generation + 1,
+                receipt.verified_at_us,
+            ),
+        )
+        assert port.admit_recipe(command).outcome == "rejected"
+        assert admission.snapshot() == before
+        db.query("DELETE FROM runtime_readiness_voids")
+        assert not db.query("SELECT 1 FROM speech_builtin_voice_probe_admissions")
     with ThreadPoolExecutor(max_workers=2) as executor:
         futures = [executor.submit(port.admit_recipe, command) for _ in range(2)]
         results = [future.result(timeout=10) for future in futures]
@@ -340,7 +410,9 @@ def _assert_final_lock_expiry_rolls_back(
 
 
 def _exercise_original_gateway_recovery(
-    admission: AdmissionDatabase, port: PostgresQualificationAdmission, command: AdmitRecipe
+    admission: AdmissionDatabase,
+    port: PostgresQualificationAdmission,
+    command: AdmitRecipe[ApprovedAdmissionRecipe],
 ) -> Any:
     """Synthetic gateway transport; admission and terminal ledger remain real PostgreSQL."""
     import hashlib
@@ -696,6 +768,29 @@ def _real_tts_bundle(
     }
 
 
+@contextmanager
+def _qualification_issuer(admission: AdmissionDatabase) -> Iterator[tuple[str, SpeechPool]]:
+    db = admission.runtime.foundation.database
+    role = "synthetic_probe_issuer_" + uuid.uuid4().hex[:12]
+    password = "synthetic_qualification_test"
+    db.query(f"""CREATE ROLE "{role}" LOGIN NOINHERIT PASSWORD '{password}'""")
+    try:
+        for grant in qualification_authorizer_grants(db.schema, role):
+            db.query(grant)
+        with closing(
+            speech_pool(
+                make_conninfo(db.url, user=role, password=password),
+                schema=db.schema,
+                max_size=1,
+            )
+        ) as pool:
+            pool.open()
+            yield role, pool
+    finally:
+        db.query(f'DROP OWNED BY "{role}"')
+        db.query(f'DROP ROLE "{role}"')
+
+
 def _issue_real_authorization(
     admission: AdmissionDatabase,
     auth: dict[str, Any],
@@ -703,9 +798,8 @@ def _issue_real_authorization(
     inputs: dict[str, Any],
     bundle: dict[str, bytes],
     monkeypatch: pytest.MonkeyPatch,
+    renewed: bool,
 ) -> None:
-    from datetime import UTC, datetime
-
     from speechnexus_backend.qualification_probe_authorizer import (
         ProbeAuthorizationError,
         _canonical_digest,
@@ -714,14 +808,8 @@ def _issue_real_authorization(
     from speechnexus_backend.settings import Settings
     from speechnexus_backend.speech.domain.publications import PublicationUnavailableError
     from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
-    from speechnexus_backend.speech.infrastructure.qualification_admission_grants import (
-        qualification_authorizer_grants,
-    )
 
     db = admission.runtime.foundation.database
-    role = admission.runtime.foundation.speech_role
-    for grant in qualification_authorizer_grants(db.schema, role):
-        db.query(grant)
     template = {
         "format": "speechnexus-template-v1",
         "template": {
@@ -761,8 +849,6 @@ def _issue_real_authorization(
         "speechnexus_backend.qualification_probe_authorizer.GatewayExecutionClient.from_settings",
         lambda _: Gateway(),
     )
-    assert admission.runtime.pool is not None
-    store = PostgresPublications(admission.runtime.pool, timeout_seconds=10)
     kwargs = {
         "settings": Settings.model_construct(),
         "intent": auth,
@@ -772,18 +858,79 @@ def _issue_real_authorization(
         "model_root": inputs["model_root"],
         **bundle,
     }
-    with pytest.raises(PublicationUnavailableError):
-        issue_probe_authorization(store, **(kwargs | {"report": bundle["report"] + b"x"}))
-    with pytest.raises(ProbeAuthorizationError, match="probe_authorization_unverified"):
-        issue_probe_authorization(
-            store, **(kwargs | {"intent": auth | {"source_approval_id": "unknown-source"}})
+    with _qualification_issuer(admission) as (role, writer_pool):
+        store = PostgresPublications(writer_pool, timeout_seconds=10)
+        with pytest.raises(PublicationUnavailableError):
+            issue_probe_authorization(store, **(kwargs | {"report": bundle["report"] + b"x"}))
+        with pytest.raises(ProbeAuthorizationError, match="probe_authorization_unverified"):
+            issue_probe_authorization(
+                store, **(kwargs | {"intent": auth | {"source_approval_id": "unknown-source"}})
+            )
+        assert not db.query("SELECT 1 FROM speech_builtin_voice_probe_authorizations")
+        if renewed:
+            with pytest.raises(ProbeAuthorizationError, match="probe_authorization_unverified"):
+                issue_probe_authorization(store, **kwargs)
+            assert not db.query("SELECT 1 FROM speech_builtin_voice_probe_authorizations")
+            _seed_renewal(admission, auth, observation["updated_at"])
+            for statement in (
+                "SELECT request_document FROM engine_readiness_renewals",
+                "UPDATE engine_readiness_renewals SET verified_at_us=1",
+                "DELETE FROM runtime_readiness_voids",
+                "UPDATE resource_pools SET fencing_token=9",
+            ):
+                with pytest.raises(InsufficientPrivilege), writer_pool.connection() as connection:
+                    connection.execute(statement)
+        assert issue_probe_authorization(store, **kwargs) == "committed"
+        assert (
+            db.query("SELECT approved_by FROM speech_builtin_voice_probe_authorizations")[0][
+                "approved_by"
+            ]
+            == role
         )
-    assert not db.query("SELECT 1 FROM speech_builtin_voice_probe_authorizations")
-    assert issue_probe_authorization(store, **kwargs) == "committed"
-    assert (
-        db.query("SELECT approved_by FROM speech_builtin_voice_probe_authorizations")[0][
-            "approved_by"
-        ]
-        == role
+        assert issue_probe_authorization(store, **kwargs) == "replayed"
+
+
+def _seed_renewal(
+    admission: AdmissionDatabase, auth: dict[str, Any], initial_timestamp: str
+) -> None:
+    """Project a durable synthetic renewal so both qualification readers use real SQL."""
+    db = admission.runtime.foundation.database
+    instance_key = auth["instance_id"], auth["instance_generation"]
+    prepare = db.query(
+        "SELECT target_node_id,intent_id,readiness_document FROM runtime_instance_intents "
+        "WHERE instance_id=%s AND instance_generation=%s AND action='prepare'",
+        instance_key,
+    )[0]
+    initial_at = int(datetime.fromisoformat(initial_timestamp).timestamp() * 1_000_000)
+    now = admission.runtime.now()
+    initial = replace(
+        readiness_from_document(prepare["readiness_document"]),
+        verified_at_us=initial_at,
+        expires_at_us=now - 1_000_000,
     )
-    assert issue_probe_authorization(store, **kwargs) == "replayed"
+    db.query(
+        "UPDATE engine_instances SET ready_at_us=%s WHERE instance_id=%s "
+        "AND instance_generation=%s",
+        (initial_at, *instance_key),
+    )
+    db.query(
+        "UPDATE runtime_instance_intents SET readiness_document=%s WHERE target_node_id=%s "
+        "AND intent_id=%s",
+        (readiness_to_document(initial), prepare["target_node_id"], prepare["intent_id"]),
+    )
+    renewal = replace(initial, verified_at_us=now, expires_at_us=now + 900_000_000)
+    db.query(
+        "INSERT INTO engine_readiness_renewals (target_node_id,initial_prepare_intent_id,"
+        "renewal_id,instance_id,instance_generation,renewal_seq,previous_receipt_digest,"
+        "request_digest,request_document,receipt_document,verified_at_us) "
+        "VALUES (%s,%s,'synthetic-qualification-renewal',%s,%s,1,%s,%s,'{}',%s,%s)",
+        (
+            prepare["target_node_id"],
+            prepare["intent_id"],
+            *instance_key,
+            readiness_receipt_digest(initial),
+            renewal.evidence_digest,
+            readiness_to_document(renewal),
+            renewal.verified_at_us,
+        ),
+    )

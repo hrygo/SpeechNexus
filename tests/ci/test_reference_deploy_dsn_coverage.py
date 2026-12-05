@@ -307,7 +307,7 @@ INLINE_READERS: dict[str, str] = {
 
 # Settings that exist but are not part of this Compose surface; the runbook must
 # say so instead of leaving a reader to guess whether the key is dead.
-NON_COMPOSE_SETTINGS_KEYS: set[str] = set()
+NON_COMPOSE_SETTINGS_KEYS = {"SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL"}
 
 # The dead-key scan scope. Kept as data so the runbook's own statement of the
 # boundary can be compared with what the scanner actually reads.

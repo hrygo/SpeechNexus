@@ -28,6 +28,7 @@ from speechnexus_backend.speech.domain.operator_attestation import (
     require_registration,
     require_template_identity,
 )
+from speechnexus_backend.speech.domain.owners import REALTIME_TTS_POOL
 from speechnexus_backend.speech.infrastructure.binding_disable_barrier import (
     lock_binding,
     revision_is_disabled,
@@ -300,6 +301,9 @@ def record_operator_attestation(
         )
         domains = json.loads(definition[1])["parameter_domains"]["tts"]
         capabilities = require_capabilities(request.capabilities, domains)
+        realtime_capability = "chunked" in capabilities["modes"]
+        if realtime_capability and registration.pool_id != REALTIME_TTS_POOL:
+            raise OperatorAttestationError("binding_registration_mismatch")
         gateway_policy_digest = require_gateway_evidence(
             gateway_evidence,
             expected={

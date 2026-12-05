@@ -86,7 +86,7 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 | `0087_duplex_tts_deletion` | 既有实时 TTS 删除函数可定位双工的原 TTS 阶段并保留 `EXECUTE` 授权。恢复已接受的双工 TTS 删除需数据库达到此修订或更新版本 |
 | `0088_duplex_tts_cancel` | 持久化原双工 TTS 阶段的取消围栏和首次幂等回执。回退保留已接受的取消与回执 |
 | `0089_realtime_tts_retirement` | 保存原发送单元的退役确认及流末 PCM 水位。回退保留两类事实 |
-| `0090_realtime_qual_profiles` | 加入受管实时资格的 ASR PCM 与 TTS 配置投影。 |
+| `0090_realtime_qual_profiles` | 加入受管实时资格的 ASR PCM 与 TTS 配置投影，保留原公开受管资格与回执。 |
 | `0091_realtime_pcm_observations` | 追加原生 PCM 审计观察。按原运行身份回放资格、网关读取与发布权限。 |
 | `managed_realtime_pcm_approval_grants` | 资格发布者按批准范围读取原生观察并发布受管实时资格。 |
 | `qualification_readiness_reader_grants` | 资格身份按列读取同代有效就绪证据。 |

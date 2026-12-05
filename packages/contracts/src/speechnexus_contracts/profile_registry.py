@@ -21,6 +21,7 @@ PROFILES = frozenset(
 )
 HTTP_PROFILES = frozenset(
     (
+        "realtime_tts_engine",
         "pronunciation_read",
         "pronunciation_sets",
         "voice_catalogue",

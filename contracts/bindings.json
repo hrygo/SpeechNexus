@@ -324,6 +324,13 @@
     }
   },
   "http_surfaces": {
+    "realtime_tts_engine": {
+      "source": "internal/realtime-tts-engine.openapi.yaml",
+      "validate": true,
+      "paths": [
+        "/v1/nexus/realtime-tts/units/{request_id}/retirement"
+      ]
+    },
     "pronunciation_read": {
       "source": "speech-openapi.yaml",
       "validate": true,

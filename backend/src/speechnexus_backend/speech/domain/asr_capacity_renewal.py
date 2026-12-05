@@ -38,7 +38,7 @@ class AsrCapacityRenewal:
         identifier(self.instance_id)
         if str(UUID(self.pod_uid)) != self.pod_uid:
             raise ValueError("ASR capacity renewal needs the original Pod UID")
-        for value in (
+        for digest_value in (
             self.renewal_digest,
             self.base_recipe_digest,
             self.basis_report_digest,
@@ -47,15 +47,15 @@ class AsrCapacityRenewal:
             self.template_digest,
             self.native_evidence_digest,
         ):
-            digest(value)
-        for value in (
+            digest(digest_value)
+        for counter in (
             self.instance_generation,
             self.fencing_token,
             self.memory_limit_bytes,
             self.cpu_limit_millicores,
             self.verified_at_us,
         ):
-            integer(value, minimum=1)
+            integer(counter, minimum=1)
         integer(self.expires_at_us, minimum=self.verified_at_us + 1)
 
     def require_basis(self, recipe: ApprovedAdmissionRecipe, instance_ids: set[str]) -> None:

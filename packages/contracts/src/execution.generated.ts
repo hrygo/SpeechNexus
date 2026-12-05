@@ -29,6 +29,34 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/internal/v1/asr-readiness-observation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verify the running file ASR gateway's native model directory hop
+     * @description The gateway uses the native generation credential and model from the same
+     *     private endpoint as its running file ASR worker. Within one deadline the
+     *     same configured model directory must refuse an anonymous GET with 401 or
+     *     403 and return the configured model on an authenticated GET. The gateway
+     *     samples the observation after both checks. It carries no engine endpoint,
+     *     credential, audio, controller process identity, qualification, or receipt.
+     *     An unavailable worker or an unverified native hop returns 503 with
+     *     control_store_unavailable and retry_transaction. Older gateways may return
+     *     404. Neither response supplies readiness evidence.
+     */
+    get: operations["getAsrReadinessObservation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/internal/v1/tts-readiness-observation": {
     parameters: {
       query?: never;
@@ -333,6 +361,10 @@ export interface components {
       instance_generation: number;
       /** Format: date-time */
       observed_at: string;
+    };
+    AsrReadinessObservation: components["schemas"]["NativeReadinessObservation"] & {
+      /** @constant */
+      pool_id?: "asr-batch";
     };
     TtsReadinessObservation: components["schemas"]["NativeReadinessObservation"] & {
       /** @constant */
@@ -1186,6 +1218,32 @@ export interface operations {
           "application/json": components["schemas"]["ExecutionControlErrorResponse"];
         };
       };
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  getAsrReadinessObservation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fresh observation of this gateway's configured ASR engine hop. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          "Cache-Control": "no-store";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AsrReadinessObservation"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
       503: components["responses"]["ControlUnavailable"];
     };
   };

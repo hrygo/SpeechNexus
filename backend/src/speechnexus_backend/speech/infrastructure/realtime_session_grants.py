@@ -20,6 +20,10 @@ from speechnexus_backend.speech.infrastructure.realtime_cleanup_schema import (
     CLEANUP_UPDATE_COLUMNS,
     realtime_role_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_deferred_tts_sql import (
+    DEFERRED_TTS,
+    DEFERRED_TTS_COLUMNS,
+)
 from speechnexus_backend.speech.infrastructure.realtime_operation_sql import OPERATION_READ_COLUMNS
 from speechnexus_backend.speech.infrastructure.realtime_pcm_observation_schema import (
     MANAGED_PCM_READ_COLUMNS,
@@ -35,6 +39,14 @@ from speechnexus_backend.speech.infrastructure.realtime_tts_cancellation_sql imp
     TTS_CANCELLATION_RECEIPT_COLUMNS,
     TTS_CANCELLATION_RECEIPTS,
     TTS_CANCELLATIONS,
+)
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    ELIGIBLE_TTS_SLOT_WAITERS,
+    TTS_SLOT_ELIGIBLE_COLUMNS,
+    TTS_SLOT_FILE_COLUMNS,
+    TTS_SLOT_REALTIME_COLUMNS,
+    TTS_SLOT_SELECT_COLUMNS,
+    TTS_SLOT_WAITERS,
 )
 
 _SESSIONS = "speech_realtime_sessions"
@@ -62,7 +74,7 @@ SESSION_FULL_READ = frozenset(
 )
 _key_lock = coordination_keyed_lock_privileges()
 _admission_insert, _admission_update = admission_transaction_writes()
-SESSION_READ_COLUMNS = {
+SESSION_CORE_READ_COLUMNS = {
     **OPERATION_READ_COLUMNS,
     **BUILTIN_VOICE_ADMISSION_READ_COLUMNS,
     _SESSIONS: frozenset(_SESSION_COLUMNS.split(", ")),
@@ -72,9 +84,11 @@ SESSION_READ_COLUMNS = {
     TTS_CANCELLATION_RECEIPTS: frozenset(TTS_CANCELLATION_RECEIPT_COLUMNS),
 }
 for _relation, _columns in MANAGED_PCM_READ_COLUMNS.items():
-    SESSION_READ_COLUMNS[_relation] = SESSION_READ_COLUMNS.get(_relation, frozenset()) | _columns
+    SESSION_CORE_READ_COLUMNS[_relation] = (
+        SESSION_CORE_READ_COLUMNS.get(_relation, frozenset()) | _columns
+    )
 
-SESSION_INSERT_COLUMNS = {
+SESSION_CORE_INSERT_COLUMNS = {
     **{table: frozenset(columns) for table, columns in _admission_insert.items()},
     COORDINATION_KEYED_LOCK_TABLE: frozenset(_key_lock["INSERT"]),
     _SESSIONS: frozenset(SESSION_CREATE_COLUMNS),
@@ -83,6 +97,17 @@ SESSION_INSERT_COLUMNS = {
     _CLOSURES: CLEANUP_INSERT_COLUMNS[_CLOSURES],
     TTS_CANCELLATIONS: frozenset(TTS_CANCELLATION_COLUMNS),
     TTS_CANCELLATION_RECEIPTS: frozenset(TTS_CANCELLATION_RECEIPT_COLUMNS),
+}
+SESSION_READ_COLUMNS = {
+    **SESSION_CORE_READ_COLUMNS,
+    DEFERRED_TTS: frozenset(DEFERRED_TTS_COLUMNS),
+    TTS_SLOT_WAITERS: frozenset(TTS_SLOT_SELECT_COLUMNS),
+    ELIGIBLE_TTS_SLOT_WAITERS: frozenset(TTS_SLOT_ELIGIBLE_COLUMNS),
+}
+SESSION_INSERT_COLUMNS = {
+    **SESSION_CORE_INSERT_COLUMNS,
+    DEFERRED_TTS: frozenset(DEFERRED_TTS_COLUMNS),
+    TTS_SLOT_WAITERS: frozenset((*TTS_SLOT_FILE_COLUMNS, *TTS_SLOT_REALTIME_COLUMNS)),
 }
 SESSION_UPDATE_COLUMNS = {
     **{

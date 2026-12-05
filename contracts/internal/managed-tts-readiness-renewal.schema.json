@@ -33,6 +33,7 @@
     },
     "gateway": {
       "oneOf": [
+        { "$ref": "./execution-control.openapi.yaml#/components/schemas/AsrReadinessObservation" },
         { "$ref": "./execution-control.openapi.yaml#/components/schemas/TtsReadinessObservation" },
         { "$ref": "./execution-control.openapi.yaml#/components/schemas/RealtimeReadinessObservation" }
       ]

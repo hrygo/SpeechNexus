@@ -25,6 +25,12 @@ http {
         ":1" https;
     }
 
+    map $request_uri $gateway_raw_path {
+        default $request_uri;
+        "~^(?<readiness_path>/internal/v1/realtime-readiness-observation/(?:asr-realtime|tts-realtime))\?instance_id=[a-z0-9](?:[a-z0-9._-]|%3A){1,126}[a-z0-9]$" $readiness_path;
+        "~^(?<tts_evidence_path>/internal/v1/tts-configuration-evidence)\?pool_id=tts-realtime$" $tts_evidence_path;
+    }
+
     upstream execution_gateway {
         server 127.0.0.1:8010;
     }
@@ -50,9 +56,9 @@ http {
         proxy_request_buffering off;
 
         set $realtime_recovery 0;
-        # Locations use a normalized URI. Require the same raw path, without
-        # a query string, to preserve the private clients' on-wire contract.
-        if ($request_uri != $uri) { return 404; }
+        # Locations use a normalized URI. Match the raw path and forward only
+        # the explicitly allowed query shapes.
+        if ($gateway_raw_path != $uri) { return 404; }
 
         location = /internal/v1/executions/realtime/prepare {
             if ($request_method != POST) { return 404; }
@@ -85,6 +91,14 @@ http {
         }
 
         location ~ ^/internal/v1/realtime-readiness-observation/(asr-realtime|tts-realtime)$ {
+            if ($request_method != GET) { return 404; }
+            if ($http_upgrade != "") { return 400; }
+            proxy_pass http://execution_gateway;
+            proxy_read_timeout 8s;
+        }
+
+        location = /internal/v1/tts-configuration-evidence {
+            if ($args = "") { return 404; }
             if ($request_method != GET) { return 404; }
             if ($http_upgrade != "") { return 400; }
             proxy_pass http://execution_gateway;

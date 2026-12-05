@@ -177,11 +177,18 @@ def _seed_native_ready(ledger: _RealtimeLedger) -> None:
 
 
 @pytest.fixture
-def catalog(database: Database, tmp_path: Path) -> tuple[RealtimeTtsAdmission, _RealtimeLedger]:
+def catalog(
+    database: Database, tmp_path: Path, request: pytest.FixtureRequest
+) -> tuple[RealtimeTtsAdmission, _RealtimeLedger]:
     database.admin.execute(
         sql.SQL("SET search_path TO {}, pg_catalog").format(sql.Identifier(database.schema))
     )
-    ledger = _RealtimeLedger(database.admin, database.schema, realtime_voice_mode="chunked")
+    ledger = _RealtimeLedger(
+        database.admin,
+        database.schema,
+        realtime_voice_mode="chunked",
+        realtime_binding_text_limit=getattr(request, "param", 400),
+    )
     _seed_profile(database, ledger)
     _seed_native_ready(ledger)
     for grant in realtime_session_grants(database.schema, database.role):

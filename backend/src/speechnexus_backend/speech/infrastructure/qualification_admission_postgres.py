@@ -50,7 +50,9 @@ class PostgresQualificationAdmission(PostgresAdmissionTransactions):
         super().__init__(*args, **kwargs)
         self._authorization_id = authorization_id
 
-    def _record_settlement(self, cursor: _DeadlineCursor, prepared: PreparedAdmission) -> None:
+    def _record_settlement(
+        self, cursor: _DeadlineCursor, prepared: PreparedAdmission, *, new: bool
+    ) -> None:
         # _admit already verified the exact authorization and command on this
         # transaction; replay is idempotently checked by the shared helper.
         body = json.loads(prepared.command.business_command.document)

@@ -5,7 +5,7 @@ import logging
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, suppress
 from dataclasses import dataclass
-from typing import Protocol, runtime_checkable
+from typing import Any, Protocol, runtime_checkable
 from uuid import uuid4
 
 from speechnexus_contracts.execution_stream_models import ExecutionStreamControlEvent, StreamOpened
@@ -20,11 +20,13 @@ from speechnexus_backend.speech.domain.realtime_sessions import (
     RealtimeSessionStore,
     RealtimeStreamHandoff,
     RealtimeTtsCancellation,
+    RealtimeTtsSlotWaitingError,
     SessionConflictError,
     SessionNotFoundError,
     SessionOutcomeUnknownError,
     SessionRejectedError,
     SessionUnavailableError,
+    deferred_tts_connection_id,
 )
 from speechnexus_portable_sql.clock import to_epoch_us
 
@@ -62,6 +64,17 @@ class RealtimeStreamStore(RealtimeSessionStore, Protocol):
     def request_disconnect(
         self, deployment_id: str, session_id: str, connection_id: str
     ) -> RealtimeSession: ...
+
+
+@runtime_checkable
+class DeferredDuplexTtsStore(Protocol):
+    def begin_duplex_tts(
+        self, deployment_id: str, session_id: str, connection_id: str, command: dict[str, Any]
+    ) -> RealtimeSession: ...
+
+    def finish_duplex_tts(
+        self, deployment_id: str, session_id: str, connection_id: str
+    ) -> None: ...
 
 
 class RealtimeExecutionStream(Protocol):
@@ -185,6 +198,51 @@ class RealtimePublicStream:
             self._store.cancel, self._deployment_id, session_id, mode, None
         )
 
+    async def begin_duplex_tts(
+        self, parent: RealtimePublicConnection, command: dict[str, Any]
+    ) -> RealtimeSession:
+        store = self._store
+        if (
+            not isinstance(store, DeferredDuplexTtsStore)
+            or not parent.session.plan.defers_duplex_tts
+        ):
+            raise RealtimePublicStreamError("Deferred duplex speech is unavailable")
+        return await run_in_threadpool(
+            store.begin_duplex_tts,
+            self._deployment_id,
+            parent.session.session_id,
+            parent.admission.connection_id,
+            command,
+        )
+
+    async def finish_duplex_tts(
+        self, parent: RealtimePublicConnection, child: RealtimePublicConnection
+    ) -> None:
+        store = self._store
+        if (
+            not isinstance(store, DeferredDuplexTtsStore)
+            or not parent.session.plan.defers_duplex_tts
+        ):
+            raise RealtimePublicStreamError("Deferred duplex speech is unavailable")
+        await run_in_threadpool(
+            store.finish_duplex_tts,
+            self._deployment_id,
+            parent.session.session_id,
+            parent.admission.connection_id,
+        )
+        child.close_requested = True
+
+    @asynccontextmanager
+    async def open_duplex_tts(
+        self, child: RealtimeSession
+    ) -> AsyncIterator[RealtimePublicConnection]:
+        if child.deployment_id != self._deployment_id or not child.plan.supports_public_tts:
+            raise RealtimePublicStreamError("Invalid private duplex TTS session")
+        async with self._open_address(
+            child, deferred_tts_connection_id(child.session_id)
+        ) as active:
+            yield active
+
     def _reserve(self, address: tuple[str, str, str]) -> RealtimeConnectionAdmission:
         try:
             return self._store.reserve_connection(*address)
@@ -192,11 +250,26 @@ class RealtimePublicStream:
             # Recover only the original generated connection, without another admission.
             return self._store.query_connection(*address)
 
+    async def _reserve_when_available(
+        self, address: tuple[str, str, str]
+    ) -> RealtimeConnectionAdmission:
+        while True:
+            reserving = asyncio.create_task(run_in_threadpool(self._reserve, address))
+            try:
+                return await asyncio.shield(reserving)
+            except RealtimeTtsSlotWaitingError:
+                await asyncio.sleep(0.25)
+            except asyncio.CancelledError:
+                # A worker can still commit. Observe the original write before disconnection.
+                with suppress(SessionConflictError, SessionRejectedError, SessionUnavailableError):
+                    await asyncio.shield(reserving)
+                raise
+
     @asynccontextmanager
     async def _open_execution(
         self, session: RealtimeSession, handoff: RealtimeStreamHandoff
     ) -> AsyncIterator[RealtimeExecutionLanes]:
-        duplex = session.plan.supports_public_duplex
+        duplex = session.plan.supports_public_duplex and not session.plan.defers_duplex_tts
         if session.plan.has_public_asr_preview:
             if not isinstance(self._gateway, RealtimeAsrPreviewGateway):
                 raise RealtimePublicStreamError("Gateway has no ASR preview transport")
@@ -224,23 +297,23 @@ class RealtimePublicStream:
         if session.plan.has_public_asr_preview:
             if not isinstance(self._gateway, RealtimeAsrPreviewGateway):
                 raise RealtimePublicStreamError("Gateway has no ASR preview transport")
-        elif session.plan.supports_public_duplex and not isinstance(
-            self._gateway, RealtimeDuplexExecutionGateway
+        elif (
+            session.plan.supports_public_duplex
+            and not session.plan.defers_duplex_tts
+            and not isinstance(self._gateway, RealtimeDuplexExecutionGateway)
         ):
             raise RealtimePublicStreamError("Gateway has no realtime duplex transport")
-        connection_id = "conn-" + uuid4().hex
+        async with self._open_address(session, "conn-" + uuid4().hex) as active:
+            yield active
+
+    @asynccontextmanager
+    async def _open_address(
+        self, session: RealtimeSession, connection_id: str
+    ) -> AsyncIterator[RealtimePublicConnection]:
         address = (self._deployment_id, session.session_id, connection_id)
         current: RealtimePublicConnection | None = None
-        reserving = asyncio.create_task(run_in_threadpool(self._reserve, address))
         try:
-            try:
-                admission = await asyncio.shield(reserving)
-            except asyncio.CancelledError:
-                # The worker thread may still commit the pin after the handshake times out.
-                # Wait for that original write before checking whether the pin needs cleanup.
-                with suppress(SessionConflictError, SessionRejectedError, SessionUnavailableError):
-                    await asyncio.shield(reserving)
-                raise
+            admission = await self._reserve_when_available(address)
             handoff = await run_in_threadpool(self._store.read_stream_handoff, *address)
             if (
                 admission.connection_id != connection_id

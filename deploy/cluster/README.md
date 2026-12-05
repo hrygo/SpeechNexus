@@ -232,6 +232,20 @@ python3 deploy/images/verify-image-inventory.py --live --expect-context <你的�
 `artifact-retention` 与三个 CronJob 还停在 `089fb9f9-r1`——两面同 tag 判据 2 满足，判据 4 不满足。
 统一到 `675a5821-r1` 后 `kubectl diff -f` 对 `api.yaml`、`workers.yaml`、`workbench.yaml` 均为空。
 
+### 独立文件 ASR 与 Vivian 共享槽
+
+文件转写 API 和结算 worker 使用 `SPEECHNEXUS_TRANSCRIPTION_GATEWAY_BASE_URL` 指定文件 ASR 网关。
+沿用部署的组件凭据。专用 HTTP 入口需要为其确切 origin 设置
+`SPEECHNEXUS_TRANSCRIPTION_GATEWAY_ALLOW_PLAINTEXT_ORIGIN`。
+未配置专用地址的部署沿用公共执行网关。文件 ASR 同代就绪续期向专用网关读取
+`/internal/v1/asr-readiness-observation`，并和原 Pod 的控制器观察配对。
+
+同一 Vivian 实例承接同步 WAV 与实时 PCM 时，两个 API 使用已批准的同一 TTS 绑定和单槽，
+并启用 `SPEECHNEXUS_SPEECH_SHARED_TTS_SLOT_ENABLED=true`。同步和实时 TTS 按原请求入队。
+共享槽双工先准入 ASR，收到 `nexus.tts.start` 时再原子准入完整 TTS 操作。未获得 TTS 租约的取消
+保留原排队证据。已获得租约的操作在停止确认后归还。变更前依照
+[未发布迁移清单](../../docs/releases/unreleased.md#1-数据库迁移)安装 `0092`、`0093` 并重放授权。
+
 ## 发布步骤（可照抄）
 
 一次整面发布按这个顺序做完；漏掉第 3 步的目录同步会以「网关起不来」的形式失败（2026-12-01 现场：
@@ -275,6 +289,9 @@ curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_AD
 
 判据见上一节「两面同 tag 是装配判据」五条与 `verify-image-inventory.py --live`；镜像摘要两个口径
 （containerd 与 docker）都要记进 `deploy/cluster/image-inventory.json`。
+宿主 `image_parity` 从运行容器的 Compose 标签读取原 `-f` 和 `--env-file` 顺序，
+只保留每个服务解析出的镜像引用。有效 Compose 引用与实跑引用分别核对
+`versions.env` 默认值或具名 `WORKLOAD_IMAGE_PINS`。读取不到已运行服务的配置会点名失败。
 启用或停用文件 TTS 时，应用、派发和网关的切换顺序见[同段发布的启停约束](#文件-tts-装配与切换)。
 
 ## 宿主重启无需人工动作

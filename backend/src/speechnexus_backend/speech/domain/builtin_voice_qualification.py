@@ -221,13 +221,19 @@ class BuiltinVoiceFacts:
     def _require_managed_pcm(v: dict[str, Any]) -> None:
         authority = v["managed_realtime_pcm"]
         caps = managed_pcm_capabilities()
+        public_caps = v["public_document"].get("capabilities")
+        public_limit = (
+            public_caps.get("max_input_codepoints") if isinstance(public_caps, dict) else None
+        )
         if (
             type(authority) is not dict
             or set(authority) != {"fencing_token", "observations"}
             or not isinstance(authority["fencing_token"], str)
             or not _DIGITS.fullmatch(authority["fencing_token"])
             or v["qualified_capabilities"] != caps
-            or v["public_document"].get("capabilities") != caps
+            or type(public_limit) is not int
+            or not 1 <= public_limit <= caps["max_input_codepoints"]
+            or public_caps != {**caps, "max_input_codepoints": public_limit}
         ):
             raise ValueError("invalid managed PCM qualification facts")
         observations = authority["observations"]

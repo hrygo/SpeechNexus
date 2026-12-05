@@ -21,6 +21,7 @@ from psycopg import sql
 
 from speechnexus_backend.speech.infrastructure.admission_grants import (
     binding_disable_admission_grants,
+    shared_tts_slot_grants,
 )
 from speechnexus_backend.speech.infrastructure.artifact_schema import (
     artifact_reader_grants,
@@ -103,6 +104,9 @@ from speechnexus_backend.speech.infrastructure.realtime_tts_text_schema import (
 from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
     gateway_realtime_tts_unit_grants,
 )
+from speechnexus_backend.speech.infrastructure.runtime_budget_amendment import (
+    runtime_budget_amendment_grants,
+)
 from speechnexus_backend.speech.infrastructure.runtime_observation_sql import (
     managed_runtime_prepare_grants,
     managed_runtime_stop_grants,
@@ -161,16 +165,38 @@ _scoped_roles = {
         "SPEECHNEXUS_MANAGED_RENEWAL_ROLE_PASSWORD",
         readiness_renewal_writer_grants,
     ),
+    "--managed-budget-only": (
+        "sn_managed_runtime_budget",
+        "SPEECHNEXUS_MANAGED_BUDGET_ROLE_PASSWORD",
+        runtime_budget_amendment_grants,
+    ),
 }
 _scope = _arguments.add_mutually_exclusive_group()
-_PCM_EVIDENCE_REPLAY = "--realtime-pcm-evidence-grants-only"
-_scope.add_argument(
-    _PCM_EVIDENCE_REPLAY,
-    dest="scope",
-    action="store_const",
-    const=_PCM_EVIDENCE_REPLAY,
-    help="replay PCM evidence grants for the existing qualification writer and voice publisher",
-)
+_grant_replays = {
+    "--realtime-pcm-evidence-grants-only": (
+        "realtime PCM evidence",
+        (
+            ("sn_qualification_writer", managed_realtime_pcm_approval_grants),
+            ("sn_builtin_voice_publisher", builtin_publisher_grants),
+        ),
+    ),
+    "--shared-tts-slot-grants-only": (
+        "shared TTS slot",
+        (
+            ("sn_api", shared_tts_slot_grants),
+            ("sn_realtime_session", realtime_session_grants),
+            ("sn_realtime_cleanup", realtime_cleanup_grants),
+        ),
+    ),
+}
+for _flag, (_label, _roles) in _grant_replays.items():
+    _scope.add_argument(
+        _flag,
+        dest="scope",
+        action="store_const",
+        const=_flag,
+        help=f"replay {_label} grants for the existing roles",
+    )
 for _flag, _role_spec in _scoped_roles.items():
     _scope.add_argument(
         _flag,
@@ -181,23 +207,20 @@ for _flag, _role_spec in _scoped_roles.items():
     )
 _options = _arguments.parse_args()
 
-if _options.scope == _PCM_EVIDENCE_REPLAY:
-    evidence_roles = (
-        ("sn_qualification_writer", managed_realtime_pcm_approval_grants),
-        ("sn_builtin_voice_publisher", builtin_publisher_grants),
-    )
+if _options.scope in _grant_replays:
+    label, replay_roles = _grant_replays[_options.scope]
     with psycopg.connect(os.environ["SN_ADMIN_DSN"]) as conn:
         missing = [
             role
-            for role, _ in evidence_roles
+            for role, _ in replay_roles
             if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None
         ]
         if missing:
             raise SystemExit("missing roles: " + ", ".join(missing))
-        for role, grants in evidence_roles:
+        for role, grants in replay_roles:
             for statement in grants(schema, role):
                 conn.execute(statement)
-    print("realtime PCM evidence grants replayed")
+    print(f"{label} grants replayed")
     raise SystemExit(0)
 
 if _options.scope:
@@ -375,6 +398,7 @@ with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as conn:
         *disable_coordinator_grants(schema, "sn_disable_scan"),
         *disable_settlement_grants(schema, "sn_disable_settle"),
         *binding_disable_admission_grants(schema, "sn_api"),
+        *shared_tts_slot_grants(schema, "sn_api"),
     ):
         conn.execute(statement)
     for statement in artifact_retention_grants(schema, "sn_artifact_retention"):

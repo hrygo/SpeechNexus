@@ -1,9 +1,12 @@
 """Default file-TTS composition, explicit bounds and lifecycle; no model or network."""
 
+import asyncio
 import json
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -42,6 +45,116 @@ def test_valid_deployment_is_one_explicit_snapshot(tmp_path: Path) -> None:
     assert target.pool_id == "tts-batch"
     assert target.binding_revision_id == "binding-tts"
     assert create_app(settings=configured(tmp_path, path)).state is not None
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [None, "separate-qualification", "no-realtime", "generation", "port", "speaker", "credential"],
+)
+async def test_shared_file_tts_requires_the_same_realtime_native_target(
+    tmp_path: Path, fault: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dataclasses import replace
+
+    from speechnexus_gateway import file_tts_runtime
+    from speechnexus_gateway.domain.submission import InvalidExecutionRequestError
+    from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget
+    from speechnexus_gateway.infrastructure.vllm_tts import VllmTtsSynthesizer
+    from tests.unit.gateway.test_file_tts_command import tts_request
+
+    path, document = write_tts_configuration(
+        tmp_path / "deployment",
+        target=RealtimeTtsExecutionTarget(
+            "node-1", "gateway-1", "tts-realtime", "instance-tts", 1, "binding-tts"
+        ),
+    )
+    document["shared_realtime_slot"] = True
+    document["tts_policy"]["engine_format"] = "pcm"
+    path.write_text(json.dumps(document))
+    realtime = tmp_path / "realtime.json"
+    realtime.write_text(
+        json.dumps(
+            {
+                "protocol": "realtime_tts_v1",
+                "controlled_endpoint_file": document["controlled_endpoint_file"],
+                "tts_policy": {**document["tts_policy"], "engine_format": "pcm"},
+                "builtin_voice_binding": document["builtin_voice_binding"],
+            }
+        )
+    )
+    realtime.chmod(0o600)
+    if fault in ("generation", "port", "credential"):
+        alternate = tmp_path / "alternate.json"
+        value = json.loads(
+            await asyncio.to_thread(Path(document["controlled_endpoint_file"]).read_text)
+        )
+        if fault == "generation":
+            value["target"]["instance_generation"] = 2
+        elif fault == "port":
+            value["port"] += 1
+        else:
+            value["bearer_token"] = "b" * 64
+        alternate.write_text(json.dumps(value))
+        alternate.chmod(0o600)
+        realtime.write_text(
+            json.dumps(
+                {**json.loads(realtime.read_text()), "controlled_endpoint_file": str(alternate)}
+            )
+        )
+    if fault == "speaker":
+        raw = json.loads(realtime.read_text())
+        raw["tts_policy"]["voice"] = "Serena"
+        raw["builtin_voice_binding"]["native_speaker_id"] = "Serena"
+        realtime.write_text(json.dumps(raw))
+    if fault == "separate-qualification":
+        raw = json.loads(realtime.read_text())
+        raw["builtin_voice_binding"].update(
+            voice_id="voice-demo-pcm", voice_revision="2", voice_revision_id="voice-pcm-rev-2"
+        )
+        realtime.write_text(json.dumps(raw))
+    settings = configured(tmp_path, path).model_copy(
+        update={"realtime_tts_config_file": None if fault == "no-realtime" else realtime}
+    )
+    if fault not in (None, "separate-qualification"):
+        with pytest.raises(ValueError, match="same native target and builtin voice"):
+            create_app(settings=settings)
+        return
+
+    assert create_app(settings=settings).state is not None
+    file_tts = load_file_tts_configuration(settings)
+    assert file_tts is not None
+    request = tts_request()
+    identity = replace(
+        request.identity, pool_id="tts-realtime", gateway_id="gateway-1", host_node_id="node-1"
+    )
+    sent: list[httpx.Request] = []
+
+    def native(req: httpx.Request) -> httpx.Response:
+        sent.append(req)
+        return httpx.Response(
+            200,
+            headers={
+                "content-type": "audio/pcm",
+                "x-audio-sample-rate": "24000",
+                "x-audio-channels": "1",
+            },
+            content=b"\x01\x00" * 2400,
+        )
+
+    monkeypatch.setattr(
+        file_tts_runtime,
+        "VllmTtsSynthesizer",
+        partial(VllmTtsSynthesizer, transport=httpx.MockTransport(native)),
+    )
+    command = file_tts.execution()
+    for wrong in (replace(identity, instance_generation=2), replace(identity, pool_id="tts-batch")):
+        with pytest.raises(InvalidExecutionRequestError):
+            command.validate_request(replace(request, identity=wrong))
+    assert not sent
+    result = await command.synthesize(replace(request, identity=identity), cancelled=lambda: False)
+    assert result.duration_ms == 100
+    assert len(sent) == 1 and sent[0].url.path == "/v1/audio/speech"
+    assert sent[0].headers["authorization"] == "Bearer " + "a" * 64
 
 
 @pytest.mark.parametrize(

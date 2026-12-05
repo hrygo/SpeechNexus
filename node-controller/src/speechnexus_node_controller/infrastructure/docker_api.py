@@ -67,6 +67,7 @@ class ContainerState:
     image_id: str | None = None
     started_at: str | None = None
     restarting: bool = False
+    nano_cpus: int | None = None
 
 
 class DockerEngineApi(Protocol):
@@ -216,6 +217,7 @@ class DockerApi:
             memory_peak_bytes=_memory_peak(statistics),
             memory_limit_bytes=host_config.get("Memory"),
             memory_swap_limit_bytes=host_config.get("MemorySwap"),
+            nano_cpus=host_config.get("NanoCpus"),
             network_mode=host_config.get("NetworkMode"),
             command=(
                 tuple(config["Cmd"])

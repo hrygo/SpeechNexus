@@ -167,6 +167,7 @@ class Ledger:
         schema: str,
         *,
         realtime_voice_mode: Literal["chunked", "complete"] | None = None,
+        realtime_binding_text_limit: int = 400,
     ) -> None:
         self.db = db
         self.schema = schema
@@ -253,7 +254,7 @@ class Ledger:
                 "supports_instructions": False,
                 "supports_speed": False,
                 "speed_range": {"minimum": 1.0, "maximum": 1.0},
-                "max_input_codepoints": 400,
+                "max_input_codepoints": realtime_binding_text_limit,
                 "supports_seed": False,
             }
             definition["parameter_domains"] = {}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import socket
 from collections.abc import Iterator
+from dataclasses import replace
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -80,6 +81,21 @@ def test_prepare_creates_one_container_for_the_generation() -> None:
     assert observation.observed_instance_state is ObservedInstanceState.READY
     assert observation.native_runtime_evidence is None
     assert len(engine.created) == 1
+
+
+def test_docker_requires_the_approved_cpu_limit() -> None:
+    engine = _engine()
+    template = replace(build_template(), initial_cpu_limit_millicores=400)
+    request = build_request()
+
+    ready = _runtime(engine).prepare(request, template)
+    assert ready.observed_instance_state is ObservedInstanceState.READY
+    assert engine.created[0].host_config["NanoCpus"] == 400_000_000
+
+    engine.created[0].host_config.pop("NanoCpus")
+    observed = _runtime(engine).inspect(request, template)
+    assert observed is not None
+    assert observed.observed_instance_state is ObservedInstanceState.QUARANTINED
 
 
 def test_prepare_reuses_the_container_instead_of_creating_a_second_one() -> None:

@@ -160,6 +160,11 @@ class ComputeRealtimeTLSRecoveryTests(unittest.TestCase):
         realtime = f"{base}/realtime"
         recovery = f"{realtime}/{intent}/recovery"
         abort = f"{realtime}/{intent}/abort-intents"
+        readiness = "/internal/v1/realtime-readiness-observation"
+        tts_ready = f"{readiness}/tts-realtime"
+        asr_ready = f"{readiness}/asr-realtime"
+        tts_evidence = "/internal/v1/tts-configuration-evidence"
+        pcm_evidence = f"{tts_evidence}?pool_id=tts-realtime"
         for method, path, headers, expected, proto in (
             ("GET", recovery, {"Accept": RECOVERY_ACCEPT}, 200, "https"),
             ("POST", abort, {}, 200, "https"),
@@ -170,6 +175,26 @@ class ComputeRealtimeTLSRecoveryTests(unittest.TestCase):
             ("GET", recovery, {"Accept": f"{RECOVERY_ACCEPT}, */*"}, 404, None),
             ("GET", recovery + "?x=1", {"Accept": RECOVERY_ACCEPT}, 404, None),
             ("POST", abort.replace("/submit", "/%73ubmit"), {}, 404, None),
+            ("GET", tts_ready, {}, 200, None),
+            ("GET", f"{tts_ready}?instance_id=instance-tts-vivian-shared", {}, 200, None),
+            ("GET", f"{asr_ready}?instance_id=instance%3Aasr-review", {}, 200, None),
+            ("GET", f"{tts_ready}?instance_id=one&instance_id=two", {}, 404, None),
+            ("GET", f"{tts_ready}?instance_id=one&extra=two", {}, 404, None),
+            ("GET", f"{tts_ready}?instance_id=one%2Ftwo", {}, 404, None),
+            ("GET", f"{readiness}/%74ts-realtime?instance_id=instance-one", {}, 404, None),
+            ("GET", pcm_evidence, {}, 200, None),
+            ("GET", tts_evidence, {}, 404, None),
+            ("GET", f"{tts_evidence}?pool_id=tts-batch", {}, 404, None),
+            ("GET", f"{pcm_evidence}&pool_id=tts-batch", {}, 404, None),
+            (
+                "GET",
+                pcm_evidence.replace("/tts-configuration", "/%74ts-configuration"),
+                {},
+                404,
+                None,
+            ),
+            ("GET", pcm_evidence, {"Upgrade": "websocket"}, 400, None),
+            ("POST", pcm_evidence, {}, 404, None),
             ("GET", recovery, {"Accept": RECOVERY_ACCEPT, "Upgrade": "websocket"}, 400, None),
             ("POST", abort, {"Upgrade": "websocket"}, 400, None),
             ("GET", f"{base}/{intent}", {"Accept": RECOVERY_ACCEPT}, 404, None),

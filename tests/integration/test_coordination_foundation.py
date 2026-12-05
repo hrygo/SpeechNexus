@@ -332,7 +332,7 @@ def test_declared_coordination_schema_is_exactly_what_the_migrations_build(
     """声明集合与迁移建出的真库必须双向相等,授权面从声明面派生。
 
     声明集合来自它仅有的两个真实来源(`tests/support/coordination_declarations.py`):
-    `*_schema.py` 的 `*_DDL` 求值文本,以及迁移里直接写出表名的 `CREATE TABLE`。这条用例不再
+    `*_schema.py` 的 `*_DDL` 求值文本,以及迁移内联 CREATE 的关系名。这条用例不再
     手写任何表名集合 —— 上一版有 11 个手写集合与 17 项连续减法,每加一张表就漏一次(#1217)。
 
     方向:
@@ -362,14 +362,14 @@ def test_declared_coordination_schema_is_exactly_what_the_migrations_build(
 
     if db.dialect == "postgresql":
         assert declared <= actual, (
-            "declared in a *_DDL or in a migration's inline CREATE TABLE but missing from the "
+            "declared in a *_DDL or in a migration's inline CREATE but missing from the "
             f"migrated database (run the migration): {sorted(declared - actual)}"
         )
         undeclared = actual - declared - FRAMEWORK_OBJECTS
         assert not undeclared, (
             "the migrated database holds objects no declaration source names: "
             f"{sorted(undeclared)} — either add the declaration or, if a migration built it, "
-            "make the migration's inline CREATE TABLE the declaration"
+            "make the migration's inline CREATE the declaration"
         )
     else:
         # 单向:MySQL 的库由 DDL 元组按需建出来,不是迁移链的产物。

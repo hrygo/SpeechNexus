@@ -19,9 +19,9 @@ from speechnexus_backend.speech.infrastructure.realtime_pcm_observation_schema i
     managed_pcm_reader_grants,
 )
 from speechnexus_backend.speech.infrastructure.realtime_session_grants import (
+    SESSION_CORE_INSERT_COLUMNS,
+    SESSION_CORE_READ_COLUMNS,
     SESSION_FULL_READ,
-    SESSION_INSERT_COLUMNS,
-    SESSION_READ_COLUMNS,
     SESSION_UPDATE_COLUMNS,
 )
 from speechnexus_backend.speech.infrastructure.realtime_tts_profile_schema import (
@@ -110,8 +110,8 @@ PROBE_FULL_READ = SESSION_FULL_READ | {
     "speech_publication_installation",
 }
 PROBE_READ_COLUMNS = {
-    **SESSION_READ_COLUMNS,
-    "submit_intents": SESSION_READ_COLUMNS["submit_intents"]
+    **SESSION_CORE_READ_COLUMNS,
+    "submit_intents": SESSION_CORE_READ_COLUMNS["submit_intents"]
     | {
         "operation_id",
         "attempt_id",
@@ -121,7 +121,7 @@ PROBE_READ_COLUMNS = {
     },
 }
 PROBE_INSERT_COLUMNS = {
-    **SESSION_INSERT_COLUMNS,
+    **SESSION_CORE_INSERT_COLUMNS,
     "speech_builtin_voice_probe_admissions": frozenset(
         {"authorization_id", "operation_id", "attempt_id", "request_digest"}
     ),

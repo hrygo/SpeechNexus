@@ -177,7 +177,7 @@ async def test_loopback_startup_failure_reclaims_socket_and_background_task(
         probe.bind(("127.0.0.1", failed.port))
 
 
-def _recipe(path: Path, expiry_us: int) -> None:
+def _recipe(path: Path, expiry_us: int, *, voice_revision: int | None = None) -> None:
     data = _document()
     data.pop("asr")
     data.pop("binding_publication_id")
@@ -197,6 +197,8 @@ def _recipe(path: Path, expiry_us: int) -> None:
         },
         runtime_plan=asdict(PLAN),
     )
+    if voice_revision is not None:
+        data["voice_revision_pin"] = {"voice_id": "voice-vivian", "revision": voice_revision}
     data["recipe_digest"] = (
         "sha256:"
         + hashlib.sha256(
@@ -353,6 +355,75 @@ def _voice(admission: AdmissionDatabase, *, audio_format: str = "pcm") -> None:
         db.query(grant)
 
 
+def test_synchronous_tts_pins_survive_catalogue_advance_and_respect_revocation(
+    admission_database: AdmissionDatabase, tmp_path: Path
+) -> None:
+    from speechnexus_backend.speech.infrastructure.qualified_speech_facts_postgres import (
+        QualifiedPostgresSpeechFacts,
+    )
+    from speechnexus_backend.speech.infrastructure.tts_recipe import load_tts_recipe
+
+    _voice(admission_database)
+    db = admission_database.runtime.foundation.database
+    pool = admission_database.runtime.pool
+    assert pool is not None
+    expiry = admission_database.runtime.now() + 60_000_000
+    pinned_path = tmp_path / "pinned-tts.json"
+    unpinned_path = tmp_path / "unpinned-tts.json"
+    _recipe(pinned_path, expiry, voice_revision=1)
+    _recipe(unpinned_path, expiry)
+    pinned = QualifiedPostgresSpeechFacts(pool, load_tts_recipe(pinned_path))
+    unpinned = QualifiedPostgresSpeechFacts(pool, load_tts_recipe(unpinned_path))
+
+    next_key = "sha256:" + "c" * 64
+    db.query(
+        "INSERT INTO speech_binding_commands "
+        "(key_digest,binding_id,document_version,intent_json,request_digest) "
+        "VALUES (%s,'asr-quality',1,'{}',%s)",
+        (next_key, next_key),
+    )
+    db.query(
+        "INSERT INTO speech_binding_revisions (binding_id,revision,revision_id,key_digest,"
+        "document_version,definition_json,definition_digest,request_digest,created_at_us) "
+        "SELECT binding_id,'2','binding-next',%s,document_version,definition_json,"
+        "definition_digest,%s,2 FROM speech_binding_revisions "
+        "WHERE revision_id='binding-test'",
+        (next_key, next_key),
+    )
+    db.query(
+        "INSERT INTO speech_publications VALUES "
+        "('binding','asr-quality','2','binding-next',2),('voice','voice-vivian','2','voice-rev-2',2)"
+    )
+    db.query(
+        "UPDATE speech_publication_heads SET revision='2',revision_id='binding-next' "
+        "WHERE kind='binding' AND object_id='asr-quality'"
+    )
+    db.query(
+        "UPDATE speech_publication_heads SET revision='2',revision_id='voice-rev-2' "
+        "WHERE kind='voice' AND object_id='voice-vivian'"
+    )
+
+    assert pinned.has_qualified_voice()
+    original_binding = pinned.latest_binding("asr-quality")
+    original_voice = pinned.latest_publication("voice", "voice-vivian")
+    next_binding = unpinned.latest_binding("asr-quality")
+    assert (
+        original_binding is not None and original_binding.publication.revision_id == "binding-test"
+    )
+    assert next_binding is not None and next_binding.publication.revision_id == "binding-next"
+    assert original_voice is not None and original_voice.revision_id == "voice-rev-1"
+    assert unpinned.latest_publication("voice", "voice-vivian") is None
+    assert pinned.publication("voice", "voice-vivian", 2) is None
+
+    db.query(
+        "UPDATE speech_builtin_voice_qualification_provenance "
+        "SET source_kind='unverified',evidence_kind='absent',probe_authorization_id=NULL "
+        "WHERE voice_id='voice-vivian' AND revision='1'"
+    )
+    assert pinned.latest_publication("voice", "voice-vivian") is None
+    assert not pinned.has_qualified_voice()
+
+
 @pytest.fixture
 def settlement_database_url(admission_database: AdmissionDatabase) -> Iterator[str]:
     from speechnexus_backend.speech.infrastructure.settlement_worker_verifier import (
@@ -378,7 +449,11 @@ def settlement_database_url(admission_database: AdmissionDatabase) -> Iterator[s
     ids=["deployment-looser", "request-looser"],
 )
 @pytest.mark.parametrize("audio_format", ["pcm", "wav"])
-@pytest.mark.parametrize("transport", ["asgi", "sdk"])
+@pytest.mark.parametrize(
+    ("transport", "shared_slot"),
+    [("asgi", False), ("sdk", False), ("asgi", True)],
+    ids=["asgi", "sdk", "asgi-shared-slot"],
+)
 async def test_factory_http_uses_real_postgres_qualification_and_admission(
     admission_database: AdmissionDatabase,
     tmp_path: Path,
@@ -387,11 +462,34 @@ async def test_factory_http_uses_real_postgres_qualification_and_admission(
     settlement_database_url: str,
     audio_format: str,
     transport: str,
+    shared_slot: bool,
     deployment_ms: int,
     request_ms: int,
 ) -> None:
     _voice(admission_database, audio_format=audio_format)
     db = admission_database.runtime.foundation.database
+    if shared_slot:
+        from speechnexus_backend.speech.infrastructure.admission_grants import (
+            shared_tts_slot_grants,
+        )
+        from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+            PostgresTtsSlotQueue,
+            TtsSlotTicket,
+        )
+
+        for grant in shared_tts_slot_grants(
+            db.schema, admission_database.runtime.foundation.speech_role
+        ):
+            db.query(grant)
+        pool = admission_database.runtime.pool
+        assert pool is not None
+        older = TtsSlotTicket(
+            "older-http-request",
+            PLAN.binding.pool_id,
+            "sha256:" + "7" * 64,
+            admission_database.runtime.now() + 60_000_000,
+        )
+        PostgresTtsSlotQueue(pool).enroll(older)
     path = tmp_path / "tts.json"
     _recipe(path, admission_database.runtime.now() + 60_000_000)
     settings = _settings().model_copy(
@@ -406,6 +504,7 @@ async def test_factory_http_uses_real_postgres_qualification_and_admission(
             "database_schema": db.schema,
             "speech_recipe_file": path,
             "speech_default_language": "en",
+            "speech_shared_tts_slot_enabled": shared_slot,
             "speech_max_output_audio_ms": deployment_ms,
             "speech_settlement_database_url": SecretStr(settlement_database_url),
             "execution_gateway_base_url": "http://127.0.0.1:9",
@@ -432,7 +531,12 @@ async def test_factory_http_uses_real_postgres_qualification_and_admission(
         async def query(self, identity: str) -> Any:
             if self.request is not None:
                 return {**self.request, "execution_state": "succeeded"}
-            raise GatewayRejectedError("not found", request_may_have_run=False, status_code=404)
+            raise GatewayRejectedError(
+                "not found",
+                request_may_have_run=True,
+                status_code=404,
+                gateway_code="control_execution_not_found",
+            )
 
         async def query_tts_configuration_evidence(self) -> Any:
             return {
@@ -511,23 +615,41 @@ async def test_factory_http_uses_real_postgres_qualification_and_admission(
     app = transcription_runtime.create_app_from_env()
     assert app.state.speech is not None
     async with factory_client(app, transport) as client:
-        response = await client.post(
-            "/v1/audio/speech",
-            json={
-                "model": "asr-quality",
-                "voice": "voice-vivian",
-                "input": "Hello, this is a short voice qualification test.",
-                "response_format": audio_format,
-                "speed": 1.0,
-                "nexus": {
-                    "workspace_id": "workspace-test",
-                    "voice_revision": "1",
-                    "client_reference": "sdk-tts-" + uuid.uuid4().hex,
-                    "max_output_audio_ms": request_ms,
-                    "overrides": {"tts": {"language": "en"}},
-                },
+        payload_body = {
+            "model": "asr-quality",
+            "voice": "voice-vivian",
+            "input": "Hello, this is a short voice qualification test.",
+            "response_format": audio_format,
+            "speed": 1.0,
+            "nexus": {
+                "workspace_id": "workspace-test",
+                "voice_revision": "1",
+                "client_reference": "sdk-tts-" + uuid.uuid4().hex,
+                "max_output_audio_ms": request_ms,
+                "overrides": {"tts": {"language": "en"}},
             },
-        )
+        }
+        if shared_slot:
+            from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
+            from speechnexus_backend.speech.infrastructure.tts_settlement_postgres import (
+                PostgresTtsSettlementStore,
+            )
+
+            async with asyncio.TaskGroup() as requests:
+                pending = requests.create_task(client.post("/v1/audio/speech", json=payload_body))
+                async with asyncio.timeout(5):
+                    while db.query("SELECT count(*) AS n FROM tts_slot_waiters")[0]["n"] != 2:
+                        assert not pending.done()
+                        await asyncio.sleep(0.02)
+                    assert not pending.done() and gateway.submits == 0
+                    assert db.query("SELECT count(*) AS n FROM speech_tts_settlement")[0]["n"] == 0
+                    with speech_pool(settlement_database_url, schema=db.schema) as cancellation_db:
+                        PostgresTtsSettlementStore(cancellation_db).request_cancellation(
+                            older.operation_id, "client_cancelled"
+                        )
+                    response = await pending
+        else:
+            response = await client.post("/v1/audio/speech", json=payload_body)
         from speechnexus_backend.speech.domain.admission import AdmissionRejectedError
         from speechnexus_backend.speech.infrastructure.builtin_voice_qualification import (
             require_builtin_voice,
@@ -896,6 +1018,129 @@ def test_tts_admission_rechecks_expiry_after_final_lock(
         assert db.query("SELECT count(*) AS n FROM speech_tts_settlement")[0]["n"] == 0
     finally:
         blocker.close()
+
+
+def test_shared_tts_slot_waits_for_older_operation_and_skips_its_cancellation(
+    admission_database: AdmissionDatabase,
+    tmp_path: Path,
+    settlement_database_url: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from dataclasses import replace
+
+    from tests.unit.backend.test_tts_durable_intent import plan
+
+    from speechnexus_backend.speech.application.admission import AdmissionService
+    from speechnexus_backend.speech.application.speech_synthesis import SpeechUnavailableError
+    from speechnexus_backend.speech.infrastructure import admission_postgres
+    from speechnexus_backend.speech.infrastructure.admission_grants import shared_tts_slot_grants
+    from speechnexus_backend.speech.infrastructure.admission_postgres import (
+        PostgresAdmissionTransactions,
+    )
+    from speechnexus_backend.speech.infrastructure.builtin_voice_qualification import (
+        require_builtin_voice,
+    )
+    from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
+    from speechnexus_backend.speech.infrastructure.tts_admission import (
+        PostgresOriginalTtsCommands,
+        PostgresTtsAdmission,
+        PostgresTtsFacts,
+        _identities,
+    )
+    from speechnexus_backend.speech.infrastructure.tts_recipe import load_tts_recipe
+    from speechnexus_backend.speech.infrastructure.tts_settlement_postgres import (
+        PostgresTtsSettlementStore,
+    )
+    from speechnexus_backend.speech.infrastructure.tts_settlement_sql import insert_tts_settlement
+    from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+        PostgresTtsSlotQueue,
+        SpeechSlotWaitingError,
+        TtsSlotTicket,
+    )
+
+    _voice(admission_database)
+    db = admission_database.runtime.foundation.database
+    # Keep the quota from masking the race after the first admitted request.
+    db.query("UPDATE workspace_quotas SET max_attempts=8 WHERE workspace_id='workspace-test'")
+    for grant in shared_tts_slot_grants(
+        db.schema, admission_database.runtime.foundation.speech_role
+    ):
+        db.query(grant)
+    deadline = admission_database.runtime.now() + 60_000_000
+    path = tmp_path / "tts-shared-slot.json"
+    _recipe(path, deadline)
+    pool = admission_database.runtime.pool
+    assert pool is not None
+    queue = PostgresTtsSlotQueue(pool)
+    service = PostgresTtsAdmission(
+        PostgresTtsFacts(pool),
+        AdmissionService(
+            PostgresAdmissionTransactions(
+                pool,
+                max_command_bytes=1_048_576,
+                require_builtin_voice=require_builtin_voice,
+                tts_slot_queue=queue,
+            )
+        ),
+        PostgresOriginalTtsCommands(pool),
+        load_tts_recipe(path),
+        tts_slot_queue=queue,
+    )
+    older = TtsSlotTicket("older-tts", PLAN.binding.pool_id, "sha256:" + "7" * 64, deadline)
+    assert queue.enroll(older) == deadline
+    assert queue.enroll(replace(older, deadline_at_us=deadline + 1)) == deadline
+    with pytest.raises(SpeechUnavailableError, match="enrollment"):
+        queue.enroll(replace(older, intent_digest="sha256:" + "8" * 64))
+    selected = replace(
+        plan(),
+        model_id="asr-quality",
+        voice_id="voice-vivian",
+        voice_revision=1,
+        voice_revision_id="voice-rev-1",
+        native_speaker_id="Vivian",
+        gateway_policy_digest="sha256:" + "1" * 64,
+    )
+    before = admission_database.snapshot()
+    with pytest.raises(SpeechSlotWaitingError):
+        service.admit(selected)
+    assert admission_database.snapshot() == before
+    assert db.query("SELECT operation_id FROM tts_slot_waiters ORDER BY queue_order") == [
+        {"operation_id": older.operation_id},
+        {"operation_id": _identities(selected.request_id)[0].operation_id},
+    ]
+
+    with speech_pool(settlement_database_url, schema=db.schema) as settlement_pool:
+        PostgresTtsSettlementStore(settlement_pool).request_cancellation(
+            older.operation_id, "client_cancelled"
+        )
+    request = service.admit(selected)
+    assert service.admit(selected) == request
+    assert db.query("SELECT operation_id FROM speech_tts_settlement") == [
+        {"operation_id": request["operation_id"]}
+    ]
+
+    # Inject cancellation between the queue check and the final keyed fence.
+    # No lease, Job, or settlement from the losing transaction may survive.
+    raced = replace(selected, request_id="shared-slot-cancel-at-commit")
+    after_first = admission_database.snapshot()
+    with speech_pool(settlement_database_url, schema=db.schema) as settlement_pool:
+        cancellation = PostgresTtsSettlementStore(settlement_pool)
+
+        def cancel_then_insert(cursor: Any, gateway: Any, deadline: int, **options: Any) -> None:
+            cancellation.request_cancellation(gateway["operation_id"], "client_cancelled")
+            insert_tts_settlement(cursor, gateway, deadline, **options)
+
+        monkeypatch.setattr(admission_postgres, "insert_tts_settlement", cancel_then_insert)
+        with pytest.raises(SpeechUnavailableError, match="admission outcome"):
+            service.admit(raced)
+    assert db.query(
+        "SELECT reason FROM speech_tts_cancellation WHERE operation_id=%s",
+        (_identities(raced.request_id)[0].operation_id,),
+    ) == [{"reason": "client_cancelled"}]
+    assert admission_database.snapshot() == after_first
+    assert db.query("SELECT operation_id FROM speech_tts_settlement") == [
+        {"operation_id": request["operation_id"]}
+    ]
 
 
 def test_original_tts_admission_replays_after_qualification_expires(

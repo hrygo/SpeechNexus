@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from dataclasses import asdict
 from functools import partial
 from typing import cast
 
@@ -40,7 +41,7 @@ from speechnexus_gateway.application.tts_configuration_evidence import TtsConfig
 from speechnexus_gateway.domain.file_execution import FileExecutionLedger, FileExecutionRuntime
 from speechnexus_gateway.domain.realtime_stream import RealtimeAsrStageRole
 from speechnexus_gateway.domain.submission import InvalidExecutionRequestError, SubmitRequest
-from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget
+from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget, SharedFileTtsExecutionTarget
 from speechnexus_gateway.file_speech_runtime import (
     FileSpeechConfiguration,
     load_file_speech_configuration,
@@ -420,6 +421,21 @@ def create_app(
     ):
         raise ValueError("realtime ASR requires the default owned control lifespan")
     speech_configuration = load_file_speech_configuration(resolved_settings)
+    file_tts = None if speech_configuration is None else speech_configuration.tts
+    shared_tts = file_tts is not None and isinstance(
+        file_tts.endpoint.execution_target, SharedFileTtsExecutionTarget
+    )
+    if (
+        shared_tts
+        and file_tts is not None
+        and (
+            realtime_tts_configuration is None
+            or asdict(file_tts.endpoint) != asdict(realtime_tts_configuration.endpoint)
+            or file_tts.builtin_voice_binding.native_speaker_id
+            != realtime_tts_configuration.builtin_voice_binding.native_speaker_id
+        )
+    ):
+        raise ValueError("shared file TTS requires the same native target and builtin voice as PCM")
     if file_execution_factory is not None and speech_configuration is not None:
         raise ValueError("configured file speech cannot be mixed with an injected factory")
     if (file_execution_factory is not None or speech_configuration is not None) and (
@@ -641,7 +657,6 @@ def create_app(
             )
         )
         app.include_router(create_tts_configuration_router(credential=credential))
-        tts = None if speech_configuration is None else speech_configuration.tts
         asr_probes = tuple(
             probe
             for endpoint in dict.fromkeys(asr_endpoints.values())
@@ -657,7 +672,14 @@ def create_app(
         app.include_router(
             create_engine_readiness_router(
                 credential=credential,
-                file_tts=_native_readiness_probe(None if tts is None else tts.endpoint),
+                file_asr=_native_readiness_probe(
+                    None
+                    if speech_configuration is None or speech_configuration.asr is None
+                    else speech_configuration.asr.endpoint
+                ),
+                file_tts=_native_readiness_probe(
+                    None if file_tts is None or shared_tts else file_tts.endpoint
+                ),
                 realtime=realtime_probes,
             )
         )

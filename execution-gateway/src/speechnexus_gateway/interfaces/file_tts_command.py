@@ -113,6 +113,7 @@ class CommandFileTts:
         binding_policy: TtsPolicy,
         builtin_voice_binding: BuiltinVoiceBinding,
         max_payload_bytes: int,
+        target_type: type[TtsExecutionTarget] = TtsExecutionTarget,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         if not isinstance(binding_policy, TtsPolicy):
@@ -129,6 +130,7 @@ class CommandFileTts:
         self._binding_policy = binding_policy
         self._builtin_voice_binding = builtin_voice_binding
         self._max_payload_bytes = max_payload_bytes
+        self._target_type = target_type
         self._now = now
 
     def _resolve(
@@ -219,16 +221,8 @@ class CommandFileTts:
         return snapshot, frozen, policy, delivery
 
     def _validate_target(self, request: SubmitRequest) -> None:
-        identity = request.identity
         self._synthesizer.validate_execution_target(
-            TtsExecutionTarget(
-                host_node_id=identity.host_node_id,
-                gateway_id=identity.gateway_id,
-                pool_id=identity.pool_id,
-                instance_id=identity.instance_id,
-                instance_generation=identity.instance_generation,
-                binding_revision_id=identity.binding_revision_id,
-            )
+            self._target_type.from_admission(request.identity)
         )
 
     def validate_request(self, request: SubmitRequest) -> SubmitRequest:

@@ -189,7 +189,8 @@ def _tts_parameters(
         or _PCM["sample_rate_hz"] not in binding["sample_rates_hz"]
         or tts["text_commit_mode"] not in binding["text_commit_modes"]
         or tts["audio_delivery"] not in binding["audio_delivery_modes"]
-        or not 1 <= tts["planner"]["max_chars"] <= binding["max_input_codepoints"]
+        or tts["planner"]["max_chars"] < 1
+        or binding["max_input_codepoints"] < 1
     ):
         raise SessionRejectedError("profile_not_eligible")
     return tts
@@ -405,7 +406,9 @@ class PostgresRealtimeSessionPolicy:
             max_output_audio_ms = tts_recipe.tts.max_output_audio_ms
             limits.update(
                 input_credit_samples=0,
-                input_credit_codepoints=parameters["planner"]["max_chars"],
+                input_credit_codepoints=min(
+                    parameters["planner"]["max_chars"], domains["max_input_codepoints"]
+                ),
                 max_output_audio_ms=max_output_audio_ms,
                 output_credit_samples=max_output_audio_ms * _SAMPLE_RATE_HZ // 1000,
             )

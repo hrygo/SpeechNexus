@@ -36,7 +36,7 @@
     "version": null
   },
   "internal/execution-control.openapi.yaml": {
-    "sha256": "f2ddca426980817f85ecee6eec8895e00546480805d055081e8aeb944cfb4e89",
+    "sha256": "b57129019d605856e4c75dbe5da9a4abbd5a87cca5da222dbb71ed066d0c553b",
     "version": "0.5.0.dev2"
   },
   "internal/execution-stream.schema.json": {
@@ -48,7 +48,7 @@
     "version": "1.0.0"
   },
   "internal/managed-tts-readiness-renewal.schema.json": {
-    "sha256": "3f1176bf60e113b19597f33fe9d269ef41dd5584dfaac6613905154d7da89a86",
+    "sha256": "1851d78c686c8ec20d68eccd664ada982eab61aaa276958b4c21c9b62a17bd05",
     "version": "1"
   },
   "internal/realtime-tts-engine.openapi.yaml": {
@@ -92,7 +92,7 @@
     "version": null
   },
   "scenario-profile.schema.json": {
-    "sha256": "2ab3cfc8995247e3db06ca9d5a90eac093e4eb0b5cc7a615db010c9594a4d103",
+    "sha256": "c4f51ed5d7204c9842c0c64f6d2bdcf90f3aba4c98d0e5d307f706af00828012",
     "version": null
   },
   "shared/capability-domains.schema.json": {

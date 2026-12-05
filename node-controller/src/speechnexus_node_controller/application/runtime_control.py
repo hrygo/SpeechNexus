@@ -17,6 +17,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from threading import Lock
 
+from speechnexus_node_controller.application.variant_handoff import ObserveLimits, VariantHandoff
 from speechnexus_node_controller.domain.intents import (
     GatewayDrainIncompleteError,
     InstanceHead,
@@ -96,6 +97,8 @@ class NodeRuntimeControlService:
         store: IntentStore,
         runtime: NodeRuntimePort,
         stop_checkpoints: StopCheckpointStore | None = None,
+        variant_handoff: VariantHandoff | None = None,
+        observe_handoff_limits: ObserveLimits | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._node_id = node_id
@@ -103,6 +106,8 @@ class NodeRuntimeControlService:
         self._store = store
         self._runtime = runtime
         self._stop_checkpoints = stop_checkpoints
+        self._variant_handoff = variant_handoff
+        self._observe_handoff_limits = observe_handoff_limits
         self._now = now or (lambda: datetime.now(UTC))
         # One node's lifecycle actions and warmup inspections must not overlap.
         # HTTP reads remain independent; authoritative budgets stay with A.
@@ -175,7 +180,7 @@ class NodeRuntimeControlService:
         head = self.head(request.instance_id)
         if (
             request.target_node_id != self._node_id
-            or request.pool_id not in ("tts-batch", "tts-realtime", "asr-realtime")
+            or request.pool_id not in ("asr-batch", "tts-batch", "asr-realtime", "tts-realtime")
             or native is None
             or expected is None
             or head.current_generation != request.instance_generation
@@ -383,13 +388,8 @@ class NodeRuntimeControlService:
     def _require_exclusive_variant(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
     ) -> None:
-        """Refuse a second non-drained instance of the same exclusive variant slot.
-
-        The verified engine keeps one TTS variant resident per node: a second one
-        fails at load with a CUDA OOM, and the engine validates a checkpoint for
-        exactly one task. Switching variants is therefore a stop-then-prepare
-        action; a drained instance of the slot releases it for the other variant.
-        """
+        """Enforce exclusive residency with an exact, capacity-proven handoff."""
+        occupants: list[InstanceHead] = []
         for instance_id in self._store.list_instances():
             if instance_id == request.instance_id:
                 continue
@@ -398,11 +398,55 @@ class NodeRuntimeControlService:
                 self._holds_slot(intent.request.approved_template_id, template) for intent in held
             ):
                 continue
-            if InstanceHead.derive(instance_id, held).is_drained:
-                continue
-            raise VariantExclusivityError(
-                f"variant slot {template.variant_slot} is still held by instance {instance_id}"
+            head = InstanceHead.derive(instance_id, held)
+            if not head.is_drained:
+                occupants.append(head)
+        if not occupants:
+            return
+        if len(occupants) == 1 and self._approved_handoff(request, template, occupants[0]):
+            return
+        raise VariantExclusivityError(
+            f"variant slot {template.variant_slot} is still held by instance "
+            f"{occupants[0].instance_id}"
+        )
+
+    def _approved_handoff(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        occupant: InstanceHead,
+    ) -> bool:
+        permit = self._variant_handoff
+        verify = self._observe_handoff_limits
+        if (
+            permit is None
+            or verify is None
+            or not permit.covers_start(request, template, self._now())
+        ):
+            return False
+        original = self._store.get(permit.predecessor_prepare_intent_id)
+        if original is None or not permit.covers_predecessor(original, occupant):
+            return False
+        original_template = self._templates.require(original.request.approved_template_id)
+        native = original.native_runtime_identity
+        evidence = original.native_runtime_evidence
+        if (
+            native is None
+            or evidence is None
+            or original_template.variant_slot != template.variant_slot
+            or evidence.template_digest != template_digest(original_template)
+        ):
+            return False
+        return (
+            verify(
+                original.request,
+                original_template,
+                native,
+                permit.predecessor_memory_mib,
+                permit.predecessor_cpu_m,
             )
+            and self._now() < request.deadline_at
+        )
 
     def _holds_slot(self, template_id: str, template: ApprovedRuntimeTemplate) -> bool:
         if not self._templates.contains(template_id):

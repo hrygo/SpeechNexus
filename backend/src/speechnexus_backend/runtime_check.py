@@ -255,6 +255,7 @@ class HostFacts:
     app_pods: Mapping[str, Any] | None = None
     app_workloads: Mapping[str, Any] | None = None
     compute_containers: Sequence[Mapping[str, Any]] | None = None
+    compute_compose_images: Mapping[str, str] | None = None
     inventory: Mapping[str, Any] | None = None
     templates: Mapping[str, Any] | None = None
     observations: Mapping[str, Any] | None = None
@@ -269,6 +270,7 @@ class HostFacts:
             app_pods=_optional_mapping(document.get("app_pods")),
             app_workloads=_optional_mapping(document.get("app_workloads")),
             compute_containers=_optional_sequence(document.get("compute_containers")),
+            compute_compose_images=_optional_mapping(document.get("compute_compose_images")),
             inventory=_optional_mapping(document.get("inventory")),
             templates=_optional_mapping(document.get("templates")),
             observations=_optional_mapping(document.get("observations")),
@@ -285,6 +287,7 @@ class HostFacts:
             "compute_containers": None
             if self.compute_containers is None
             else list(self.compute_containers),
+            "compute_compose_images": self.compute_compose_images,
             "inventory": self.inventory,
             "templates": self.templates,
             "observations": self.observations,
@@ -373,8 +376,10 @@ def check_image_parity(
     parse_env: Callable[[str], dict[str, str]] | None = None,
     render_compute: Callable[[dict[str, str], dict[str, str]], str] | None = None,
 ) -> CheckResult:
-    """④ Both faces' tags and the running app plane agree with ``versions.env``."""
-    if facts.versions_env is None or facts.compute_env is None:
+    """④ Running and rendered images agree with the approved release."""
+    if facts.versions_env is None or (
+        facts.compute_env is None and facts.compute_compose_images is None
+    ):
         return _verdict("image_parity", (), {"reason": HOST_ONLY_REASON}, status="host_only")
     parse = parse_env or _deployment_functions(repo_root)[0]
     render = render_compute or _deployment_functions(repo_root)[1]
@@ -386,22 +391,24 @@ def check_image_parity(
         expected_versions["CONTROLLER_IMAGE"] = (
             f"speechnexus-node-controller:{versions.get('REPO_SHA', '')}"
         )
-    compute = parse(facts.compute_env)
+    compute = parse(facts.compute_env) if facts.compute_env is not None else {}
     problems: list[str] = []
     compose = parse(facts.compose_env) if facts.compose_env is not None else {}
     rendered = parse(render(compose, versions)) if compose else {}
-    for key, expected in expected_versions.items():
-        expected = rendered.get(key, expected) if rendered else expected
-        actual = compute.get(key)
-        if actual != expected:
-            problems.append(
-                f"the compute face declares {key}={actual!r}, but versions.env renders "
-                f"{expected!r}; the two faces would run different tags"
-            )
+    expected_versions.update(
+        (key, rendered.get(key, image)) for key, image in expected_versions.items()
+    )
+    if facts.compute_compose_images is None:
+        for key, expected in expected_versions.items():
+            actual = compute.get(key)
+            if actual != expected:
+                problems.append(
+                    f"the compute face declares {key}={actual!r}, but versions.env renders "
+                    f"{expected!r}; the two faces would run different tags"
+                )
     declared = _declared_images(versions)
     for key, image in expected_versions.items():
-        resolved = rendered.get(key, image) if rendered else image
-        declared[_repository(resolved)] = (key, resolved)
+        declared[_repository(image)] = (key, image)
     try:
         app_pins, compute_pins = _workload_image_pins(versions.get("WORKLOAD_IMAGE_PINS", "{}"))
     except ValueError as error:
@@ -414,7 +421,9 @@ def check_image_parity(
         problems.append("application Pods were not observed for WORKLOAD_IMAGE_PINS")
     problems.extend(_app_pod_problems(facts.app_pods, declared, app_pins, workloads))
     problems.extend(
-        _compute_container_problems(facts.compute_containers, expected_versions, compute_pins)
+        _compute_container_problems(
+            facts.compute_containers, expected_versions, compute_pins, facts.compute_compose_images
+        )
     )
     problems.extend(_declared_unobserved(declared, facts.app_pods, facts.compute_containers))
     return _verdict(
@@ -426,6 +435,7 @@ def check_image_parity(
             "app_pods_checked": _pod_count(facts.app_pods),
             "declared_images": len(declared),
             "compute_containers_checked": len(facts.compute_containers or ()),
+            "compute_compose_services_checked": len(facts.compute_compose_images or ()),
             "pinned_app_workloads": len(app_pins),
             "pinned_compute_containers": len(compute_pins),
         },
@@ -608,6 +618,7 @@ def _compute_container_problems(
     containers: Sequence[Mapping[str, Any]] | None,
     expected: Mapping[str, str],
     pins: Mapping[str, str],
+    compose_images: Mapping[str, str] | None,
 ) -> list[str]:
     defaults = {_repository(image): image for image in expected.values()}
     observed = {
@@ -618,12 +629,24 @@ def _compute_container_problems(
     }
     declared = {name: defaults.get(_repository(image)) for name, image in observed.items()}
     declared.update(pins)
-    return [
-        f"compute container {name!r} runs {observed.get(name)!r}, "
-        f"but versions.env declares {image!r}"
-        for name, image in declared.items()
-        if image is not None and observed.get(name) != image
-    ]
+    problems = []
+    for name, image in declared.items():
+        if image is None:
+            continue
+        if observed.get(name) != image:
+            problems.append(
+                f"compute container {name!r} runs {observed.get(name)!r}, "
+                f"but versions.env declares {image!r}"
+            )
+        if compose_images is not None and name in observed and compose_images.get(name) != image:
+            if name not in compose_images:
+                problems.append(f"cannot render the active Compose service for {name!r}")
+            else:
+                problems.append(
+                    f"the active Compose service for {name!r} renders "
+                    f"{compose_images[name]!r}, but versions.env declares {image!r}"
+                )
+    return problems
 
 
 def _observed_repositories(
@@ -781,13 +804,17 @@ def capture_host_facts(repo_root: Path, *, expect_context: str) -> HostFacts:
         # The evaluation reports malformed release pins with the other findings.
         with suppress(KeyError, ValueError):
             _, compute_pins = _workload_image_pins(parse(version_text)["WORKLOAD_IMAGE_PINS"])
+    compute_containers = _docker_compute_containers(compute_pins)
     return HostFacts(
         versions_env=version_text,
         compose_env=read(compose_env),
         compute_env=read(compute_env),
         app_pods=_kubectl_pods(),
         app_workloads=_kubectl_workloads() if has_workload_pins else None,
-        compute_containers=_docker_compute_containers(compute_pins),
+        compute_containers=compute_containers,
+        compute_compose_images=_docker_compute_compose_images(compute_containers)
+        if compute_containers is not None
+        else None,
         inventory=json.loads(inventory.read_text(encoding="utf-8")) if inventory.exists() else None,
         templates=json.loads(templates.read_text(encoding="utf-8")) if templates.exists() else None,
         observations=observations or None,
@@ -829,6 +856,76 @@ def _docker_compute_containers(
             continue
         rows.append({"Names": names, "Image": image})
     return tuple(rows) or None
+
+
+def _docker_compute_compose_images(containers: Sequence[Mapping[str, str]]) -> dict[str, str]:
+    """Resolve only the image for each running service using its recorded Compose inputs."""
+    import subprocess
+
+    selected = [container["Names"] for container in containers]
+    row_format = "{{json .Name}}\t{{json .Config.Labels}}"
+    try:
+        completed = subprocess.run(
+            ["docker", "inspect", "--type", "container", "--format", row_format, *selected],
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=True,
+        )
+    except OSError, subprocess.SubprocessError:
+        return {}
+
+    images: dict[str, str] = {}
+    projected: dict[tuple[str, ...], dict[str, str]] = {}
+    for row in completed.stdout.splitlines():
+        raw_name, _, raw_labels = row.partition("\t")
+        try:
+            name = json.loads(raw_name).removeprefix("/")
+            labels = json.loads(raw_labels) or {}
+            prefix = "com.docker.compose."
+            cwd = labels[prefix + "project.working_dir"]
+            project = labels[prefix + "project"]
+            service = labels[prefix + "service"]
+            files = labels[prefix + "project.config_files"].split(",")
+            env_files = labels.get(prefix + "project.environment_file", "").split(",")
+        except KeyError, ValueError:
+            continue
+
+        command = ["docker", "compose", "--project-directory", cwd, "--project-name", project]
+        for filename in files:
+            command.extend(("--file", filename))
+        for filename in env_files:
+            if filename:
+                command.extend(("--env-file", filename))
+        key = tuple(command)
+        if key not in projected:
+            projected[key] = _compose_service_images(command, cwd)
+        image = projected[key].get(service)
+        if image is not None:
+            images[name] = image
+    return images
+
+
+def _compose_service_images(command: list[str], cwd: str) -> dict[str, str]:
+    import subprocess
+
+    try:
+        completed = subprocess.run(
+            [*command, "config", "--format", "json", "--no-env-resolution"],
+            cwd=cwd,
+            text=True,
+            capture_output=True,
+            timeout=30,
+            check=True,
+        )
+        services = json.loads(completed.stdout)["services"]
+    except OSError, subprocess.SubprocessError, KeyError, ValueError:
+        return {}
+    return {
+        name: spec["image"]
+        for name, spec in services.items()
+        if isinstance(spec.get("image"), str) and spec["image"]
+    }
 
 
 def _kubectl_pods() -> Mapping[str, Any] | None:

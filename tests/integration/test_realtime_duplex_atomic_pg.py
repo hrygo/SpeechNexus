@@ -33,9 +33,12 @@ from speechnexus_backend.speech.application.profile_documents import encode_docu
 from speechnexus_backend.speech.domain.configuration import document_digest
 from speechnexus_backend.speech.domain.public_jobs import canonical_digest
 from speechnexus_backend.speech.domain.realtime_sessions import (
+    RealtimeTtsSlotWaitingError,
     SessionConflictError,
     SessionCreateIntent,
+    SessionNotFoundError,
     SessionRejectedError,
+    deferred_tts_connection_id,
 )
 from speechnexus_backend.speech.domain.runtime_intents import ApprovedRuntimePlan
 from speechnexus_backend.speech.domain.runtime_observations import (
@@ -66,6 +69,10 @@ from speechnexus_backend.speech.infrastructure.realtime_submit import build_real
 from speechnexus_backend.speech.infrastructure.runtime_codec import request_to_wire
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import prepare_observation
 from speechnexus_backend.speech.infrastructure.runtime_postgres import PostgresRuntimeTransactions
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    TtsSlotTicket,
+)
 from speechnexus_portable_sql.clock import to_epoch_us
 
 pytestmark = pytest.mark.integration
@@ -259,18 +266,24 @@ class DuplexAdmission:
         }
         return replace(self.setup.intent, request=request, request_digest=canonical_digest(request))
 
-    def store(self, *, installed: bool = True) -> PostgresRealtimeSessions:
+    def store(
+        self, *, installed: bool = True, shared_tts_slot: bool = False
+    ) -> PostgresRealtimeSessions:
         policy = PostgresRealtimeSessionPolicy(
             tts_recipe=self.setup.recipe, duplex_recipe=self.recipe
+        )
+        recipes = (
+            (self.recipe.asr, self.recipe.tts, self.recipe) if shared_tts_slot else (self.recipe,)
         )
         return PostgresRealtimeSessions(
             self.setup.database.pool,
             policy.resolve,
             check_workspace=policy.check_workspace,
             prepare_connection=PostgresRealtimeAdmissionPlanner(
-                (self.recipe,) if installed else (), max_command_bytes=65_536
+                recipes if installed else (), max_command_bytes=65_536
             ),
             timeout_seconds=10,
+            shared_tts_slot=shared_tts_slot,
         )
 
     def snapshot(self) -> dict[str, list[dict[str, Any]]]:
@@ -280,6 +293,50 @@ class DuplexAdmission:
             ).fetchall()
             for table in _TABLES
         }
+
+
+def test_deferred_duplex_preserves_asr_when_queued_pcm_is_cancelled(
+    public_duplex_admission: DuplexAdmission,
+) -> None:
+    duplex = public_duplex_admission
+    store = duplex.store(shared_tts_slot=True)
+    parent = store.create(duplex.intent)
+    scope = (parent.deployment_id, parent.session_id, _CONNECTION)
+    asr = store.reserve_connection(*scope)
+    assert [s.stage.pool_id for s in asr.fact.reservations] == ["asr-realtime"]
+    assert [s.stage_role for s in store.read_stream_handoff(*scope).stages] == ["asr_review"]
+    assert [op.kind for op in store.get(*scope[:2]).public_operations] == ["asr"]
+
+    command = {"event_id": "start-speech", "utterance_id": "utterance-1"}
+    child = store.begin_duplex_tts(*scope, command)
+    assert store.begin_duplex_tts(*scope, command) == child
+    with pytest.raises(SessionConflictError):
+        store.begin_duplex_tts(*scope, {**command, "utterance_id": "another"})
+    with pytest.raises(SessionNotFoundError):
+        store.get(child.deployment_id, child.session_id)
+
+    older_file = TtsSlotTicket(
+        "waiting-file", "tts-realtime", "sha256:" + "7" * 64, to_epoch_us(child.expires_at)
+    )
+    PostgresTtsSlotQueue(duplex.setup.database.pool).enroll(older_file)
+    with pytest.raises(RealtimeTtsSlotWaitingError):
+        store.reserve_connection(
+            child.deployment_id, child.session_id, deferred_tts_connection_id(child.session_id)
+        )
+    tts_operation_id = asr.fact.identity.operation_id + "-tts"
+    assert store.get_operation(parent.deployment_id, tts_operation_id).status == "accepted"
+    key = canonical_digest("cancel-original")
+    cancelled = store.cancel_tts_operation(
+        parent.deployment_id, tts_operation_id, key, connection_id=_CONNECTION
+    )
+    assert cancelled.accepted
+    assert store.cancel_tts_operation(parent.deployment_id, tts_operation_id, key) == cancelled
+    projected = store.get_operation(parent.deployment_id, tts_operation_id)
+    assert (projected.status, projected.cleanup_state) == ("cancelled", "complete")
+    assert projected.receipt is None
+    assert store.query_connection(*scope) == asr
+    assert store.get(*scope[:2]).close_mode is None
+    assert [row["pool_id"] for row in duplex.snapshot()["admission_leases"]] == ["asr-realtime"]
 
 
 @pytest.fixture

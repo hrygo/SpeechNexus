@@ -12,6 +12,13 @@ from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema im
     coordination_keyed_lock_grants,
 )
 from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_name
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    ELIGIBLE_TTS_SLOT_WAITERS,
+    TTS_SLOT_ELIGIBLE_COLUMNS,
+    TTS_SLOT_FILE_COLUMNS,
+    TTS_SLOT_SELECT_COLUMNS,
+    TTS_SLOT_WAITERS,
+)
 
 
 def binding_disable_admission_grants(schema: str, role: str) -> tuple[str, ...]:
@@ -37,4 +44,16 @@ def tts_voice_admission_grants(schema: str, role: str) -> tuple[str, ...]:
         # identity needs the keyed lock surface: without it the first admission of a
         # voice is a 42501, not a slower admission.
         *coordination_keyed_lock_grants(schema, role),
+    )
+
+
+def shared_tts_slot_grants(schema: str, role: str) -> tuple[str, ...]:
+    """The queue writer can read and append tickets under the shared pool lock."""
+    schema, role = checked_sql_name(schema), checked_sql_name(role)
+    return (
+        f"GRANT SELECT ({','.join(TTS_SLOT_SELECT_COLUMNS)}), "
+        f"INSERT ({','.join(TTS_SLOT_FILE_COLUMNS)}) "
+        f'ON "{schema}".{TTS_SLOT_WAITERS} TO "{role}"',
+        f"GRANT SELECT ({','.join(TTS_SLOT_ELIGIBLE_COLUMNS)}) "
+        f'ON "{schema}".{ELIGIBLE_TTS_SLOT_WAITERS} TO "{role}"',
     )

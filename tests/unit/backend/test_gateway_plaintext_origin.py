@@ -6,7 +6,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
 from speechnexus_backend.asr_settlement_worker import AsrSettlementWorkerSettings, worker_settings
 from speechnexus_backend.job_cancellation_runtime import JobCancellationSettings
@@ -245,6 +245,24 @@ def test_transcription_runtime_decides_the_origin_before_the_recipe_is_read() ->
         build_transcription(runtime_settings(API_GATEWAY_ORIGIN))
     with pytest.raises(FileNotFoundError):
         build_transcription(runtime_settings(API_GATEWAY_ORIGIN, opt_in=API_GATEWAY_ORIGIN))
+
+
+@pytest.mark.parametrize("construct", [build_transcription, worker_settings])
+def test_file_asr_submit_and_settlement_use_the_same_gateway(
+    construct: Callable[..., Any],
+) -> None:
+    origin = "http://file-gateway:18104"
+    settings = runtime_settings(API_GATEWAY_ORIGIN, opt_in=API_GATEWAY_ORIGIN).model_copy(
+        update={"transcription_gateway_base_url": AnyHttpUrl(origin)}
+    )
+    with pytest.raises(ValueError, match=ALLOW_PLAINTEXT_ORIGIN_KEY):
+        construct(settings)
+
+    opted_in = settings.model_copy(update={"transcription_gateway_allow_plaintext_origin": origin})
+    with pytest.raises(FileNotFoundError):
+        construct(opted_in)
+    assert str(opted_in.execution_gateway_base_url).rstrip("/") == API_GATEWAY_ORIGIN
+    assert opted_in.execution_gateway_allow_plaintext_origin == API_GATEWAY_ORIGIN
 
 
 def test_speech_runtime_decides_the_origin_before_the_database_is_touched() -> None:

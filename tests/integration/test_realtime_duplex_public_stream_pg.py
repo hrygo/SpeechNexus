@@ -13,7 +13,7 @@ import time
 from collections.abc import Callable
 from contextlib import ExitStack, suppress
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryFile
 from threading import Event
@@ -115,12 +115,17 @@ from speechnexus_backend.speech.infrastructure.realtime_tts_text_schema import (
 from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
     gateway_realtime_tts_unit_grants,
 )
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    TtsSlotTicket,
+)
 from speechnexus_gateway.app import create_app as create_gateway
 from speechnexus_gateway.domain.recovery import InstanceTerminationEvidence
 from speechnexus_gateway.domain.submission import StopEvidenceKind, SubmissionIntent
 from speechnexus_gateway.domain.tts import BuiltinVoiceBinding
 from speechnexus_gateway.infrastructure.node_stop_evidence import NodeStopEvidenceSource
 from speechnexus_gateway.settings import Settings as GatewaySettings
+from speechnexus_portable_sql.clock import to_epoch_us
 
 pytestmark = pytest.mark.integration
 
@@ -129,16 +134,18 @@ _CANCELLATION_STOPS = {
     "http-cancel": None,
     "ws-cancel": StopEvidenceKind.INSTANCE_TERMINATED_BY_CONTROLLER,
     "ws-cancel-native-retirement": StopEvidenceKind.ENGINE_TERMINAL_RESPONSE,
+    "shared-native-cancel": StopEvidenceKind.ENGINE_TERMINAL_RESPONSE,
 }
 _FLOWS = (
     "media",
     "settled",
+    "shared-slot",
     "abort",
     *_CANCELLATION_STOPS,
     "split",
     "split-abort",
     "missing-route",
-) + (("browser",) if _BROWSER_DIST else ())
+) + (("browser", "shared-browser") if _BROWSER_DIST else ())
 _ROOT = Path(__file__).resolve().parents[2]
 _CANCEL_KEY = "synthetic-tts-lane-cancel"
 _UTTERANCE = "utterance-cancel-duplex"
@@ -305,7 +312,7 @@ def _accepted_cancellation(response: httpx.Response, operation_id: str) -> dict[
     return receipt
 
 
-def _assert_duplex_budget(db: Database, released: set[str]) -> None:
+def _assert_duplex_budget(db: Database, released: set[str], *, shared: bool = False) -> None:
     leases = db.admin.execute(
         "SELECT l.pool_id, l.reserved_slots, l.lease_state, l.budget_released_at_us, "
         "i.held_slots, i.quarantined_slots "
@@ -320,13 +327,16 @@ def _assert_duplex_budget(db: Database, released: set[str]) -> None:
         assert (row["budget_released_at_us"] is not None) == settled, row
         assert row["held_slots"] == (0 if settled else row["reserved_slots"]), row
         assert row["quarantined_slots"] == 0, row
-    final = len(released) == 2
-    assert db.admin.execute("SELECT quota_state FROM admission_attempts").fetchall() == [
-        {"quota_state": "released" if final else "held"}
-    ]
+    held = 2 - len(released) if shared else int(len(released) != 2)
+    assert db.admin.execute(
+        "SELECT quota_state FROM admission_attempts ORDER BY quota_state"
+    ).fetchall() == (
+        [{"quota_state": "held"}] * held
+        + [{"quota_state": "released"}] * ((2 if shared else 1) - held)
+    )
     assert db.admin.execute(
         "SELECT held_attempts, quarantined_attempts FROM workspace_quotas"
-    ).fetchall() == [{"held_attempts": 0 if final else 1, "quarantined_attempts": 0}]
+    ).fetchall() == [{"held_attempts": held, "quarantined_attempts": 0}]
 
 
 def _host_budgets(db: Database) -> dict[str, tuple[int, ...]]:
@@ -400,6 +410,7 @@ def _cancel_tts_lane(
     cancel_notified: Event,
     stop_checked: Event,
     prove_stop: Event,
+    shared: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     sent = expected_stop is not None
     _command(socket, "nexus.tts.start", "start-cancel-tts", utterance_id=_UTTERANCE)
@@ -413,7 +424,7 @@ def _cancel_tts_lane(
         text=spoken,
     )
     assert _event(socket, "nexus.tts.text_ack")["operation_id"] == tts_id
-    _assert_duplex_budget(db, set())
+    _assert_duplex_budget(db, set(), shared=shared)
     if sent:
         _command(
             socket,
@@ -478,8 +489,15 @@ def _cancel_tts_lane(
         through_text_seq=2 if sent else 1,
     )
     assert _event(socket, "error")["error"]["code"] == "tts_stage_cancel_requested"
-    assert db.admin.execute("SELECT * FROM speech_realtime_session_closures").fetchall() == []
-    _assert_duplex_budget(db, set())
+    closures = db.admin.execute(
+        "SELECT session_id,close_mode FROM speech_realtime_session_closures"
+    ).fetchall()
+    if shared:
+        assert len(closures) == 1
+        assert closures[0]["session_id"] != session_id and closures[0]["close_mode"] == "abort"
+    else:
+        assert closures == []
+    _assert_duplex_budget(db, set(), shared=shared)
 
     _command(socket, "input_audio_buffer.commit", "mic-commit-after-cancel")
     _event(socket, "input_audio_buffer.committed")
@@ -517,7 +535,7 @@ def _cancel_tts_lane(
         # A recovery sweep has observed the original send, but has no proof it stopped.
         assert stop_checked.wait(4), "Gateway did not consult the stop authority"
         cleanup.run_once(limit=1)
-        _assert_duplex_budget(db, set())
+        _assert_duplex_budget(db, set(), shared=shared)
         assert (
             db.admin.execute(
                 "SELECT evidence_kind FROM execution_stop_evidence WHERE submit_intent_id = %s",
@@ -539,7 +557,7 @@ def _cancel_tts_lane(
         )
 
     # Having the execution proof alone is still insufficient to publish done.
-    _assert_duplex_budget(db, set())
+    _assert_duplex_budget(db, set(), shared=shared)
     before_release = client.get(f"/v1/nexus/operations/{tts_id}")
     assert before_release.status_code == 200, before_release.text
     assert before_release.json()["status"] == receipt["status"]
@@ -557,7 +575,7 @@ def _cancel_tts_lane(
     assert (done["operation_id"], done["kind"], done["status"]) == (tts_id, "tts", "cancelled")
     assert done["cleanup_state"] == "complete"
     assert done["client_event_id"] == (_CANCEL_KEY if sent else None)
-    _assert_duplex_budget(db, {"tts-realtime"})
+    _assert_duplex_budget(db, {"tts-realtime"}, shared=shared)
     assert db.admin.execute(
         "SELECT submit_intent_id, evidence_kind FROM execution_stop_evidence "
         "WHERE submit_intent_id = %s",
@@ -592,7 +610,9 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
     flow: str,
 ) -> None:
     split = flow in ("split", "split-abort", "missing-route")
-    settle = flow in ("settled", "split")
+    settle = flow in ("settled", "split", "shared-slot")
+    shared = flow.startswith("shared-")
+    browser = flow in ("browser", "shared-browser")
     native_retirement = _CANCELLATION_STOPS.get(flow) is StopEvidenceKind.ENGINE_TERMINAL_RESPONSE
     duplex = _duplex(setup=realtime_tts_admission, recipes=tmp_path, shared_host=not split)
     db = duplex.setup.database
@@ -652,7 +672,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
         _role(db, "duplex_writer") as (writer, writer_dsn),
         _role(db, "duplex_reader") as (reader, reader_dsn),
         _role(db, "duplex_cleanup") as (cleanup_role, cleanup_dsn),
-        _scripted_native(catalogue, tmp_path, browser_capture=flow == "browser") as (
+        _scripted_native(catalogue, tmp_path, browser_capture=browser) as (
             asr_endpoint,
             finish_asr,
             asr_calls,
@@ -683,6 +703,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                 "realtime_duplex_recipe_file": duplex_path,
                 "realtime_deployment_id": duplex.setup.deployment_id,
                 "capability_default_workspace_id": duplex.intent.request["workspace_id"],
+                "speech_shared_tts_slot_enabled": shared,
             }
         )
         private_asr = json.loads(asr_endpoint.read_text())
@@ -837,7 +858,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
 
             def run_client() -> tuple[str, dict[str, Any]] | None:
                 workbench_dist = None
-                if flow == "browser":
+                if browser:
                     assert _BROWSER_DIST
                     workbench_dist = Path(_BROWSER_DIST).resolve()
                     assert (workbench_dist / "index.html").is_file(), (
@@ -885,7 +906,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                         client = transports.enter_context(
                             _public_client(settings, gateway, tls, workbench_dist=workbench_dist)
                         )
-                    if flow == "browser":
+                    if browser:
                         asyncio.run(
                             _run_browser(
                                 client,
@@ -921,6 +942,10 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
 
                         ready = output("nexus.session.ready")
                         assert set(ready["effective_configuration"]["models"]) == {"asr", "tts"}
+                        if shared:
+                            assert db.admin.execute(
+                                "SELECT pool_id FROM admission_leases"
+                            ).fetchall() == [{"pool_id": "asr-realtime"}]
                         if flow == "abort" or flow in _CANCELLATION_STOPS:
                             with speech_pool(cleanup_dsn.get_secret_value(), schema=schema) as pool:
                                 cleanup = RealtimeSessionCleanup(
@@ -947,6 +972,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                                     cancel_notified=cancel_notified,
                                     stop_checked=stop_checked,
                                     prove_stop=prove_stop,
+                                    shared=shared,
                                 )
                                 # Losing the socket triggers the ordinary session
                                 # recovery, which may now release the ASR lease.
@@ -958,12 +984,45 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                                     ),
                                     "Backend did not settle the disconnected session",
                                 )
-                                _assert_duplex_budget(db, {"asr-realtime", "tts-realtime"})
+                                _assert_duplex_budget(
+                                    db, {"asr-realtime", "tts-realtime"}, shared=shared
+                                )
                         if cancelled is not None:
                             return cancelled
+                        if shared:
+                            waiter = TtsSlotTicket(
+                                "file-ahead-of-pcm",
+                                "tts-realtime",
+                                "sha256:" + "7" * 64,
+                                to_epoch_us(datetime.now(UTC) + timedelta(seconds=20)),
+                            )
+                            PostgresTtsSlotQueue(db.pool).enroll(waiter)
                         _command(
                             socket, "nexus.tts.start", "shared", utterance_id="utterance-duplex"
                         )
+                        if shared:
+                            _wait_for(
+                                lambda: bool(
+                                    db.admin.execute(
+                                        "SELECT 1 FROM tts_slot_waiters "
+                                        "WHERE realtime_session_id IS NOT NULL"
+                                    ).fetchone()
+                                ),
+                                "The PCM operation must persist in the file queue",
+                            )
+                            _command(socket, "input_audio_buffer.clear", "mic-while-tts-waits")
+                            _event(socket, "input_audio_buffer.cleared")
+                            output("nexus.input.ack")
+                            assert db.admin.execute(
+                                "SELECT pool_id FROM admission_leases"
+                            ).fetchall() == [{"pool_id": "asr-realtime"}]
+                            assert not tts_calls
+                            db.admin.execute(
+                                "INSERT INTO speech_tts_cancellation "
+                                "(operation_id, reason, requested_at_us) "
+                                "VALUES (%s, 'client_cancelled', %s)",
+                                (waiter.operation_id, to_epoch_us(datetime.now(UTC))),
+                            )
                         tts_id = output("nexus.tts.started")["operation_id"]
                         audio = base64.b64encode(_REVIEWED).decode("ascii")
                         _command(socket, "input_audio_buffer.append", "shared", audio=audio)
@@ -1069,13 +1128,24 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                                     PostgresLeaseTransactions(pool),
                                     deployment_id=duplex.setup.deployment_id,
                                 )
-                                _wait_for(
-                                    lambda: (
-                                        cleanup.run_once(limit=1)
-                                        == (CleanupSweep(session["id"], "settled"),)
-                                    ),
-                                    "Both realtime lanes must settle their original leases",
-                                )
+                                if shared:
+
+                                    def both_settled() -> bool:
+                                        cleanup.run_once(limit=10)
+                                        response = client.get(
+                                            f"/v1/nexus/realtime/sessions/{session['id']}"
+                                        )
+                                        return bool(response.json().get("status") == "closed")
+
+                                    _wait_for(both_settled, "Both original leases must settle")
+                                else:
+                                    _wait_for(
+                                        lambda: (
+                                            cleanup.run_once(limit=1)
+                                            == (CleanupSweep(session["id"], "settled"),)
+                                        ),
+                                        "Both realtime lanes must settle their original leases",
+                                    )
                             terminals = [output("nexus.operation.done") for _ in range(2)]
                             assert {event["operation_id"] for event in terminals} == {
                                 asr_id,
@@ -1097,7 +1167,9 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                                 asr_id,
                                 tts_id,
                             }
-                            _assert_duplex_budget(db, {"asr-realtime", "tts-realtime"})
+                            _assert_duplex_budget(
+                                db, {"asr-realtime", "tts-realtime"}, shared=shared
+                            )
                             if split:
                                 stopped = db.admin.execute(
                                     "SELECT submit_intent_id, "
@@ -1136,6 +1208,15 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                 assert not asr_calls and not tts_calls
             if native_retirement:
                 [request] = tts_calls
+                original_connection = (
+                    "JOIN speech_realtime_session_connections AS c "
+                    "ON (c.operation_id, c.attempt_id) = (l.operation_id, l.attempt_id) "
+                    "JOIN speech_realtime_session_closures AS x USING (deployment_id, session_id) "
+                    "WHERE x.close_mode = 'abort' AND u.request_id = %s"
+                    if shared
+                    else "JOIN speech_realtime_tts_cancellations AS c ON c.lease_id = l.lease_id "
+                    "WHERE u.request_id = %s"
+                )
                 [proof] = db.admin.execute(
                     "SELECT c.connection_id, c.stream_epoch AS original_epoch, u.stream_id, "
                     "u.stream_epoch, u.recorded_at_us, r.observed_at_us AS retired_at_us, "
@@ -1148,10 +1229,8 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                     "JOIN submit_intents AS s ON s.submit_intent_id = u.submit_intent_id "
                     "JOIN execution_stop_evidence AS e ON e.submit_intent_id = s.submit_intent_id "
                     "JOIN admission_leases AS l ON l.lease_id = s.lease_id "
-                    "JOIN speech_realtime_tts_cancellations AS c ON c.lease_id = l.lease_id "
                     "JOIN engine_instances AS i ON (i.instance_id, i.instance_generation) "
-                    "= (l.instance_id, l.instance_generation) "
-                    "WHERE u.request_id = %s",
+                    "= (l.instance_id, l.instance_generation) " + original_connection,
                     (request.request_id,),
                 ).fetchall()
                 assert (proof["stream_id"], proof["stream_epoch"]) == (
@@ -1182,7 +1261,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                     db.admin.execute("SELECT 1 FROM gateway_realtime_tts_unit_terminals").fetchone()
                     is None
                 )
-            if flow in ("browser", "split", "split-abort"):
+            if browser or flow in ("split", "split-abort"):
                 assert len(asr_calls) == len(tts_calls) == 1
             if flow == "missing-route":
                 for table in ("admission_attempts", "admission_leases", "submit_intents"):
@@ -1257,7 +1336,7 @@ async def test_duplex_uses_one_public_socket_with_durable_stage_outcomes(
                                 "Backend did not settle the second disconnected session",
                             )
 
-                _assert_duplex_budget(db, {"asr-realtime", "tts-realtime"})
+                _assert_duplex_budget(db, {"asr-realtime", "tts-realtime"}, shared=shared)
                 await asyncio.to_thread(replay_after_restart)
                 assert len(asr_calls) == 1
                 assert len(tts_calls) == int(_CANCELLATION_STOPS[flow] is not None)

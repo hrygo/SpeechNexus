@@ -782,6 +782,13 @@ def main(argv: list[str]) -> int:
                 env, "sn_workspace_writer", "SPEECHNEXUS_WORKSPACE_WRITER_ROLE_PASSWORD"
             ),
         }
+        for key in (
+            "SPEECHNEXUS_TRANSCRIPTION_GATEWAY_BASE_URL",
+            "SPEECHNEXUS_TRANSCRIPTION_GATEWAY_ALLOW_PLAINTEXT_ORIGIN",
+            "SPEECHNEXUS_SPEECH_SHARED_TTS_SLOT_ENABLED",
+        ):
+            if value := env.get(key):
+                api[key] = value
         if release is not None:
             api.update(release.api)
         if tts:

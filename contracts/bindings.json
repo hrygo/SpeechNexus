@@ -160,6 +160,7 @@
         "ExecutionAudioStagingResult",
         "ExecutionAudioStagingResultResponse",
         "TtsConfigurationEvidence",
+        "AsrReadinessObservation",
         "TtsReadinessObservation",
         "RealtimeReadinessObservation"
       ]

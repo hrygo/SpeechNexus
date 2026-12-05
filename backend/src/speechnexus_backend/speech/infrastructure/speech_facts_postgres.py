@@ -45,19 +45,23 @@ class SpeechFactsView:
         )
 
     def latest_binding(self, model_id: str) -> BindingFact | None:
+        return self._published_binding(model_id, None)
+
+    def _published_binding(self, model_id: str, revision_id: str | None) -> BindingFact | None:
         rows = self._read(
             "SELECT p.kind, p.object_id, p.revision, p.revision_id, p.published_at_us, "
             "v.definition_json FROM speech_publications AS p "
-            "JOIN speech_publication_heads AS h ON h.kind = p.kind "
-            "AND h.object_id = p.object_id AND h.revision = p.revision "
-            "AND h.revision_id = p.revision_id "
             "JOIN speech_published_binding_revisions AS v ON v.binding_id = p.object_id "
             "AND v.revision = p.revision AND v.revision_id = p.revision_id "
             "WHERE p.kind = 'binding' AND p.object_id = ? "
+            "AND (p.revision_id = ? OR (? AND EXISTS "
+            "(SELECT 1 FROM speech_publication_heads AS h WHERE h.kind = p.kind "
+            "AND h.object_id = p.object_id AND h.revision = p.revision "
+            "AND h.revision_id = p.revision_id))) "
             "AND NOT EXISTS (SELECT 1 FROM speech_publication_retirements AS retired "
             "WHERE retired.kind = p.kind AND retired.object_id = p.object_id "
             "AND retired.revision = p.revision AND retired.revision_id = p.revision_id)",
-            (model_id,),
+            (model_id, revision_id, revision_id is None),
         )
         if not rows:
             return None

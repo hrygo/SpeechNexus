@@ -261,6 +261,27 @@ class RuntimeHead:
 
 
 @dataclass(frozen=True, slots=True)
+class RuntimeCapacityBudget:
+    steady: PhysicalResources
+    per_slot: PhysicalResources
+
+    def require_within(self, plan: ApprovedRuntimePlan) -> None:
+        if plan.max_slots != 1 or plan.memory_architecture != "unified_memory":
+            raise ValueError("A live budget revision requires a single unified-memory slot")
+        for updated, approved in (
+            (self.steady, plan.steady),
+            (self.per_slot, plan.per_slot),
+        ):
+            if (
+                updated.values[1:3] != approved.values[1:3]
+                or updated.values[4:] != approved.values[4:]
+            ):
+                raise ValueError("A live revision can adjust only CPU and unified memory")
+        if not self.steady.add(self.per_slot).fits(plan.steady.add(plan.per_slot)):
+            raise ValueError("Revised budget exceeds original approval")
+
+
+@dataclass(frozen=True, slots=True)
 class RuntimeInstance:
     instance_id: str
     instance_generation: int
@@ -274,6 +295,7 @@ class RuntimeInstance:
     stopped_at_us: int | None
     ready_at_us: int | None = None
     quarantine_reason: str | None = None
+    revised_budget: RuntimeCapacityBudget | None = None
 
     def __post_init__(self) -> None:
         identifier(self.instance_id)
@@ -294,6 +316,14 @@ class RuntimeInstance:
             not self.quarantine_reason.strip() or len(self.quarantine_reason) > 2000
         ):
             raise ValueError("Invalid runtime quarantine reason")
+        if self.revised_budget is not None:
+            if self.base_budget_kind in ("peak", "q_peak"):
+                raise ValueError("Loading generations cannot carry a revised steady budget")
+            self.revised_budget.require_within(self.plan)
+
+    @property
+    def capacity_budget(self) -> RuntimeCapacityBudget:
+        return self.revised_budget or RuntimeCapacityBudget(self.plan.steady, self.plan.per_slot)
 
 
 @dataclass(frozen=True, slots=True)

@@ -331,6 +331,18 @@ class NativeReadinessObservation(TypedDict):
     proof_kind: Literal["vllm_gateway_model_directory_v1"]
 
 
+class TtsReadinessObservation(TypedDict):
+    pool_id: Literal["tts-batch"]
+    target_node_id: Identifier
+    gateway_id: Identifier
+    instance_id: Identifier
+    instance_generation: int
+    binding_revision_id: Identifier
+    served_model: str
+    verified_at: str
+    proof_kind: Literal["vllm_gateway_model_directory_v1"]
+
+
 class RealtimeReadinessObservation(TypedDict):
     pool_id: RealtimeReadinessPool
     target_node_id: Identifier
@@ -444,8 +456,8 @@ class ExecutionAbortRecovery(TypedDict):
     receipt: AbortRecoveryReceipt | None
 
 
-class TtsReadinessObservation(TypedDict):
-    pool_id: Literal["tts-batch"]
+class AsrReadinessObservation(TypedDict):
+    pool_id: Literal["asr-batch"]
     target_node_id: Identifier
     gateway_id: Identifier
     instance_id: Identifier
@@ -664,6 +676,7 @@ type ExecutionContracts = (
     | ExecutionAudioStagingResult
     | ExecutionAudioStagingResultResponse
     | TtsConfigurationEvidence
+    | AsrReadinessObservation
     | TtsReadinessObservation
     | RealtimeReadinessObservation
 )

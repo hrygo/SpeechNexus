@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 
 from pydantic import SecretStr
 from speechnexus_contracts.execution_models import (
+    AsrReadinessObservation,
     RealtimeReadinessObservation,
     RealtimeReadinessPool,
     TtsReadinessObservation,
@@ -27,7 +28,7 @@ _REALTIME_POOLS = frozenset(("asr-realtime", "tts-realtime"))
 
 
 def is_managed_readiness_pool(pool_id: str) -> bool:
-    return pool_id == "tts-batch" or pool_id in _REALTIME_POOLS
+    return pool_id in {"asr-batch", "tts-batch"} or pool_id in _REALTIME_POOLS
 
 
 def gateway_observation_matches(
@@ -48,8 +49,10 @@ def gateway_observation_matches(
 
 async def query_managed_readiness(
     gateway: GatewayExecutionClient, request: RuntimeIntent
-) -> RealtimeReadinessObservation | TtsReadinessObservation:
+) -> AsrReadinessObservation | RealtimeReadinessObservation | TtsReadinessObservation:
     pool_id = request.binding.pool_id
+    if pool_id == "asr-batch":
+        return await gateway.query_asr_readiness_observation()
     if pool_id == "tts-batch":
         return await gateway.query_tts_readiness_observation()
     if pool_id in _REALTIME_POOLS:

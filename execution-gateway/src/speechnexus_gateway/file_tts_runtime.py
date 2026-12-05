@@ -14,6 +14,7 @@ from speechnexus_gateway.domain.file_execution import FileExecutionLedger, FileE
 from speechnexus_gateway.domain.tts import (
     BuiltinVoiceBinding,
     TtsEngineFormat,
+    TtsExecutionTarget,
     TtsPolicy,
     TtsTask,
 )
@@ -62,6 +63,7 @@ class _Deployment(_PrivateConfiguration):
     tts_policy: dict[str, Any]
     builtin_voice_binding: dict[str, Any]
     worker_limits: dict[str, Any]
+    shared_realtime_slot: bool = False
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -75,12 +77,14 @@ class FileTtsConfiguration:
     builtin_voice_binding: BuiltinVoiceBinding
 
     def execution(self) -> CommandFileTts:
+        target = self.endpoint.execution_target
         return CommandFileTts(
             synthesizer=VllmTtsSynthesizer(self.endpoint),
             encoder=LocalTtsEncoder(),
             binding_policy=self.policy,
             builtin_voice_binding=self.builtin_voice_binding,
             max_payload_bytes=self.worker.max_result_bytes,
+            target_type=TtsExecutionTarget if target is None else type(target),
         )
 
     def build(
@@ -134,7 +138,10 @@ def load_file_tts_configuration(settings: Settings) -> FileTtsConfiguration | No
         )
         if voice_binding.native_speaker_id != policy.voice:
             raise ValueError
-        endpoint = load_controlled_tts_endpoint(absolute_path(deployment.controlled_endpoint_file))
+        endpoint = load_controlled_tts_endpoint(
+            absolute_path(deployment.controlled_endpoint_file),
+            shared_realtime_slot=deployment.shared_realtime_slot,
+        )
         target = endpoint.execution_target
         if (
             target is None

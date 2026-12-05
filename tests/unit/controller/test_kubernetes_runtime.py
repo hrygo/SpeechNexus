@@ -37,6 +37,7 @@ from tests.fake.controller import (
     SAMPLE_INSTANCE_ID,
     InMemoryStopCheckpoints,
     build_request,
+    build_reservation,
     build_template,
 )
 from tests.fake.kubernetes_cluster import (
@@ -50,6 +51,7 @@ from tests.fake.kubernetes_cluster import (
 )
 
 from speechnexus_node_controller.application.runtime_control import NodeRuntimeControlService
+from speechnexus_node_controller.application.variant_handoff import load_variant_handoff
 from speechnexus_node_controller.domain.intents import (
     IntentConflictError,
     MemoryHold,
@@ -58,7 +60,11 @@ from speechnexus_node_controller.domain.intents import (
     RuntimeControllerUnavailableError,
     RuntimeIntentErrorCode,
     RuntimeIntentState,
+    RuntimeMemoryVector,
+    VariantExclusivityError,
 )
+from speechnexus_node_controller.domain.native_evidence import template_digest
+from speechnexus_node_controller.domain.payloads import request_payload
 from speechnexus_node_controller.domain.templates import (
     ApprovedRuntimeTemplate,
     ApprovedTemplateRegistry,
@@ -143,6 +149,46 @@ def test_prepare_creates_one_pod_for_the_generation_and_reports_ready(
     assert body["spec"]["automountServiceAccountToken"] is False
     # The Pod UID is the fencing anchor recorded the moment the API answered.
     assert runtime._pod_uids[(request.instance_id, request.instance_generation)] == POD_UID
+
+
+@pytest.mark.parametrize(("millicores", "quantity"), [(400, "400m"), (1000, "1")])
+def test_prepare_writes_the_approved_cpu_limit(
+    tmp_path: Path, millicores: int, quantity: str
+) -> None:
+    cluster = _FakeCluster()
+    runtime, _ = _runtime(tmp_path, cluster)
+    template = replace(build_template(), initial_cpu_limit_millicores=millicores)
+
+    observation = runtime.prepare(build_request(), template)
+
+    assert observation.observed_instance_state is ObservedInstanceState.READY
+    assert cluster.created[0]["spec"]["containers"][0]["resources"]["limits"]["cpu"] == quantity
+
+
+@pytest.mark.parametrize("observed_cpu", [None, "500m"])
+def test_prepare_refuses_readiness_if_the_approved_cpu_limit_drifted(
+    tmp_path: Path, observed_cpu: str | None
+) -> None:
+    class ChangedLimitsCluster(_FakeCluster):
+        def _advance(self, pod: dict[str, Any]) -> None:
+            super()._advance(pod)
+            (engine,) = pod["spec"]["containers"]
+            limits = {"memory": str(GIB)}
+            if observed_cpu is not None:
+                limits["cpu"] = observed_cpu
+            pod["spec"] = {
+                **pod["spec"],
+                "containers": [{**engine, "resources": {"limits": limits}}],
+            }
+
+    cluster = ChangedLimitsCluster()
+    runtime, _ = _runtime(tmp_path, cluster)
+    template = replace(build_template(), initial_cpu_limit_millicores=400)
+
+    observed = runtime.prepare(build_request(), template)
+
+    assert observed.observed_instance_state is ObservedInstanceState.QUARANTINED
+    assert observed.quarantine_reason is not None and "CPU limit" in observed.quarantine_reason
 
 
 class _PlacementCluster(_FakeCluster):
@@ -696,6 +742,107 @@ def _native_warmup_template(
     )
 
 
+@pytest.mark.parametrize(
+    "fault",
+    (
+        None,
+        "approval_absent",
+        "wrong_uid",
+        "wrong_request",
+        "wrong_template",
+        "memory_overflow",
+        "cpu_overflow",
+        "limits_pending",
+        "wrong_live_process",
+    ),
+)
+def test_variant_handoff_checks_the_resident_pod_and_exact_intent(
+    tmp_path: Path,
+    warmup_engine: _WarmupEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    fault: str | None,
+) -> None:
+    mib = 1024**2
+    uid = "6b4f662f-1eb1-4aff-88a9-7250a799a6d0"
+    monkeypatch.setattr("tests.fake.kubernetes_cluster.POD_UID", uid)
+    cluster = _WarmupCluster()
+    runtime, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
+    original = _native_warmup_template(tmp_path, warmup_engine)
+    successor = replace(
+        original,
+        template_id="template-vivian-shared",
+        initial_cpu_limit_millicores=400,
+        container_memory_limit_bytes=5840 * mib,
+        allowed_pool_ids=frozenset({"tts-realtime"}),
+    )
+    first = build_request(intent_id="prepare-original", pool_id="tts-batch")
+    second = build_request(
+        intent_id="prepare-successor",
+        pool_id="tts-realtime",
+        instance_id="instance-vivian-shared",
+        approved_template_id=successor.template_id,
+        reserved_memory=build_reservation(
+            peak=RuntimeMemoryVector(unified_memory_bytes=5840 * mib),
+        ),
+    )
+    planned = replace(second, fencing_token=2) if fault == "wrong_request" else second
+    approval_path = tmp_path / "variant-handoff.json"
+    approval_path.write_text(
+        json.dumps(
+            {
+                "predecessor_prepare_intent_id": first.intent_id,
+                "predecessor_pod_uid": (
+                    "6b4f662f-1eb1-4aff-88a9-7250a799a6d1" if fault == "wrong_uid" else uid
+                ),
+                "predecessor_memory_mib": 6400,
+                "predecessor_cpu_m": 1500,
+                "node_memory_mib": 12239 if fault == "memory_overflow" else 12288,
+                "node_cpu_m": 1899 if fault == "cpu_overflow" else 2000,
+                "successor_template_digest": template_digest(
+                    original if fault == "wrong_template" else successor
+                ),
+                "successor": request_payload(planned),
+            }
+        )
+    )
+    approval = None if fault == "approval_absent" else load_variant_handoff(approval_path)
+    with contextlib.closing(SqliteIntentStore(tmp_path / "intents.sqlite3")) as store:
+        service = NodeRuntimeControlService(
+            node_id=NODE_ID,
+            templates=ApprovedTemplateRegistry((original, successor)),
+            store=store,
+            runtime=runtime,
+            variant_handoff=approval,
+            observe_handoff_limits=runtime.verify_handoff_limits,
+        )
+        service.submit_intent(first)
+        service.reconcile_instance(first.instance_id, first.instance_generation)
+        observed = store.get(first.intent_id)
+        assert observed is not None and observed.intent_state is RuntimeIntentState.SUCCEEDED
+        pod = cluster.pods[POD_NAME]
+        limits = {"cpu": "1500m", "memory": "6400Mi"}
+        pod["spec"]["containers"][0]["resources"]["limits"] = limits
+        applied = {**limits, "memory": "12Gi"} if fault == "limits_pending" else limits
+        pod["status"]["containerStatuses"][0]["resources"] = {"limits": applied}
+        if fault == "wrong_live_process":
+            cluster.engine_container_id = "containerd://replacement-container"
+        if fault is not None:
+            with pytest.raises(VariantExclusivityError):
+                service.submit_intent(second)
+            assert store.get(second.intent_id) is None
+            assert len(cluster.created) == 1
+            return
+
+        service.submit_intent(second)
+        assert store.get(second.intent_id) is not None
+        assert service.submit_intent(second).idempotent_replay
+        with pytest.raises(VariantExclusivityError):
+            service.submit_intent(
+                replace(second, intent_id="prepare-third", instance_id="instance-third")
+            )
+        assert len(cluster.created) == 2 and not cluster.deletes
+
+
 def test_prepare_requires_two_authenticated_native_warmup_responses(
     tmp_path: Path, warmup_engine: _WarmupEngine, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -824,18 +971,28 @@ def test_native_identity_reads_the_live_pod_without_adopting_or_warming_it(
     assert warmup_engine.model_reads == []
 
 
+@pytest.mark.parametrize("amended_cpu", [None, "1300m"])
 def test_native_continuity_rereads_the_pod_around_an_authenticated_model_lookup(
-    tmp_path: Path, warmup_engine: _WarmupEngine, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    warmup_engine: _WarmupEngine,
+    monkeypatch: pytest.MonkeyPatch,
+    amended_cpu: str | None,
 ) -> None:
     cluster = _WarmupCluster()
     request = build_request()
-    template = _native_warmup_template(tmp_path, warmup_engine)
+    template = replace(
+        _native_warmup_template(tmp_path, warmup_engine), initial_cpu_limit_millicores=400
+    )
     runtime, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
     runtime.prepare(request, template)
     ready = runtime.inspect(request, template)
     assert ready is not None
     original = ready.native_runtime_identity
     assert original is not None
+
+    if amended_cpu is not None:
+        pod = next(iter(cluster.pods.values()))
+        pod["spec"]["containers"][0]["resources"]["limits"]["cpu"] = amended_cpu
 
     restarted, _ = _runtime(tmp_path, cluster, credentials=_SYNTHETIC_CREDENTIALS)
     mismatch = replace(original, container_id="containerd://a-different-engine")

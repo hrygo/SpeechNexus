@@ -400,6 +400,7 @@ def test_internal_execution_and_runtime_control_openapi_specs_are_valid() -> Non
     validate(exec_doc)
     assert set(exec_doc["paths"]) == {
         "/internal/v1/tts-configuration-evidence",
+        "/internal/v1/asr-readiness-observation",
         "/internal/v1/tts-readiness-observation",
         "/internal/v1/realtime-readiness-observation/{pool_id}",
         "/internal/v1/executions/submit",

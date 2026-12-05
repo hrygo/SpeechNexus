@@ -1,8 +1,8 @@
 """Node runtime adapter backed by the cluster API: one engine Pod per generation.
 
 The adapter only acts on an approved template. The Pod's image is pinned by
-digest, the container memory limit comes from the template, host directories are
-the template's approved read-only artifacts, and no shell string is ever built
+digest, the container memory and optional initial CPU limits come from the template.
+Host directories are the template's approved read-only artifacts, and no shell string is ever built
 from a request. GPU access is handed to the RuntimeClass handler the cluster runs
 (nvidia) instead of a ``nvidia.com/gpu`` resource request: this cluster does not
 run a device plugin, so a resource request would leave every engine Pod Pending
@@ -592,7 +592,13 @@ class KubernetesNodeRuntime:
             if action is not None:
                 action.bind(None)
             return self._absent_observation(request, template)
-        observation = self._pod_observation(request, template, pod, explain_events=True)
+        observation = self._pod_observation(
+            request,
+            template,
+            pod,
+            explain_events=True,
+            verify_initial_cpu_limit=action is None or action.ready_observation is None,
+        )
         if action is None:
             return observation
         return self._advance_warmup(action, pod, observation)
@@ -605,6 +611,18 @@ class KubernetesNodeRuntime:
         """Read the verified physical target without touching prepare or stop state."""
         target = self._read_native_target(request, template)
         return None if target is None else target.identity
+
+    def verify_handoff_limits(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        expected: NativeRuntimeIdentity,
+        memory_mib: int,
+        cpu_m: int,
+    ) -> bool:
+        """Fence the applied cgroup limits to the original ready engine container."""
+        target = self._read_native_target(request, template, handoff_limits=(memory_mib, cpu_m))
+        return target is not None and target.identity == expected
 
     def probe_native_continuity(
         self,
@@ -645,6 +663,7 @@ class KubernetesNodeRuntime:
         template: ApprovedRuntimeTemplate,
         *,
         deadline: float | None = None,
+        handoff_limits: tuple[int, int] | None = None,
     ) -> _WarmupTarget | None:
         if (
             request.action is not RuntimeActionKind.PREPARE
@@ -663,6 +682,19 @@ class KubernetesNodeRuntime:
             ) from error
         if pod is None:
             return None
+        if handoff_limits is not None:
+            memory_mib, cpu_m = handoff_limits
+            cpu = _cpu_quantity(cpu_m)
+            memory = {str(memory_mib * 1024**2), f"{memory_mib}Mi"}
+            if memory_mib % 1024 == 0:
+                memory.add(f"{memory_mib // 1024}Gi")
+            if (
+                pod.engine_cpu_limit != cpu
+                or pod.applied_cpu_limit != cpu
+                or pod.engine_memory_limit not in memory
+                or pod.applied_memory_limit not in memory
+            ):
+                return None
         return _warmup_target(pod, self._pod_observation(request, template, pod))
 
     def _read_pod(self, name: str, action: _PrepareAction | None) -> PodState | None:
@@ -679,6 +711,7 @@ class KubernetesNodeRuntime:
         pod: PodState,
         *,
         explain_events: bool = False,
+        verify_initial_cpu_limit: bool = False,
     ) -> InstanceObservation:
         mismatch = self._observed_identity_mismatch(pod, request, template)
         if mismatch is not None:
@@ -687,6 +720,17 @@ class KubernetesNodeRuntime:
                 template,
                 ObservedInstanceState.QUARANTINED,
                 quarantine_reason=mismatch,
+            )
+        if (
+            verify_initial_cpu_limit
+            and (cpu_limit := _initial_cpu_quantity(template)) is not None
+            and pod.engine_cpu_limit != cpu_limit
+        ):
+            return self._observation(
+                request,
+                template,
+                ObservedInstanceState.QUARANTINED,
+                quarantine_reason="the engine Pod CPU limit differs from the approved limit",
             )
         state, error_code = self._observed_state(request, template, pod)
         if state in {ObservedInstanceState.READY, ObservedInstanceState.WARMING_UP}:
@@ -980,7 +1024,12 @@ class KubernetesNodeRuntime:
         request, template = action.request, action.template
         observed = pod
         while True:
-            observation = self._pod_observation(request, template, observed)
+            observation = self._pod_observation(
+                request,
+                template,
+                observed,
+                verify_initial_cpu_limit=action.ready_observation is None,
+            )
             if action.ready_observation is not None or (
                 observation.observed_instance_state
                 not in {ObservedInstanceState.PREPARING, ObservedInstanceState.LOADING}
@@ -1053,7 +1102,9 @@ class KubernetesNodeRuntime:
         if current is None:
             action.bind(None)
             return self._absent_observation(request, template)
-        observation = self._pod_observation(request, template, current)
+        observation = self._pod_observation(
+            request, template, current, verify_initial_cpu_limit=True
+        )
         current_target = _warmup_target(current, observation)
         action.bind(current_target)
         if current_target is None or current_target != target:
@@ -1153,11 +1204,14 @@ class KubernetesNodeRuntime:
         template: ApprovedRuntimeTemplate,
         name: str,
     ) -> dict[str, Any]:
+        limits = {"memory": str(template.container_memory_limit_bytes)}
+        if (cpu_limit := _initial_cpu_quantity(template)) is not None:
+            limits["cpu"] = cpu_limit
         container: dict[str, Any] = {
             "name": ENGINE_CONTAINER_NAME,
             "image": _image_reference(template),
             "imagePullPolicy": "IfNotPresent",
-            "resources": {"limits": {"memory": str(template.container_memory_limit_bytes)}},
+            "resources": {"limits": limits},
             "securityContext": {
                 "allowPrivilegeEscalation": False,
                 "capabilities": {"drop": ["ALL"]},
@@ -1348,6 +1402,20 @@ def _warmup_target(pod: PodState, observation: InstanceObservation) -> _WarmupTa
     except ValueError:
         return None
     return _WarmupTarget(identity, address)
+
+
+def _initial_cpu_quantity(template: ApprovedRuntimeTemplate) -> str | None:
+    millicores = template.initial_cpu_limit_millicores
+    return None if millicores is None else _cpu_quantity(millicores)
+
+
+def _cpu_quantity(millicores: int) -> str:
+    # Match the canonical DecimalSI quantity returned by the API server.
+    for scale, suffix in ((10**12, "G"), (10**9, "M"), (10**6, "k"), (1000, "")):
+        whole, remainder = divmod(millicores, scale)
+        if remainder == 0:
+            return f"{whole}{suffix}"
+    return f"{millicores}m"
 
 
 def _image_reference(template: ApprovedRuntimeTemplate) -> str:

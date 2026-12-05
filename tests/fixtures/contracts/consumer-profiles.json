@@ -11788,6 +11788,40 @@
       }
     },
     {
+      "id": "execution-AsrReadinessObservation-valid",
+      "profile": "execution",
+      "schema": "AsrReadinessObservation",
+      "valid": true,
+      "value": {
+        "pool_id": "asr-batch",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
+      "id": "execution-AsrReadinessObservation-realtime-pool",
+      "profile": "execution",
+      "schema": "AsrReadinessObservation",
+      "valid": false,
+      "value": {
+        "pool_id": "asr-realtime",
+        "target_node_id": "node-demo",
+        "gateway_id": "gateway-demo",
+        "instance_id": "instance-demo",
+        "instance_generation": 1,
+        "binding_revision_id": "binding-tts",
+        "served_model": "native-tts-demo",
+        "verified_at": "2026-12-02T00:00:03Z",
+        "proof_kind": "vllm_gateway_model_directory_v1"
+      }
+    },
+    {
       "id": "execution-TtsReadinessObservation-valid",
       "profile": "execution",
       "schema": "TtsReadinessObservation",

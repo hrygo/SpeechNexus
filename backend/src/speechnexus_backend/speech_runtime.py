@@ -40,6 +40,10 @@ from speechnexus_backend.speech.infrastructure.tts_recipe import load_tts_recipe
 from speechnexus_backend.speech.infrastructure.tts_settlement_preflight import (
     require_complete_tts_roots,
 )
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    PostgresTtsSlotQueue,
+    require_tts_slot_queue,
+)
 from speechnexus_backend.tts_settlement_worker import (
     TtsSettlementRuntime,
     TtsSettlementWorkerSettings,
@@ -115,6 +119,8 @@ def build_speech(settings: Settings) -> SpeechSynthesis | None:
             require_coordination_keyed_lock_grants(
                 connection, settings.database_schema, subject="Synchronous speech"
             )
+            if settings.speech_shared_tts_slot_enabled:
+                require_tts_slot_queue(connection)
         facts = QualifiedPostgresSpeechFacts(
             pool, recipe, timeout_seconds=settings.speech_storage_timeout_seconds
         )
@@ -145,6 +151,11 @@ def build_speech(settings: Settings) -> SpeechSynthesis | None:
         )
         settlement = TtsSettlementRuntime(worker_settings)
         cancellation = settlement.open()
+        slot_queue = (
+            PostgresTtsSlotQueue(pool, timeout_seconds=settings.speech_storage_timeout_seconds)
+            if settings.speech_shared_tts_slot_enabled
+            else None
+        )
         admission = PostgresTtsAdmission(
             PostgresTtsFacts(pool, timeout_seconds=settings.speech_storage_timeout_seconds),
             AdmissionService(
@@ -154,6 +165,7 @@ def build_speech(settings: Settings) -> SpeechSynthesis | None:
                     timeout_seconds=settings.speech_storage_timeout_seconds,
                     enforce_binding_disable=True,
                     require_builtin_voice=require_builtin_voice,
+                    tts_slot_queue=slot_queue,
                 )
             ),
             PostgresOriginalTtsCommands(
@@ -163,6 +175,7 @@ def build_speech(settings: Settings) -> SpeechSynthesis | None:
             max_command_bytes=settings.speech_max_command_bytes,
             default_language=settings.speech_default_language,
             close=pool.close,
+            tts_slot_queue=slot_queue,
         )
         results = MinioExecutionResultObjects(
             endpoint=str(settings.object_storage_endpoint),

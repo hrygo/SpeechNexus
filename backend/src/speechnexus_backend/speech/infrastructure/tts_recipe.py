@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import Field
 
 from speechnexus_backend.speech.domain.admission import ApprovedAdmissionRecipe, ApprovedStage
+from speechnexus_backend.speech.domain.runtime_intents import identifier
 from speechnexus_backend.speech.infrastructure.transcription_recipe import (
     _DIGEST,
     MAX_RECIPE_BYTES,
@@ -23,6 +24,11 @@ from speechnexus_backend.speech.infrastructure.transcription_recipe import (
 from speechnexus_backend.speech.infrastructure.tts_admission import TtsRecipe
 
 
+class _VoiceRevisionPin(_Private):
+    voice_id: str
+    revision: int = Field(ge=1)
+
+
 class _TtsFile(_Private):
     protocol: Literal["tts_admission_v1"]
     model_id: str
@@ -35,6 +41,7 @@ class _TtsFile(_Private):
     quota_dimensions: list[str] = Field(min_length=1, max_length=8)
     stage: _Stage
     runtime_plan: _RuntimePlan
+    voice_revision_pin: _VoiceRevisionPin | None = None
 
 
 def load_tts_recipe(path: Path) -> TtsRecipe:
@@ -70,12 +77,16 @@ def load_tts_recipe(path: Path) -> TtsRecipe:
             recipe.admission_expires_at_us,
             frozenset(recipe.quota_dimensions),
         )
+        pin = recipe.voice_revision_pin
+        if pin is not None:
+            identifier(pin.voice_id)
         return TtsRecipe(
             recipe.model_id,
             recipe.stage.stage_id,
             recipe.stage.instance_id,
             recipe.stage.reserved_slots,
             approved,
+            (pin.voice_id, pin.revision) if pin is not None else None,
         )
     except (ValueError, TypeError, KeyError, UnicodeError, RecursionError, OSError) as error:
         # Name the file and the failure class: an operator who forgot to copy the

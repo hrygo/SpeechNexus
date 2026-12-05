@@ -68,9 +68,11 @@ ADMISSION_MODULES = (
     "backend/src/speechnexus_backend/speech/infrastructure/realtime_admission_facts_postgres.py",
     "backend/src/speechnexus_backend/speech/infrastructure/realtime_admission_recipe.py",
     "backend/src/speechnexus_backend/speech/infrastructure/realtime_voice_facts_postgres.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/runtime_budget_amendment.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_observation_sql.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_sql.py",
     "backend/src/speechnexus_backend/speech/infrastructure/tts_settlement_sql.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/tts_slot_queue.py",
 )
 REJECTION_ERRORS = frozenset(
     {"AdmissionRejectedError", "OwnerRejectedError", "RuntimeRejectedError"}

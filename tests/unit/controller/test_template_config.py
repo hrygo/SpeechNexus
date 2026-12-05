@@ -15,6 +15,7 @@ from speechnexus_node_controller.domain.intents import (
     InvalidRuntimeRequestError,
     MemoryArchitecture,
 )
+from speechnexus_node_controller.domain.native_evidence import template_digest
 from speechnexus_node_controller.domain.templates import EngineAuthKind, ReadinessKind
 from speechnexus_node_controller.infrastructure.template_config import (
     load_approved_templates,
@@ -59,6 +60,29 @@ def test_an_approved_template_file_loads_into_the_registry(tmp_path: Path) -> No
     assert template.read_only_binds[0].target == "/artifacts"
 
 
+def test_approved_cpu_limit_is_loaded_and_pins_the_native_template(tmp_path: Path) -> None:
+    (first, second) = load_approved_templates(
+        _write(
+            tmp_path,
+            {
+                "templates": [
+                    _template(initial_cpu_limit_millicores=400),
+                    _template(initial_cpu_limit_millicores=500),
+                ]
+            },
+        )
+    )
+
+    assert first.initial_cpu_limit_millicores == 400
+    assert second.initial_cpu_limit_millicores == 500
+    assert template_digest(first) != template_digest(second)
+
+
+def test_legacy_template_retains_its_native_evidence_digest() -> None:
+    frozen = "sha256:b7413c26aa1f76ba208e11fccef7e54c78be7e6b09b438c6871a335cb2dd1c24"
+    assert template_digest(build_template()) == frozen
+
+
 @pytest.mark.parametrize(
     "document",
     [
@@ -71,6 +95,8 @@ def test_an_approved_template_file_loads_into_the_registry(tmp_path: Path) -> No
         {"templates": [_template(allowed_pool_ids=[])]},
         {"templates": [_template(gpu_device_count=-1)]},
         {"templates": [_template(max_peak_memory_bytes=0)]},
+        {"templates": [_template(initial_cpu_limit_millicores=9)]},
+        {"templates": [_template(initial_cpu_limit_millicores="400")]},
         {"templates": [_template(container_memory_limit_bytes=0)]},
         {"templates": [_template(container_memory_limit_bytes=-1)]},
         {"templates": [_template(container_memory_limit_bytes=5 * 1024**2)]},

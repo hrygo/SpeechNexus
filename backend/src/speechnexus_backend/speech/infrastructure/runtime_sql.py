@@ -9,6 +9,7 @@ from speechnexus_backend.speech.domain.capacity import PhysicalResources
 from speechnexus_backend.speech.domain.owners import PoolOwnership
 from speechnexus_backend.speech.domain.runtime_intents import (
     CreateRuntimeIntent,
+    RuntimeCapacityBudget,
     RuntimeHead,
     RuntimeHost,
     RuntimeIdentity,
@@ -209,12 +210,17 @@ def _instance(row: Row, record: RuntimeRecord) -> RuntimeInstance:
         plan.realtime_reserved_slots,
     ):
         raise RuntimeRejectedError("reconciliation_required")
-    if (
-        _vector(row, "peak_") != plan.peak
-        or _vector(row, "steady_") != plan.steady
-        or _vector(row, "per_slot_") != plan.per_slot
+    budget = RuntimeCapacityBudget(_vector(row, "steady_"), _vector(row, "per_slot_"))
+    revision = row.get("budget_revision_id")
+    if _vector(row, "peak_") != plan.peak or (
+        revision is None and (budget.steady, budget.per_slot) != (plan.steady, plan.per_slot)
     ):
         raise RuntimeRejectedError("reconciliation_required")
+    if revision is not None:
+        try:
+            budget.require_within(plan)
+        except ValueError:
+            raise RuntimeRejectedError("reconciliation_required") from None
     if record.readiness_document is not None:
         receipt = validate_stored_readiness(record.readiness_document, record.request, plan)
         if (
@@ -235,6 +241,7 @@ def _instance(row: Row, record: RuntimeRecord) -> RuntimeInstance:
         row["stopped_at_us"],
         row["ready_at_us"],
         row["quarantine_reason"],
+        budget if revision is not None else None,
     )
 
 

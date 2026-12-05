@@ -19,6 +19,7 @@ _INSTANCE_ID_SCHEMA = wire_schema("Identifier")
 def create_engine_readiness_router(
     *,
     credential: ComponentCredential,
+    file_asr: NativeReadinessProbe | None = None,
     file_tts: NativeReadinessProbe | None,
     realtime: Mapping[RealtimeReadinessPool, tuple[NativeReadinessProbe, ...]],
 ) -> APIRouter:
@@ -41,7 +42,9 @@ def create_engine_readiness_router(
     async def observe(
         probe: NativeReadinessProbe | None,
         running: Callable[[], bool],
-        schema: Literal["TtsReadinessObservation", "RealtimeReadinessObservation"],
+        schema: Literal[
+            "AsrReadinessObservation", "TtsReadinessObservation", "RealtimeReadinessObservation"
+        ],
     ) -> JSONResponse:
         if probe is not None and running():
             evidence = await probe.observe()
@@ -55,6 +58,34 @@ def create_engine_readiness_router(
         )
         unavailable.headers["Cache-Control"] = "no-store"
         return unavailable
+
+    @router.get(
+        "/internal/v1/asr-readiness-observation",
+        operation_id="getAsrReadinessObservation",
+        summary="Verify the running file ASR gateway's native model directory hop",
+        responses={
+            200: {
+                "description": "Fresh observation of this gateway's configured ASR engine hop.",
+                "headers": {
+                    **request_id,
+                    "Cache-Control": {"required": True, "schema": {"const": "no-store"}},
+                },
+                "content": {"application/json": {"schema": wire_schema("AsrReadinessObservation")}},
+            },
+            **errors,
+        },
+    )
+    async def get_asr_readiness_observation(
+        request: Request,
+        _request_id: Annotated[
+            str | None, Header(alias="X-Request-ID", min_length=1, max_length=128)
+        ] = None,
+    ) -> JSONResponse:
+        def running() -> bool:
+            runtime = request.app.state.file_execution_runtime
+            return runtime is not None and bool(runtime.running)
+
+        return await observe(file_asr, running, "AsrReadinessObservation")
 
     @router.get(
         "/internal/v1/tts-readiness-observation",

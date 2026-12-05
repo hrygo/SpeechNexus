@@ -6,9 +6,10 @@ import json
 import uuid
 from abc import abstractmethod
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from typing import Any, Literal, Protocol
 
 from speechnexus_contracts.execution_models import SubmitExecutionRequest
@@ -18,10 +19,13 @@ from speechnexus_backend.speech.domain.admission import (
     AdmissionIdentity,
     AdmissionRejectedError,
     AdmissionRequest,
+    AdmissionResult,
     AdmitRecipe,
 )
+from speechnexus_backend.speech.domain.owners import REALTIME_TTS_POOL
 from speechnexus_backend.speech.domain.public_jobs import canonical_digest
 from speechnexus_backend.speech.domain.realtime_sessions import (
+    DEFERRED_TTS_SESSION_PREFIX,
     REALTIME_DUPLEX_OPERATION_KINDS,
     REALTIME_DUPLEX_TASK_KIND,
     REALTIME_INITIAL_STREAM_EPOCH,
@@ -32,6 +36,7 @@ from speechnexus_backend.speech.domain.realtime_sessions import (
     RealtimeSession,
     RealtimeStreamHandoff,
     RealtimeTtsCancellation,
+    RealtimeTtsSlotWaitingError,
     SessionConflictError,
     SessionCreateIntent,
     SessionNotFoundError,
@@ -39,6 +44,7 @@ from speechnexus_backend.speech.domain.realtime_sessions import (
     SessionPlan,
     SessionRejectedError,
     SessionUnavailableError,
+    deferred_tts_connection_id,
     realtime_duplex_operation_suffix,
 )
 from speechnexus_backend.speech.domain.runtime_intents import digest, identifier
@@ -62,11 +68,18 @@ from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechConnec
 from speechnexus_backend.speech.infrastructure.realtime_admission_recipe import (
     realtime_admission_identity,
     realtime_binding_revisions,
+    realtime_component_plan,
     realtime_connection_command,
     realtime_submit_pins,
 )
+from speechnexus_backend.speech.infrastructure.realtime_deferred_tts_sql import (
+    DeferredTts,
+    read_deferred_tts,
+    record_deferred_tts,
+)
 from speechnexus_backend.speech.infrastructure.realtime_operation_sql import project_operations
 from speechnexus_backend.speech.infrastructure.realtime_session_closure_sql import (
+    CloseSource,
     closure_candidates,
     find_closure,
     mark_settled,
@@ -83,6 +96,12 @@ from speechnexus_backend.speech.infrastructure.realtime_tts_cancellation_sql imp
     find_tts_cancellation_receipt,
     record_tts_cancellation,
     record_tts_cancellation_receipt,
+)
+from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
+    build_tts_slot_ticket,
+    enroll_tts_slot,
+    realtime_tts_slot_owner,
+    require_tts_slot_turn,
 )
 from speechnexus_portable_sql.clock import now_us, to_epoch_us
 from speechnexus_portable_sql.keyed_lock import (
@@ -207,6 +226,7 @@ class PostgresRealtimeSessions:
         prepare_connection: PrepareConnection | None = None,
         max_command_bytes: int = 65_536,
         qualification_probe: RealtimeQualificationProbe | None = None,
+        shared_tts_slot: bool = False,
     ) -> None:
         if isinstance(timeout_seconds, bool) or not 0 < timeout_seconds <= 30:
             raise ValueError("Realtime session transactions require a bounded timeout")
@@ -233,6 +253,7 @@ class PostgresRealtimeSessions:
         self._prepare_connection = prepare_connection
         self._max_command_bytes = max_command_bytes
         self._qualification_probe = qualification_probe
+        self._shared_tts_slot = shared_tts_slot
 
     def _require_scope(
         self,
@@ -330,6 +351,8 @@ class PostgresRealtimeSessions:
                 plan = resolve(cursor, intent)
                 if probe is not None and not plan.supports_public_tts:
                     raise SessionRejectedError("recipe_mismatch")
+                if self._shared_tts_slot and plan.supports_public_duplex:
+                    plan = replace(plan, command={**plan.command, "deferred_tts": True})
             created_at = self._now(connection)
             session = RealtimeSession(
                 session_id="sess_" + uuid.uuid4().hex if probe is None else probe.session_id,
@@ -362,12 +385,89 @@ class PostgresRealtimeSessions:
 
     def get(self, deployment_id: str, session_id: str) -> RealtimeSession:
         self._require_scope(deployment_id, session_id=session_id)
+        _require_public_session_id(session_id)
         with self._transaction(write=False, snapshot=True) as connection:
             session = _find_session(connection, deployment_id, session_id)
             pin = _find_connection(connection, session)
             if pin is not None:
                 return self._project_connection(connection, session, pin)
             return _at_time(session, self._now(connection))
+
+    def begin_duplex_tts(
+        self,
+        deployment_id: str,
+        session_id: str,
+        connection_id: str,
+        command: dict[str, Any],
+    ) -> RealtimeSession:
+        """Freeze the original utterance and child authority before it enters the queue."""
+        self._require_scope(deployment_id, session_id=session_id, connection_id=connection_id)
+        start = business_command_from_value(command, max_command_bytes=self._max_command_bytes)
+        with self._transaction(write=True) as connection:
+            parent = _find_session(connection, deployment_id, session_id, lock=True)
+            pin = _find_connection(connection, parent)
+            if (
+                not parent.plan.defers_duplex_tts
+                or pin is None
+                or pin["connection_id"] != connection_id
+            ):
+                raise SessionConflictError
+            link = read_deferred_tts(connection, parent)
+            if link is not None:
+                if link.start_digest != start.request_digest:
+                    raise SessionConflictError
+                return _read_deferred_child(connection, parent, link)
+            if find_closure(connection, parent) is not None:
+                raise SessionRejectedError("realtime_session_closed")
+            original = self._read_connection(
+                connection, _deferred_parent_asr(parent), connection_id, pin
+            )
+            expires_at = _EPOCH + timedelta(microseconds=original.request.deadline_at_us)
+            now = self._now(connection)
+            if now >= expires_at:
+                raise SessionRejectedError("realtime_session_expired")
+            child = RealtimeSession(
+                session_id=DEFERRED_TTS_SESSION_PREFIX + uuid.uuid4().hex,
+                deployment_id=parent.deployment_id,
+                workspace_id=parent.workspace_id,
+                created_at=now,
+                expires_at=expires_at,
+                plan=realtime_component_plan(parent.plan, "tts"),
+                status="created",
+            )
+            connection.execute(
+                _INSERT_SESSION,
+                (
+                    child.deployment_id,
+                    child.workspace_id,
+                    child.session_id,
+                    child.created_at,
+                    child.expires_at,
+                    Jsonb(command),
+                    Jsonb(child.plan.effective_configuration),
+                    Jsonb(child.plan.limits),
+                    Jsonb(child.plan.command),
+                ),
+            )
+            record_deferred_tts(
+                connection, parent, DeferredTts(child.session_id, start.request_digest)
+            )
+            return child
+
+    def finish_duplex_tts(self, deployment_id: str, session_id: str, connection_id: str) -> None:
+        self._require_scope(deployment_id, session_id=session_id, connection_id=connection_id)
+        with self._transaction(write=True) as connection:
+            parent = _find_session(connection, deployment_id, session_id, lock=True)
+            pin = _find_connection(connection, parent)
+            if (
+                not parent.plan.defers_duplex_tts
+                or pin is None
+                or pin["connection_id"] != connection_id
+            ):
+                raise SessionConflictError
+            _close_deferred_tts(
+                connection, parent, mode="drain", source="cancel", now=self._now(connection)
+            )
 
     def get_operation(self, deployment_id: str, operation_id: str) -> RealtimeOperation:
         self._require_scope(deployment_id)
@@ -379,6 +479,7 @@ class PostgresRealtimeSessions:
         with self._transaction(write=False, snapshot=True) as connection:
             session_id = _find_operation_session(connection, deployment_id, admission_operation_id)
             self._require_scope(deployment_id, session_id=session_id)
+            _require_public_session_id(session_id)
             session = _find_session(connection, deployment_id, session_id)
             if session.plan.supports_public_duplex != is_stage_id:
                 raise SessionNotFoundError
@@ -425,6 +526,10 @@ class PostgresRealtimeSessions:
                 raise SessionUnavailableError
             if connection_id is not None and pin["connection_id"] != connection_id:
                 raise SessionNotFoundError
+            if session.plan.defers_duplex_tts:
+                return self._cancel_deferred_operation(
+                    connection, session, pin, operation_id, key_digest
+                )
             if key_digest is not None:
                 replay = find_tts_cancellation_receipt(
                     connection, session, operation_id, key_digest
@@ -475,9 +580,51 @@ class PostgresRealtimeSessions:
                 record_tts_cancellation_receipt(connection, session, key_digest, receipt)
             return receipt
 
+    def _cancel_deferred_operation(
+        self,
+        connection: SpeechConnection,
+        session: RealtimeSession,
+        pin: dict[str, Any],
+        operation_id: str,
+        key_digest: str | None,
+    ) -> RealtimeTtsCancellation:
+        if key_digest is not None:
+            replay = find_tts_cancellation_receipt(connection, session, operation_id, key_digest)
+            if replay is not None:
+                return replay
+        link = read_deferred_tts(connection, session)
+        if link is None:
+            raise SessionNotFoundError
+        child = _read_deferred_child(connection, session, link, lock=True)
+        child_pin = _find_connection(connection, child)
+        if (
+            child_pin is not None
+            and connection.execute(
+                LOCK_ADMISSION_ATTEMPT, (child_pin["operation_id"], child_pin["attempt_id"])
+            ).fetchone()
+            is None
+        ):
+            raise SessionUnavailableError
+        tts, _ = self._project_deferred_child(connection, session, pin, child)
+        if tts.operation_id != operation_id:
+            raise SessionUnavailableError
+        accepted = tts.status in ("accepted", "running")
+        now = self._now(connection)
+        requested_at = tts.cancellation_requested_at or now
+        if accepted and tts.cancellation_requested_at is None:
+            _request_session_close(connection, child, mode="abort", source="cancel", now=now)
+        receipt = RealtimeTtsCancellation(
+            operation_id, accepted, tts.status, tts.cleanup_state, requested_at
+        )
+        if key_digest is not None:
+            record_tts_cancellation_receipt(connection, session, key_digest, receipt)
+        return receipt
+
     def _project_connection(
         self, connection: SpeechConnection, session: RealtimeSession, pin: dict[str, Any]
     ) -> RealtimeSession:
+        if session.plan.defers_duplex_tts:
+            return self._project_deferred_parent(connection, session, pin)
         projection = project_closure(session, find_closure(connection, session))
         if not (
             session.plan.supports_public_review
@@ -494,6 +641,83 @@ class PostgresRealtimeSessions:
         return project_operations(
             connection, projection, submits, admission, tts_cancellation=fence
         )
+
+    def _project_deferred_parent(
+        self, connection: SpeechConnection, parent: RealtimeSession, pin: dict[str, Any]
+    ) -> RealtimeSession:
+        asr = self._project_connection(connection, _deferred_parent_asr(parent), pin)
+        if asr.operation is None:
+            raise SessionUnavailableError
+        operations: tuple[RealtimeOperation, ...] = (
+            replace(
+                asr.operation,
+                operation_id=pin["operation_id"] + realtime_duplex_operation_suffix("asr"),
+            ),
+        )
+        cleanup_complete = asr.cleanup_complete
+        status, closed_at = asr.status, asr.closed_at
+        link = read_deferred_tts(connection, parent)
+        if link is not None:
+            child = _read_deferred_child(connection, parent, link)
+            tts, child_closed_at = self._project_deferred_child(connection, parent, pin, child)
+            operations = (*operations, tts)
+            if cleanup_complete:
+                cleanup_complete = tts.cleanup_state == "complete"
+                if not cleanup_complete:
+                    status, closed_at = "draining", None
+                elif tts.status == "failed":
+                    status = "failed"
+                if closed_at is not None and child_closed_at is not None:
+                    closed_at = max(closed_at, child_closed_at)
+        return replace(
+            parent,
+            status=status,
+            closed_at=closed_at,
+            cleanup_complete=cleanup_complete,
+            close_mode=asr.close_mode,
+            operations=operations,
+        )
+
+    def _project_deferred_child(
+        self,
+        connection: SpeechConnection,
+        parent: RealtimeSession,
+        parent_pin: dict[str, Any],
+        child: RealtimeSession,
+    ) -> tuple[RealtimeOperation, datetime | None]:
+        operation_id = parent_pin["operation_id"] + realtime_duplex_operation_suffix("tts")
+        pin = _find_connection(connection, child)
+        if pin is None:
+            current = _at_time(child, self._now(connection))
+            terminal = current.closed_at is not None
+            return (
+                RealtimeOperation(
+                    operation_id=operation_id,
+                    session_id=parent.session_id,
+                    status="cancelled" if terminal else "accepted",
+                    cleanup_state="complete" if terminal else "pending",
+                    created_at=child.created_at,
+                    updated_at=current.closed_at or child.created_at,
+                    kind="tts",
+                    cancellation_requested_at=child.closed_at,
+                ),
+                current.closed_at,
+            )
+        closure = find_closure(connection, child)
+        projected = self._project_connection(connection, child, pin)
+        operation = projected.operation
+        if operation is None or operation.kind != "tts":
+            raise SessionUnavailableError
+        return replace(
+            operation,
+            operation_id=operation_id,
+            session_id=parent.session_id,
+            cancellation_requested_at=(
+                closure["requested_at"]
+                if closure is not None and closure["close_mode"] == "abort"
+                else None
+            ),
+        ), projected.closed_at
 
     def _read_submits(
         self, connection: SpeechConnection, session: RealtimeSession, pin: dict[str, Any]
@@ -536,7 +760,7 @@ class PostgresRealtimeSessions:
             raise SessionUnavailableError
         try:
             with self._transaction(write=True) as connection:
-                hint = _find_session(connection, deployment_id, session_id)
+                hint = _deferred_parent_asr(_find_session(connection, deployment_id, session_id))
                 if probe is not None and hint.workspace_id != probe.workspace_id:
                     raise SessionUnavailableError
                 revisions = realtime_binding_revisions(hint.plan)
@@ -547,7 +771,9 @@ class PostgresRealtimeSessions:
                     set(bindings), key=lambda key: bucket_for_key(binding_lock_key(key))
                 ):
                     lock_binding(connection, binding_id)
-                session = _find_session(connection, deployment_id, session_id, lock=True)
+                session = _deferred_parent_asr(
+                    _find_session(connection, deployment_id, session_id, lock=True)
+                )
                 if session.plan != hint.plan:
                     raise SessionUnavailableError
                 pin = _find_connection(connection, session)
@@ -562,6 +788,19 @@ class PostgresRealtimeSessions:
                     ):
                         raise SessionRejectedError("policy_or_resource_disabled")
                     command = prepare(cursor, session, connection_id)
+                    child = session.session_id.startswith(DEFERRED_TTS_SESSION_PREFIX)
+                    if child:
+                        if connection_id != deferred_tts_connection_id(session.session_id):
+                            raise SessionConflictError
+                        command = replace(
+                            command,
+                            request=replace(
+                                command.request,
+                                deadline_at_us=min(
+                                    command.request.deadline_at_us, to_epoch_us(session.expires_at)
+                                ),
+                            ),
+                        )
                     identity = realtime_admission_identity(session, connection_id)
                     body = json.loads(command.business_command.document)
                     if (
@@ -574,6 +813,30 @@ class PostgresRealtimeSessions:
                         or not _matches_connection_command(body, session, connection_id)
                     ):
                         raise SessionUnavailableError
+                    clock = partial(self._now_us, connection)
+                    check_waiter = None
+                    ticket_deadline = None
+                    if (
+                        (self._shared_tts_slot or child)
+                        and probe is None
+                        and session.plan.supports_public_tts
+                    ):
+                        scope = (deployment_id, session_id)
+                        owner = realtime_tts_slot_owner(connection, scope)
+                        if owner is not None and owner != identity.operation_id:
+                            raise SessionConflictError
+                        ticket = build_tts_slot_ticket(command, realtime_session=scope)
+                        if ticket.pool_id != REALTIME_TTS_POOL:
+                            raise SessionUnavailableError
+                        ticket = replace(
+                            ticket,
+                            deadline_at_us=min(
+                                ticket.deadline_at_us, to_epoch_us(session.expires_at)
+                            ),
+                        )
+                        ticket_deadline = enroll_tts_slot(cursor, ticket, clock=clock)
+                        ticket = replace(ticket, deadline_at_us=ticket_deadline)
+                        check_waiter = partial(require_tts_slot_turn, cursor, ticket, clock=clock)
                     prepared = prepare_admission(command, max_command_bytes=self._max_command_bytes)
                     admitted_at: datetime | None = None
 
@@ -581,6 +844,11 @@ class PostgresRealtimeSessions:
                         nonlocal admitted_at
                         admitted_at = self._now(connection)
                         _require_connectable(session, admitted_at)
+                        if (
+                            ticket_deadline is not None
+                            and to_epoch_us(admitted_at) >= ticket_deadline
+                        ):
+                            raise SessionRejectedError("realtime_session_expired")
                         cursor.execute(
                             _INSERT_CONNECTION,
                             (
@@ -599,39 +867,70 @@ class PostgresRealtimeSessions:
                                 cursor, session, prepared, clock=lambda: self._now_us(connection)
                             )
 
-                    result = admit_in_transaction(
+                    result = self._try_connection_admission(
+                        connection,
                         cursor,
                         prepared,
-                        clock=lambda: self._now_us(connection),
-                        max_command_bytes=self._max_command_bytes,
+                        clock=clock,
                         record_admission=record_admission,
+                        check_waiter=check_waiter,
                     )
-                # A pre-existing admission without its atomically written pin is inconsistent.
-                if result.outcome != "committed" or result.fact is None or admitted_at is None:
-                    raise SessionUnavailableError
-                _require_connectable(session, self._now(connection))
-                receipt = RealtimeConnectionAdmission(
-                    connection_id, REALTIME_INITIAL_STREAM_EPOCH, admitted_at, result.fact
-                )
-                if session.plan.supports_public_tts or (
-                    session.plan.command.get("task_kind") == REALTIME_DUPLEX_TASK_KIND
-                ):
-                    handoff = build_stream_handoff(
-                        session,
-                        receipt,
-                        command.request,
-                        body.get("stage_roles"),
-                        max_command_bytes=self._max_command_bytes,
-                        submit_commands=body.get("submit_commands"),
+                if result is not None:
+                    # An earlier admission without its atomic connection pin is inconsistent.
+                    if result.outcome != "committed" or result.fact is None or admitted_at is None:
+                        raise SessionUnavailableError
+                    _require_connectable(session, self._now(connection))
+                    receipt = RealtimeConnectionAdmission(
+                        connection_id, REALTIME_INITIAL_STREAM_EPOCH, admitted_at, result.fact
                     )
-                    build_realtime_submit_requests(handoff)
-                return receipt, True
+                    if session.plan.supports_public_tts or (
+                        session.plan.command.get("task_kind") == REALTIME_DUPLEX_TASK_KIND
+                    ):
+                        handoff = build_stream_handoff(
+                            session,
+                            receipt,
+                            command.request,
+                            body.get("stage_roles"),
+                            max_command_bytes=self._max_command_bytes,
+                            submit_commands=body.get("submit_commands"),
+                        )
+                        build_realtime_submit_requests(handoff)
+                    return receipt, True
+            # A known wait commits the ticket. A failed or unknown write exits via _transaction.
+            raise RealtimeTtsSlotWaitingError
         except AdmissionRejectedError as refusal:
             raise SessionRejectedError(refusal.code) from None
         except SessionRejectedError, SessionConflictError:
             raise
         except KeyError, TypeError, ValueError, OverflowError, RecursionError:
             raise SessionUnavailableError from None
+
+    def _try_connection_admission(
+        self,
+        connection: SpeechConnection,
+        cursor: SpeechCursor,
+        prepared: PreparedAdmission,
+        *,
+        clock: Callable[[], int],
+        record_admission: Callable[[], None],
+        check_waiter: Callable[[], None] | None,
+    ) -> AdmissionResult | None:
+        # Keep the durable wait when a known capacity refusal rolls back tentative writes.
+        savepoint = connection.transaction() if check_waiter is not None else nullcontext()
+        try:
+            with savepoint:
+                return admit_in_transaction(
+                    cursor,
+                    prepared,
+                    clock=clock,
+                    max_command_bytes=self._max_command_bytes,
+                    record_admission=record_admission,
+                    check_waiter=check_waiter,
+                )
+        except AdmissionRejectedError as exc:
+            if check_waiter is None or exc.code not in ("capacity_exhausted", "version_conflict"):
+                raise
+            return None
 
     def query_connection(
         self, deployment_id: str, session_id: str, connection_id: str
@@ -660,7 +959,7 @@ class PostgresRealtimeSessions:
         self._require_scope(deployment_id, session_id=session_id, connection_id=connection_id)
         identifier(connection_id)
         with self._transaction(write=False) as connection:
-            session = _find_session(connection, deployment_id, session_id)
+            session = _deferred_parent_asr(_find_session(connection, deployment_id, session_id))
             pin = _find_connection(connection, session)
             if pin is None:
                 raise SessionOutcomeUnknownError
@@ -740,6 +1039,7 @@ class PostgresRealtimeSessions:
         self, deployment_id: str, session_id: str, mode: CancelMode, key_digest: str | None
     ) -> RealtimeSession:
         self._require_scope(deployment_id, session_id=session_id)
+        _require_public_session_id(session_id)
         with self._transaction(write=True) as connection:
             if key_digest is not None:
                 # Workspace is fixed for the opaque route identity. Resolve it before
@@ -774,18 +1074,15 @@ class PostgresRealtimeSessions:
                     now=now,
                 )
                 outcome = project_closure(stored, close)
+                if stored.plan.defers_duplex_tts:
+                    _close_deferred_tts(
+                        connection, stored, mode=close["close_mode"], source="cancel", now=now
+                    )
+                    outcome = self._project_deferred_parent(connection, stored, pin)
             else:
                 outcome = _at_time(stored, now)
             if outcome.status == "created":
-                closed_at = max(stored.created_at, now)
-                updated = connection.execute(
-                    "UPDATE speech_realtime_sessions SET closed_at = ? "
-                    "WHERE deployment_id = ? AND session_id = ? AND closed_at IS NULL",
-                    (closed_at, deployment_id, session_id),
-                )
-                if updated.rowcount != 1:
-                    raise SessionUnavailableError
-                outcome = replace(stored, status="closed", closed_at=closed_at)
+                outcome = _close_unadmitted(connection, stored, now)
             if key_digest is not None and digest is not None:
                 _record_receipt(connection, outcome, "cancel", key_digest, digest)
             return self._cancel_projection(connection, stored, outcome)
@@ -814,7 +1111,24 @@ class PostgresRealtimeSessions:
         with self._transaction(write=True) as connection:
             session = _find_session(connection, deployment_id, session_id, lock=True)
             pin = _find_connection(connection, session)
-            if pin is None or pin["connection_id"] != connection_id:
+            if pin is None:
+                owner = (
+                    realtime_tts_slot_owner(connection, (deployment_id, session_id))
+                    if session.plan.supports_public_tts
+                    and (
+                        self._shared_tts_slot
+                        or session.session_id.startswith(DEFERRED_TTS_SESSION_PREFIX)
+                    )
+                    else None
+                )
+                if owner != realtime_admission_identity(session, connection_id).operation_id:
+                    raise SessionConflictError
+                now = self._now(connection)
+                current = _at_time(session, now)
+                if current.status == "created":
+                    return _close_unadmitted(connection, current, now)
+                return current
+            if pin["connection_id"] != connection_id:
                 raise SessionConflictError
             closing = request_closure(
                 connection,
@@ -825,6 +1139,14 @@ class PostgresRealtimeSessions:
                 source="disconnect",
                 now=self._now(connection),
             )
+            if session.plan.defers_duplex_tts:
+                _close_deferred_tts(
+                    connection,
+                    session,
+                    mode=closing["close_mode"],
+                    source="disconnect",
+                    now=self._now(connection),
+                )
             return project_closure(session, closing)
 
     def closure_candidates(
@@ -892,6 +1214,10 @@ class PostgresRealtimeSessions:
                     source="deadline",
                     now=now,
                 )
+                if session.plan.defers_duplex_tts:
+                    _close_deferred_tts(
+                        connection, session, mode=closing["close_mode"], source="deadline", now=now
+                    )
             if closing is None and fence is None:
                 return project_closure(session, None)
             full_closure = closing is not None
@@ -1082,6 +1408,85 @@ def _at_time(session: RealtimeSession, now: datetime) -> RealtimeSession:
     if session.status == "created" and now >= session.expires_at:
         return replace(session, status="expired", closed_at=session.expires_at)
     return session
+
+
+def _require_public_session_id(session_id: str) -> None:
+    if session_id.startswith(DEFERRED_TTS_SESSION_PREFIX):
+        raise SessionNotFoundError
+
+
+def _deferred_parent_asr(session: RealtimeSession) -> RealtimeSession:
+    if not session.plan.defers_duplex_tts:
+        return session
+    return replace(session, plan=realtime_component_plan(session.plan, "asr"))
+
+
+def _read_deferred_child(
+    connection: SpeechConnection,
+    parent: RealtimeSession,
+    link: DeferredTts,
+    *,
+    lock: bool = False,
+) -> RealtimeSession:
+    child = _find_session(connection, parent.deployment_id, link.child_session_id, lock=lock)
+    if (
+        not child.session_id.startswith(DEFERRED_TTS_SESSION_PREFIX)
+        or child.workspace_id != parent.workspace_id
+        or child.plan != realtime_component_plan(parent.plan, "tts")
+    ):
+        raise SessionUnavailableError
+    return child
+
+
+def _close_deferred_tts(
+    connection: SpeechConnection,
+    parent: RealtimeSession,
+    *,
+    mode: CancelMode,
+    source: CloseSource,
+    now: datetime,
+) -> None:
+    link = read_deferred_tts(connection, parent)
+    if link is not None:
+        child = _read_deferred_child(connection, parent, link, lock=True)
+        _request_session_close(connection, child, mode=mode, source=source, now=now)
+
+
+def _request_session_close(
+    connection: SpeechConnection,
+    session: RealtimeSession,
+    *,
+    mode: CancelMode,
+    source: CloseSource,
+    now: datetime,
+) -> None:
+    pin = _find_connection(connection, session)
+    if pin is not None:
+        request_closure(
+            connection,
+            session,
+            find_closure(connection, session),
+            pin=pin,
+            mode=mode,
+            source=source,
+            now=now,
+        )
+    elif _at_time(session, now).status == "created":
+        _close_unadmitted(connection, session, now)
+
+
+def _close_unadmitted(
+    connection: SpeechConnection, session: RealtimeSession, now: datetime
+) -> RealtimeSession:
+    closed_at = max(session.created_at, now)
+    updated = connection.execute(
+        "UPDATE speech_realtime_sessions SET closed_at = ? "
+        "WHERE deployment_id = ? AND session_id = ? AND closed_at IS NULL",
+        (closed_at, session.deployment_id, session.session_id),
+    )
+    if updated.rowcount != 1:
+        raise SessionUnavailableError
+    return replace(session, status="closed", closed_at=closed_at)
 
 
 def _replay_receipt(session: RealtimeSession, receipt: dict[str, Any]) -> RealtimeSession:

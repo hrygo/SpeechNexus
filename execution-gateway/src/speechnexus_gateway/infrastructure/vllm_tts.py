@@ -18,6 +18,7 @@ from speechnexus_gateway.application.realtime_tts_units import realtime_tts_prob
 from speechnexus_gateway.domain.languages import engine_language
 from speechnexus_gateway.domain.tts import (
     RealtimeTtsExecutionTarget,
+    SharedFileTtsExecutionTarget,
     TtsAudio,
     TtsCallError,
     TtsEngineFormat,
@@ -59,9 +60,12 @@ class VllmTtsEndpoint[Target: TtsExecutionTarget = TtsExecutionTarget](PrivateEn
             raise ValueError("a controlled TTS target requires its native generation credential")
 
 
-def load_controlled_tts_endpoint(path: Path) -> VllmTtsEndpoint:
+def load_controlled_tts_endpoint(
+    path: Path, *, shared_realtime_slot: bool = False
+) -> VllmTtsEndpoint:
     """Read one private, bounded deployment descriptor; caller input cannot select it."""
-    return _load_controlled_endpoint(path, TtsExecutionTarget)
+    target = SharedFileTtsExecutionTarget if shared_realtime_slot else TtsExecutionTarget
+    return _load_controlled_endpoint(path, target)
 
 
 def load_controlled_realtime_tts_endpoint(
@@ -303,7 +307,7 @@ class VllmTtsSynthesizer:
         return self._endpoint.binding_revision_id
 
     def validate_execution_target(self, target: TtsExecutionTarget) -> None:
-        if type(self._endpoint.execution_target) is not TtsExecutionTarget or (
+        if isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget) or (
             self._endpoint.execution_target != target
         ):
             raise ValueError("configured native TTS generation does not match the admitted target")

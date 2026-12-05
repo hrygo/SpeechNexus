@@ -45,6 +45,7 @@ from speechnexus_node_controller.domain.intents import (
 from speechnexus_node_controller.domain.ports import StopCheckpointStore
 from speechnexus_node_controller.domain.stop_checkpoint import StopCheckpoint
 from speechnexus_node_controller.domain.templates import (
+    NANO_CPUS_PER_MILLICORE,
     ApprovedRuntimeTemplate,
     EngineAuthKind,
     ReadinessKind,
@@ -573,6 +574,10 @@ class DockerNodeRuntime:
             # Docker interprets equal Memory/MemorySwap as no additional swap.
             "MemorySwap": template.container_memory_limit_bytes,
         }
+        if template.initial_cpu_limit_millicores is not None:
+            host_config["NanoCpus"] = (
+                template.initial_cpu_limit_millicores * NANO_CPUS_PER_MILLICORE
+            )
         shim = self._libvgpu_bind(template)
         if shim is not None:
             host_config["Binds"].append(shim)
@@ -917,6 +922,11 @@ class DockerNodeRuntime:
         return (
             state.memory_limit_bytes == template.container_memory_limit_bytes
             and state.memory_swap_limit_bytes == template.container_memory_limit_bytes
+            and (
+                template.initial_cpu_limit_millicores is None
+                or state.nano_cpus
+                == template.initial_cpu_limit_millicores * NANO_CPUS_PER_MILLICORE
+            )
             and (template.network_name is None or state.network_mode == template.network_name)
         )
 

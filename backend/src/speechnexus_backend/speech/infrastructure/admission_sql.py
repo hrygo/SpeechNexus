@@ -169,6 +169,7 @@ def admit_in_transaction(
     max_command_bytes: int,
     created_at_us: int | None = None,
     record_admission: Callable[[], None] | None = None,
+    check_waiter: Callable[[], None] | None = None,
 ) -> AdmissionResult:
     """Admit one complete recipe, including the coordination Job row.
 
@@ -178,7 +179,8 @@ def admit_in_transaction(
     value computed below is the only creation instant that exists, and using it keeps
     ``due_at <= now`` true at commit. ``record_admission`` writes the caller's
     durable association in this transaction before the final authority time check.
-    It runs only for a newly reserved recipe.
+    It runs only for a newly reserved recipe. ``check_waiter`` runs under the locked
+    resource pool rows, before writing a new admission.
     """
     command = prepared.command
     request, identity = command.request, command.request.identity
@@ -303,6 +305,8 @@ def admit_in_transaction(
         (identity.operation_id,),
     ):
         raise AdmissionRejectedError("reconciliation_required")
+    if check_waiter is not None:
+        check_waiter()
     pools = tuple(_pool(row) for row in pool_rows.values())
     hosts = tuple(_host(row) for row in host_rows.values())
     runtimes_list: list[AdmissionRuntime] = []

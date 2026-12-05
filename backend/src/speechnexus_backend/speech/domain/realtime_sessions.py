@@ -13,6 +13,7 @@ from speechnexus_backend.speech.domain.tts_settlement import AbortReason
 REALTIME_INITIAL_STREAM_EPOCH = 1
 REALTIME_PUBLIC_MAX_MESSAGE_BYTES = 16_384
 REALTIME_DUPLEX_TASK_KIND: Final = "duplex_realtime"
+DEFERRED_TTS_SESSION_PREFIX: Final = "sess_pcm_"
 
 type CancelMode = Literal["abort", "drain"]
 type SessionStatus = Literal[
@@ -49,6 +50,13 @@ class SessionRejectedError(ValueError):
     def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
+
+
+class RealtimeTtsSlotWaitingError(SessionRejectedError):
+    """A confirmed queue wait for the original realtime TTS operation."""
+
+    def __init__(self) -> None:
+        super().__init__("capacity_exhausted")
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +103,10 @@ class SessionPlan:
         return self.supports_public_review and "asr_preview" in self.command["stage_roles"]
 
     @property
+    def defers_duplex_tts(self) -> bool:
+        return self.supports_public_duplex and self.command.get("deferred_tts") is True
+
+    @property
     def public_limits(self) -> dict[str, Any]:
         return {
             key: value
@@ -136,6 +148,15 @@ def realtime_public_operation_id(
 
 def realtime_duplex_operation_suffix(kind: RealtimeOperationKind) -> str:
     return f"-{kind}"
+
+
+def deferred_tts_connection_id(session_id: str) -> str:
+    suffix = session_id.removeprefix(DEFERRED_TTS_SESSION_PREFIX)
+    if not suffix or suffix == session_id:
+        raise ValueError("Expected a private duplex TTS session")
+    value = "conn-pcm-" + suffix
+    identifier(value)
+    return value
 
 
 @dataclass(frozen=True, slots=True)

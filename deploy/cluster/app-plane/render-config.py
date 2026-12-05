@@ -2,8 +2,10 @@
 """Render the app-plane Secret and ConfigMap objects from the deployment env file.
 
 Inputs: ``.runtime/cluster/compose.env`` (written by ``deploy/cluster/init-env.py``)
-and ``.runtime/cluster/private/`` (recipe JSON). Nothing secret is passed on a
-command line, printed, or written outside ``.runtime``.
+and ``.runtime/cluster/private/`` (recipes and realtime gateway configuration).
+``deploy/cluster/versions.env``
+opts the full assembly into file TTS. Nothing secret is passed on a command line,
+printed, or written outside ``.runtime``.
 
 Three topologies, because the coordination database reaches the application plane in
 a different way in each state of the move into the cluster. The database and the
@@ -34,18 +36,28 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
+import stat
 import subprocess
 import sys
 import tempfile
+from ipaddress import ip_address
 from pathlib import Path
-from urllib.parse import urlsplit, urlunsplit
+from typing import Any, NamedTuple
+from urllib.parse import quote, urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 CLUSTER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CLUSTER))
+import file_tts  # noqa: E402
+import realtime  # noqa: E402
+
 RUNTIME = ROOT / ".runtime/cluster"
 ENV_FILE = RUNTIME / "compose.env"
 PRIVATE = RUNTIME / "private"
+VERSIONS = CLUSTER / "versions.env"
 NAMESPACE = "speechnexus"
+BUCKET = file_tts.RESULT_BUCKET
 
 
 def role_dsn(env: dict[str, str], role: str, password_key: str) -> str:
@@ -53,10 +65,8 @@ def role_dsn(env: dict[str, str], role: str, password_key: str) -> str:
     password = env[password_key]
     if not password:
         raise SystemExit(f"{password_key} is blank: provision the role before rendering")
-    return f"postgresql://{role}:{password}@postgres:5432/{env['POSTGRES_DB']}"
+    return f"postgresql://{role}:{quote(password, safe='')}@postgres:5432/{env['POSTGRES_DB']}"
 
-
-BUCKET = "speechnexus-results"
 
 # The two-host link reaches the gateway through the bridge, not loopback, so the
 # component credential would travel in clear text. The runtime refuses that unless
@@ -109,10 +119,54 @@ def to_tunnel(dsn: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
-RECIPES = {
-    "transcription-recipe.json": ROOT / "deploy/private/transcription-recipe.example.json",
-    "speech-recipe.json": ROOT / "deploy/private/speech-recipe.example.json",
-}
+TRANSCRIPTION_RECIPE = "transcription-recipe.json"
+SPEECH_RECIPE = "speech-recipe.json"
+RECIPE_EXAMPLES = ROOT / "deploy/private"
+
+
+def _unique_recipe_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    document = dict(pairs)
+    if len(document) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return document
+
+
+def _check_deployment_recipe(value: object, example: object, field: str) -> None:
+    # The render host needs no backend dependencies. Use the reference recipe for
+    # the structural preflight; the API loader verifies the canonical recipe digest
+    # and allocation semantics on startup.
+    if type(value) is not type(example):
+        raise ValueError(f"wrong JSON type at {field}")
+    if isinstance(value, dict) and isinstance(example, dict):
+        if value.keys() != example.keys():
+            raise ValueError(f"wrong JSON fields at {field}")
+        for key, expected in example.items():
+            _check_deployment_recipe(value[key], expected, f"{field}.{key}")
+    elif isinstance(value, str):
+        name = field.rsplit(".", 1)[-1]
+        if "-compose-example" in value or (
+            name.endswith(("_id", "_digest")) and name != "pool_id" and value == example
+        ):
+            raise ValueError(f"replace the example value at {field}")
+        if not value.strip():
+            raise ValueError(f"empty value at {field}")
+    elif isinstance(value, list) and value != example:
+        raise ValueError(f"wrong list value at {field}")
+
+
+def require_private_speech_recipe(path: Path) -> None:
+    if not path.is_file():
+        raise SystemExit(f"FILE_TTS_ENABLED=true requires a private {path}")
+    try:
+        example = json.loads((RECIPE_EXAMPLES / "speech-recipe.example.json").read_text())
+        recipe = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_recipe_keys)
+        _check_deployment_recipe(recipe, example, "recipe")
+        if recipe["protocol"] != example["protocol"]:
+            raise ValueError("wrong recipe protocol")
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise SystemExit(f"Invalid private {path} ({type(error).__name__})") from None
+    except ValueError as error:
+        raise SystemExit(f"Invalid private {path}: {error}") from None
 
 
 WORKBENCH_SPEECH_ORIGIN = "http://api:8000"
@@ -121,6 +175,224 @@ WORKBENCH_SPEECH_ORIGIN = "http://api:8000"
 # file-task upload is a same-origin call from the UI *through* the workbench proxy -- the
 # browser's `Origin` is the workbench origin, not the API's (#1354).
 WORKBENCH_ORIGINS = ("http://127.0.0.1:8081", "http://workbench.speechnexus.svc:8080")
+
+_REALTIME_CLEANUP_SECRET = f"{realtime.WORKER}-env"
+_REALTIME_PREFIX = "SPEECHNEXUS_REALTIME_"
+_REALTIME_GATEWAY_ROUTES_FILE = "realtime-gateway-routes.json"
+_PRIVATE_CONFIG_SECRET = "private-config"
+_STAGED_RECIPES = Path("/run/speechnexus-private")
+_DNS_LABEL = re.compile(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?")
+
+
+class RealtimeRelease(NamedTuple):
+    api: dict[str, str]
+    files: dict[str, Path]
+    gateway_routes: Path | None
+    cleanup_env: dict[str, str]
+    cleanup: dict[str, Any]
+    public_origin: str
+    ingress: dict[str, Any] | None
+
+
+def dns_name(value: str, key: str) -> str:
+    if len(value) > 253 or not all(_DNS_LABEL.fullmatch(label) for label in value.split(".")):
+        raise ValueError(f"{key} must be a lowercase DNS name")
+    return value
+
+
+def https_origin(env: dict[str, str], key: str, *, ingress: bool = False) -> str:
+    source = env.get(key, "")
+    try:
+        url = urlsplit(source)
+        port = url.port
+        if (
+            url.scheme != "https"
+            or not url.hostname
+            or url.username is not None
+            or url.password is not None
+            or url.path
+            or url.query
+            or url.fragment
+            or any(char.isspace() for char in source)
+            or (ingress and (port is not None or url.netloc != url.hostname))
+        ):
+            raise ValueError
+    except ValueError:
+        raise ValueError(f"{key} must be an HTTPS origin without credentials or a path") from None
+    return source
+
+
+def proxy_ips(source: str) -> str:
+    try:
+        values = json.loads(source)
+        if not isinstance(values, list) or not values:
+            raise ValueError
+        peers = []
+        for value in values:
+            if not isinstance(value, str) or "%" in value:
+                raise ValueError
+            address = ip_address(value)
+            if address.is_unspecified or address.is_multicast:
+                raise ValueError
+            peers.append(str(address))
+    except ValueError:
+        raise ValueError(
+            f"{_REALTIME_PREFIX}PUBLIC_TRUSTED_PROXY_IPS must list exact ingress peer IPs as JSON"
+        ) from None
+    return json.dumps(list(dict.fromkeys(peers)))
+
+
+def private_realtime_file(name: str) -> Path:
+    path = PRIVATE / name
+    try:
+        info = path.lstat()
+    except OSError:
+        raise ValueError(f"realtime configuration requires {name}") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077 or not info.st_size:
+        raise ValueError(
+            f"{name} must be a nonempty private regular file with mode 0600 or stricter"
+        )
+    return path
+
+
+def realtime_ingress(host: str, ingress_class: str, certificate: str) -> dict[str, Any]:
+    return {
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "Ingress",
+        "metadata": {"name": "workbench-realtime", "namespace": NAMESPACE},
+        "spec": {
+            "ingressClassName": ingress_class,
+            "tls": [{"hosts": [host], "secretName": certificate}],
+            "rules": [
+                {
+                    "host": host,
+                    "http": {
+                        "paths": [
+                            {
+                                "path": "/v1/realtime",
+                                "pathType": "Exact",
+                                "backend": {"service": {"name": "api", "port": {"number": 8000}}},
+                            },
+                            {
+                                "path": "/",
+                                "pathType": "Prefix",
+                                "backend": {
+                                    "service": {"name": "workbench", "port": {"number": 8080}}
+                                },
+                            },
+                        ]
+                    },
+                }
+            ],
+        },
+    }
+
+
+def realtime_release(
+    env: dict[str, str], versions: dict[str, str], lanes: tuple[str, ...]
+) -> RealtimeRelease:
+    identity = realtime.deployment_id(env.get(_REALTIME_PREFIX + "DEPLOYMENT_ID", ""))
+    gateway_key = _REALTIME_PREFIX + "GATEWAY_BASE_URL"
+    ingress_mode = env.get("REALTIME_PUBLIC_INGRESS_MODE", "kubernetes")
+    if ingress_mode not in ("kubernetes", "external"):
+        raise ValueError("REALTIME_PUBLIC_INGRESS_MODE must be kubernetes or external")
+    use_ingress = ingress_mode == "kubernetes"
+    public_origin = https_origin(env, "REALTIME_PUBLIC_ORIGIN", ingress=use_ingress)
+    authority = urlsplit(public_origin)
+    host = authority.hostname
+    assert host is not None
+    ingress = None
+    if use_ingress:
+        dns_name(host, "REALTIME_PUBLIC_ORIGIN host")
+        ingress_class = dns_name(
+            env.get("REALTIME_PUBLIC_INGRESS_CLASS", ""), "REALTIME_PUBLIC_INGRESS_CLASS"
+        )
+        cert = dns_name(env.get("REALTIME_PUBLIC_TLS_SECRET", ""), "REALTIME_PUBLIC_TLS_SECRET")
+        ingress = realtime_ingress(host, ingress_class, cert)
+    else:
+        if ":" in host:
+            host = ip_address(host).compressed
+            expected_host = f"[{host}]"
+        else:
+            expected_host = dns_name(host, "REALTIME_PUBLIC_ORIGIN host")
+        if authority.port not in (None, 443):
+            expected_host += f":{authority.port}"
+        if "%" in host or authority.port == 0 or public_origin != f"https://{expected_host}":
+            raise ValueError("REALTIME_PUBLIC_ORIGIN must match the browser's HTTPS origin")
+    proxy_key = _REALTIME_PREFIX + "PUBLIC_TRUSTED_PROXY_IPS"
+    api = {
+        _REALTIME_PREFIX + "DEPLOYMENT_ID": identity,
+        proxy_key: proxy_ips(env.get(proxy_key, "")),
+    }
+    if realtime.ROUTES_KEY in env:
+        raise ValueError(
+            f"{realtime.ROUTES_KEY} must be supplied through "
+            f"private/{_REALTIME_GATEWAY_ROUTES_FILE}"
+        )
+    gateway_routes = None
+    if env.get(gateway_key):
+        candidate = PRIVATE / _REALTIME_GATEWAY_ROUTES_FILE
+        if candidate.exists() or candidate.is_symlink():
+            raise ValueError(f"cannot combine {_REALTIME_GATEWAY_ROUTES_FILE} with {gateway_key}")
+        api[gateway_key] = https_origin(env, gateway_key)
+    else:
+        gateway_routes = private_realtime_file(_REALTIME_GATEWAY_ROUTES_FILE)
+    sdk_key = _REALTIME_PREFIX + "ASR_SDK_DEFAULTS"
+    sdk_defaults = env.get(sdk_key, "").strip()
+    if sdk_defaults:
+        if "asr" not in lanes or "$(" in sdk_defaults:
+            raise ValueError(f"{sdk_key} requires literal defaults and an enabled ASR lane")
+        api[sdk_key] = sdk_defaults
+    files = {}
+    for lane in lanes:
+        name = f"realtime-{lane}-recipe.json"
+        files[name] = private_realtime_file(name)
+        api[_REALTIME_PREFIX + lane.upper() + "_ENABLED"] = "true"
+        api[_REALTIME_PREFIX + lane.upper() + "_RECIPE_FILE"] = str(_STAGED_RECIPES / name)
+    for name, key in (
+        ("realtime-duplex-recipe.json", _REALTIME_PREFIX + "DUPLEX_RECIPE_FILE"),
+        (realtime.GATEWAY_CA_FILE, realtime.GATEWAY_CA_KEY),
+    ):
+        candidate = PRIVATE / name
+        if candidate.exists() or candidate.is_symlink():
+            if name == "realtime-duplex-recipe.json" and lanes != ("asr", "tts"):
+                raise ValueError("realtime-duplex-recipe.json requires both realtime lanes")
+            files[name] = private_realtime_file(name)
+            api[key] = str(_STAGED_RECIPES / name)
+    cleanup_env: dict[str, str] = {}
+    for unit, role, key in (
+        (api, "sn_realtime_session", _REALTIME_PREFIX + "SESSION_DATABASE_URL"),
+        (cleanup_env, "sn_realtime_cleanup", realtime.DATABASE_KEY),
+    ):
+        password_key = (
+            _REALTIME_PREFIX + role.removeprefix("sn_realtime_").upper() + "_ROLE_PASSWORD"
+        )
+        if not env.get(password_key):
+            raise ValueError(f"{password_key} is required for realtime release")
+        unit[key] = role_dsn(env, role, password_key)
+    image = versions.get("PYTHON_IMAGE", "")
+    if not re.fullmatch(r"[A-Za-z0-9._:/@-]+", image):
+        raise ValueError("versions file must define a PYTHON_IMAGE reference for realtime cleanup")
+    api["SPEECHNEXUS_ASSET_ALLOWED_HOSTS"] = json.dumps(["localhost", "127.0.0.1", "::1", host])
+    return RealtimeRelease(
+        api,
+        files,
+        gateway_routes,
+        cleanup_env,
+        realtime.cleanup_manifest(
+            identity,
+            _REALTIME_CLEANUP_SECRET,
+            image,
+            routes=gateway_routes is not None,
+            gateway_ca_secret=(
+                _PRIVATE_CONFIG_SECRET
+                if gateway_routes is not None and realtime.GATEWAY_CA_FILE in files
+                else None
+            ),
+        ),
+        public_origin,
+        ingress,
+    )
 
 
 def workbench_saved_asset_zone(env: dict[str, str]) -> dict[str, str]:
@@ -245,27 +517,21 @@ def job_cancellation_env(dispatch: dict[str, str], topology: str) -> dict[str, s
     }
 
 
-def load_env(path: Path) -> dict[str, str]:
-    values: dict[str, str] = {}
-    for line in path.read_text().splitlines():
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, _, value = line.partition("=")
-        values[key.strip()] = value.strip()
-    return values
-
-
-def kubectl(*args: str, stdin: str | None = None) -> None:
+def apply_rendered(name: str, wire: str, *, show_error: bool = True) -> None:
     result = subprocess.run(
-        ["kubectl", *args], input=stdin, text=True, capture_output=True, check=False
+        ["kubectl", "-n", NAMESPACE, "apply", "-f", "-"],
+        input=wire,
+        text=True,
+        capture_output=True,
+        check=False,
     )
     if result.returncode != 0:
-        sys.stderr.write(result.stderr)
-        raise SystemExit(f"kubectl {' '.join(args)} failed")
+        if show_error:
+            sys.stderr.write(result.stderr)
+        raise SystemExit(f"apply {name} failed")
 
 
-def emit(name: str, create: list[str], output: Path | None) -> None:
+def emit(name: str, create: list[str], output: Path | None, *, show_error: bool = True) -> None:
     """Render one object client-side, then apply it or write it to ``output``.
 
     ``--output-dir`` exists for the one case this repository cannot solve with a
@@ -282,28 +548,55 @@ def emit(name: str, create: list[str], output: Path | None) -> None:
         check=False,
     )
     if rendered.returncode != 0:
-        sys.stderr.write(rendered.stderr)
+        if show_error:
+            sys.stderr.write(rendered.stderr)
         raise SystemExit(f"render {name} failed")
     if output is None:
-        kubectl("-n", NAMESPACE, "apply", "-f", "-", stdin=rendered.stdout)
+        apply_rendered(name, rendered.stdout, show_error=show_error)
         return
-    path = output / f"{name}.yaml"
-    path.write_text(rendered.stdout)
-    path.chmod(0o600)
+    file_tts.write_private(output / f"{name}.yaml", rendered.stdout)
 
 
-def apply_secret(name: str, source: Path, output: Path | None) -> None:
-    emit(
-        name,
-        ["-n", NAMESPACE, "create", "secret", "generic", name, f"--from-env-file={source}"],
-        output,
-    )
+def apply_secret(
+    name: str,
+    values: dict[str, str],
+    staging: Path,
+    output: Path | None,
+    *,
+    gateway_routes: Path | None = None,
+) -> None:
+    if gateway_routes is None:
+        source = staging / f"{name}.env"
+        write_env_file(source, values)
+        create = ["-n", NAMESPACE, "create", "secret", "generic", name, f"--from-env-file={source}"]
+        emit(name, create, output)
+        return
+
+    # kubectl requires a single source kind for both the env values and the JSON file.
+    files = {realtime.ROUTES_KEY: gateway_routes}
+    for key, value in values.items():
+        source = staging / f"{name}.{key}"
+        file_tts.write_private(source, value)
+        files[key] = source
+    # A kubectl apply failure can echo the submitted patch and its Secret data.
+    apply_file_secret(name, files, output, show_error=False)
 
 
-def apply_file_secret(name: str, files: dict[str, Path], output: Path | None) -> None:
+def apply_file_secret(
+    name: str, files: dict[str, Path], output: Path | None, *, show_error: bool = True
+) -> None:
     create = ["-n", NAMESPACE, "create", "secret", "generic", name]
     create += [f"--from-file={key}={path}" for key, path in files.items()]
-    emit(name, create, output)
+    emit(name, create, output, show_error=show_error)
+
+
+def emit_manifest(manifest: dict[str, Any], output: Path | None) -> None:
+    wire = json.dumps(manifest, indent=2) + "\n"
+    name = manifest["metadata"]["name"]
+    if output is None:
+        apply_rendered(name, wire)
+    else:
+        file_tts.write_private(output / f"{name}.yaml", wire)
 
 
 def write_env_file(path: Path, values: dict[str, str]) -> None:
@@ -334,13 +627,37 @@ def main(argv: list[str]) -> int:
     output = args.output_dir
     if not ENV_FILE.exists():
         raise SystemExit(f"missing {ENV_FILE}; run deploy/cluster/init-env.py first")
-    env = load_env(ENV_FILE)
+    env = file_tts.parse_env(ENV_FILE.read_text(encoding="utf-8"))
+    try:
+        versions = file_tts.read_versions(VERSIONS) if topology == "in-cluster" else {}
+        tts = file_tts.enabled(versions)
+        lanes = realtime.enabled_lanes(versions)
+        release = realtime_release(env, versions, lanes) if lanes else None
+        if release is not None and release.ingress is None and output is not None:
+            old_ingress = output / "workbench-realtime.yaml"
+            if old_ingress.exists() or old_ingress.is_symlink():
+                raise ValueError(
+                    "workbench-realtime.yaml already exists; use a fresh output directory"
+                )
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    recipes = {TRANSCRIPTION_RECIPE: PRIVATE / TRANSCRIPTION_RECIPE}
+    browser_origins: tuple[str, ...] = WORKBENCH_ORIGINS
+    if release is not None:
+        recipes.update(release.files)
+        browser_origins = (*browser_origins, release.public_origin)
+    if tts:
+        speech_recipe = PRIVATE / SPEECH_RECIPE
+        require_private_speech_recipe(speech_recipe)
+        recipes[SPEECH_RECIPE] = speech_recipe
+    job_kinds = "asr,tts" if tts else "asr"
+
     PRIVATE.mkdir(parents=True, exist_ok=True)
-    for name, example in RECIPES.items():
-        target = PRIVATE / name
-        if not target.exists():
-            target.write_text(example.read_text())
-            target.chmod(0o600)
+    transcription_recipe = recipes[TRANSCRIPTION_RECIPE]
+    if not transcription_recipe.exists():
+        example = RECIPE_EXAMPLES / "transcription-recipe.example.json"
+        transcription_recipe.write_text(example.read_text())
+        transcription_recipe.chmod(0o600)
 
     if output is None:
         # Only the applying mode can answer this question: the rendering mode does
@@ -400,9 +717,8 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_TRANSCRIPTION_TIMEOUT_SECONDS": "120",
             "SPEECHNEXUS_TRANSCRIPTION_MAX_COMMAND_BYTES": "65536",
             "SPEECHNEXUS_TRANSCRIPTION_STORAGE_TIMEOUT_SECONDS": "3",
-            "SPEECHNEXUS_SPEECH_ENABLED": "true",
-            "SPEECHNEXUS_SPEECH_RECIPE_FILE": "/run/speechnexus-private/speech-recipe.json",
-            "SPEECHNEXUS_SPEECH_DEFAULT_LANGUAGE": "en",
+            "SPEECHNEXUS_SPEECH_ENABLED": "true" if tts else "false",
+            "SPEECHNEXUS_JOB_DISPATCH_KINDS": job_kinds,
             "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL": gateway_origin(topology),
             "SPEECHNEXUS_EXECUTION_GATEWAY_ALLOW_PLAINTEXT_ORIGIN": gateway_origin(topology),
             "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL": env[
@@ -421,7 +737,7 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_ASSET_INSPECTION_TOKEN": inspection_token,
             "SPEECHNEXUS_ASSET_DEFAULT_TTL_SECONDS": "604800",
             "SPEECHNEXUS_ASSET_ALLOWED_ORIGINS": json.dumps(
-                ["http://127.0.0.1:8000", "http://localhost:8000", *WORKBENCH_ORIGINS]
+                ["http://127.0.0.1:8000", "http://localhost:8000", *browser_origins]
             ),
             "SPEECHNEXUS_ASSET_ALLOWED_HOSTS": '["localhost","127.0.0.1","::1"]',
             # Binding administration needs its own least-privilege identities; the
@@ -466,6 +782,11 @@ def main(argv: list[str]) -> int:
                 env, "sn_workspace_writer", "SPEECHNEXUS_WORKSPACE_WRITER_ROLE_PASSWORD"
             ),
         }
+        if release is not None:
+            api.update(release.api)
+        if tts:
+            api["SPEECHNEXUS_SPEECH_RECIPE_FILE"] = f"/run/speechnexus-private/{SPEECH_RECIPE}"
+            api["SPEECHNEXUS_SPEECH_DEFAULT_LANGUAGE"] = "en"
 
         inspector_token = {"SPEECHNEXUS_ASSET_INSPECTION_TOKEN": inspection_token}
         dispatch = {
@@ -480,7 +801,7 @@ def main(argv: list[str]) -> int:
                 "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
             ],
             "SPEECHNEXUS_EXECUTION_GATEWAY_TIMEOUT_SECONDS": "10",
-            "SPEECHNEXUS_JOB_DISPATCH_KINDS": "asr",
+            "SPEECHNEXUS_JOB_DISPATCH_KINDS": job_kinds,
             "SPEECHNEXUS_JOB_DISPATCH_BATCH_SIZE": "8",
             "SPEECHNEXUS_JOB_DISPATCH_LEASE_MS": "30000",
             "SPEECHNEXUS_JOB_DISPATCH_POLL_SECONDS": "1",
@@ -584,7 +905,7 @@ def main(argv: list[str]) -> int:
                 "SPEECHNEXUS_WORKBENCH_DEPLOYMENT_ID", "deployment-minimal-cluster"
             ),
             "SPEECHNEXUS_WORKBENCH_CURSOR_KEY": env["SPEECHNEXUS_WORKBENCH_CURSOR_KEY"],
-            "SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS": json.dumps(list(WORKBENCH_ORIGINS)),
+            "SPEECHNEXUS_WORKBENCH_ALLOWED_ORIGINS": json.dumps(list(browser_origins)),
             **workbench_saved_asset_zone(env),
         }
 
@@ -605,6 +926,8 @@ def main(argv: list[str]) -> int:
             "workbench-migrate-env": workbench_migrate,
             "workbench-api-env": workbench_api,
         }
+        if release is not None:
+            sources[_REALTIME_CLEANUP_SECRET] = release.cleanup_env
         if topology == "tunnel":
             # Deliberately only the readiness units: everything else would name
             # services that this assembly does not have, and rendering them here
@@ -618,15 +941,14 @@ def main(argv: list[str]) -> int:
             # database, and rendering them here would assemble a second one.
             sources = {name: sources[name] for name in _DATA_PLANE_SECRETS}
         for name, values in sources.items():
-            path = tmp / f"{name}.env"
-            write_env_file(path, values)
-            apply_secret(name, path, output)
+            gateway_routes = (
+                release.gateway_routes
+                if release is not None and name in ("api-env", _REALTIME_CLEANUP_SECRET)
+                else None
+            )
+            apply_secret(name, values, tmp, output, gateway_routes=gateway_routes)
 
-        apply_file_secret(
-            "private-config",
-            {name: PRIVATE / name for name in RECIPES},
-            output,
-        )
+        apply_file_secret(_PRIVATE_CONFIG_SECRET, recipes, output)
         if topology in ("tunnel", "data-plane"):
             printable = sorted(sources)
             where = str(output) if output is not None else NAMESPACE
@@ -689,6 +1011,13 @@ def main(argv: list[str]) -> int:
             ],
             output,
         )
+        if release is not None:
+            emit_manifest(release.cleanup, output)
+            if release.ingress is not None:
+                emit_manifest(release.ingress, output)
+                print(f"[{topology}] rendered realtime-session-cleanup and workbench-realtime")
+            else:
+                print(f"[{topology}] rendered realtime-session-cleanup for an external TLS proxy")
 
         where = str(output) if output is not None else NAMESPACE
         print(

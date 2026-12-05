@@ -18,6 +18,13 @@ from speechnexus_backend.speech.infrastructure.runtime_codec import (
     decode_record,
     validate_original_observation,
 )
+from speechnexus_backend.speech.infrastructure.statement_privileges import inserted_columns
+
+INSERT_RUNTIME_INTENT_DELIVERY = (
+    "INSERT INTO runtime_intent_deliveries "
+    "(event_id, delivery_phase, created_at_us, updated_at_us) VALUES (?, 'unsent', ?, ?)"
+)
+RUNTIME_INTENT_DELIVERY_INSERT_COLUMNS = inserted_columns(INSERT_RUNTIME_INTENT_DELIVERY)
 
 
 class DeliveryCursor(Protocol):

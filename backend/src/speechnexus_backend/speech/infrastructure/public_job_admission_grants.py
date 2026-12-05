@@ -18,6 +18,25 @@ from speechnexus_backend.speech.infrastructure.job_writer_columns import (
     COORDINATION_JOB_INSERT_COLUMNS,
     COORDINATION_OUTBOX_INSERT_COLUMNS,
 )
+from speechnexus_backend.speech.infrastructure.readiness_renewal_grants import (
+    readiness_renewal_reader_grant,
+)
+
+ADMISSION_TRANSACTION_READ = (
+    "workspace_quotas",
+    "resource_pools",
+    "host_nodes",
+    "engine_instances",
+    "runtime_instance_heads",
+    "runtime_instance_intents",
+    "runtime_readiness_voids",
+    "admission_operations",
+    "admission_attempts",
+    "admission_requests",
+    "admission_leases",
+    "coordination_jobs",
+    "coordination_outbox",
+)
 
 _READ_TABLES = (
     "speech_workspaces",
@@ -41,23 +60,7 @@ _READ_TABLES = (
     # unevidenced row reach the shared speaker (see qualification_source_evidence).
     "speech_builtin_voice_qualification_provenance",
     "speech_builtin_voice_operator_attestations",
-    "workspace_quotas",
-    "resource_pools",
-    "host_nodes",
-    "engine_instances",
-    "runtime_instance_heads",
-    "runtime_instance_intents",
-    # The create path also refuses a receipt the coordinator explicitly voided after a
-    # node reported another generation (#1286): the refusal reads this audit table in
-    # the same transaction, so the role needs SELECT on it or every create answers
-    # ``storage_rejected`` instead of ``engine_state_mismatch``.
-    "runtime_readiness_voids",
-    "admission_operations",
-    "admission_attempts",
-    "admission_requests",
-    "admission_leases",
-    "coordination_jobs",
-    "coordination_outbox",
+    *ADMISSION_TRANSACTION_READ,
 )
 #: One INSERT surface: either a declaration tuple owned by ``job_writer_columns``
 #: or the space-joined shorthand this module has always used for the rest.
@@ -128,6 +131,22 @@ _UPDATE_COLUMNS = {
 }
 
 
+def admission_transaction_writes() -> tuple[dict[str, tuple[str, ...]], dict[str, tuple[str, ...]]]:
+    """Project shared coordination writes without granting public Job or voice DML."""
+    return (
+        {
+            table: _declared_columns(columns)
+            for table, columns in _INSERT_COLUMNS.items()
+            if table in ADMISSION_TRANSACTION_READ
+        },
+        {
+            table: tuple(columns.split())
+            for table, columns in _UPDATE_COLUMNS.items()
+            if table in ADMISSION_TRANSACTION_READ
+        },
+    )
+
+
 def public_job_admission_grants(schema: str, role: str) -> tuple[str, ...]:
     """Apply as the migration owner to the dedicated admission role."""
     schema, role = checked_sql_name(schema), checked_sql_name(role)
@@ -142,6 +161,7 @@ def public_job_admission_grants(schema: str, role: str) -> tuple[str, ...]:
         grants.append(f'GRANT UPDATE ({listed}) ON "{schema}".{table} TO "{role}"')
     # An admission transaction opens by locking the binding row, so this identity needs
     # the keyed lock surface too. One declaration, called (not restated) from here.
+    grants.append(readiness_renewal_reader_grant(schema, role))
     grants.extend(coordination_keyed_lock_grants(schema, role))
     return tuple(grants)
 

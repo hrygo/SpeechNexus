@@ -318,6 +318,37 @@ def test_the_cli_names_the_missing_variable_and_never_the_dsn(
     assert "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL" in out.text
 
 
+@pytest.mark.parametrize(
+    ("host_node", "origin"),
+    [("", "https://gateway.invalid"), ("host-abort", "http://gateway.invalid")],
+)
+def test_realtime_cli_refuses_unsafe_abort_configuration_before_opening_the_pool(
+    monkeypatch: pytest.MonkeyPatch, host_node: str, origin: str
+) -> None:
+    monkeypatch.setenv("SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL", "postgresql://isolated.invalid")
+    monkeypatch.setenv("SPEECHNEXUS_REALTIME_ABORT_GATEWAY_ID", "gateway-abort")
+    host_key = "SPEECHNEXUS_REALTIME_ABORT_HOST_NODE_ID"
+    if host_node:
+        monkeypatch.setenv(host_key, host_node)
+    else:
+        monkeypatch.delenv(host_key, raising=False)
+    monkeypatch.setenv("SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL", origin)
+    monkeypatch.setenv(
+        "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL", "synthetic-abort-token"
+    )
+
+    def unexpected_pool(*args: object, **kwargs: object) -> None:
+        pytest.fail("The cleanup database must not open for an invalid Gateway scope")
+
+    monkeypatch.setattr("speechnexus_backend.lease_reconciler.speech_pool", unexpected_pool)
+    out = _Sink()
+    assert main(["--realtime-deployment-id", "deployment-a"], out=out) == EXIT_USAGE
+    assert host_key in out.text
+    assert "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL" in out.text
+    assert origin not in out.text
+    assert "synthetic-abort-token" not in out.text
+
+
 def test_a_port_that_returns_too_many_rows_is_a_defect_not_a_bigger_pass() -> None:
     class _Overflowing(_Port):
         def candidates(self, limit: int) -> tuple[LeaseCandidate, ...]:

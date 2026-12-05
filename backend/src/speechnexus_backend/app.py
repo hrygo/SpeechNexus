@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import copy
+import ssl
 from collections.abc import AsyncIterator, Callable
 from contextlib import AsyncExitStack, asynccontextmanager
 from typing import Any, cast
 
 from fastapi import FastAPI, Request
 from fastapi.exception_handlers import http_exception_handler
+from pydantic import AnyHttpUrl
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.responses import Response
@@ -34,6 +36,12 @@ from speechnexus_backend.pronunciation_runtime import (
     PronunciationWriterRuntime,
 )
 from speechnexus_backend.quarantine_release_runtime import QuarantineReleaseRuntime
+from speechnexus_backend.realtime_session_runtime import (
+    RealtimeSessionRuntime,
+    realtime_asr_sdk_defaults,
+    realtime_sessions_enabled,
+    require_realtime_api_role,
+)
 from speechnexus_backend.resource_pool_runtime import ResourcePoolRuntime
 from speechnexus_backend.settings import Settings
 from speechnexus_backend.speech.application.artifacts import ArtifactService
@@ -67,6 +75,8 @@ from speechnexus_backend.speech.application.readiness import (
     ReadinessProbe,
     ReadinessService,
 )
+from speechnexus_backend.speech.application.realtime_public_stream import RealtimePublicStream
+from speechnexus_backend.speech.application.realtime_sessions import RealtimeSessions
 from speechnexus_backend.speech.application.resource_pools import ResourcePoolService
 from speechnexus_backend.speech.application.speech_synthesis import SpeechSynthesis
 from speechnexus_backend.speech.application.transcription import Transcription
@@ -75,15 +85,28 @@ from speechnexus_backend.speech.application.voice_drafts import VoiceDrafts
 from speechnexus_backend.speech.application.voice_publications import VoicePublications
 from speechnexus_backend.speech.application.voice_retirements import VoiceRetirements
 from speechnexus_backend.speech.application.workspaces import WorkspaceService
+from speechnexus_backend.speech.domain.gateway_origin import gateway_origin
 from speechnexus_backend.speech.domain.job_prerequisites import WRITER_DSN
+from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
+    GatewayExecutionClient,
+)
 from speechnexus_backend.speech.infrastructure.gateway_job_cancellation import (
     GatewayJobCancellationStopper,
+)
+from speechnexus_backend.speech.infrastructure.gateway_realtime_stream import (
+    GatewayRealtimeStreamClient,
 )
 from speechnexus_backend.speech.infrastructure.readiness import (
     CancellationDebtProbe,
     ObjectStorageReadinessProbe,
     PostgresReadinessProbe,
     StopEvidenceDebtProbe,
+)
+from speechnexus_backend.speech.infrastructure.realtime_gateway_routes import (
+    GATEWAY_ROUTES_KEY,
+    RealtimeGatewayRoute,
+    parse_realtime_gateway_routes,
+    realtime_gateway_tls,
 )
 from speechnexus_backend.speech.interfaces.http.artifact_contract import artifact_http_contract
 from speechnexus_backend.speech.interfaces.http.artifact_errors import artifact_error
@@ -139,6 +162,14 @@ from speechnexus_backend.speech.interfaces.http.pronunciations import (
 from speechnexus_backend.speech.interfaces.http.quarantine_releases import (
     create_quarantine_release_router,
 )
+from speechnexus_backend.speech.interfaces.http.realtime_ingress import RealtimeIngress
+from speechnexus_backend.speech.interfaces.http.realtime_operation import (
+    create_realtime_operation_router,
+)
+from speechnexus_backend.speech.interfaces.http.realtime_sessions import (
+    create_realtime_session_router,
+)
+from speechnexus_backend.speech.interfaces.http.realtime_stream import create_realtime_stream_router
 from speechnexus_backend.speech.interfaces.http.resource_pools import (
     create_resource_pool_router,
 )
@@ -298,6 +329,77 @@ def _build_readiness(settings: Settings) -> ReadinessService:
     return ReadinessService(probes, timeout_seconds=settings.readiness_timeout_seconds)
 
 
+def _realtime_gateway_connection(
+    settings: Settings, targets: tuple[tuple[str, str], ...]
+) -> tuple[tuple[RealtimeGatewayRoute, ...], ssl.SSLContext]:
+    if settings.realtime_gateway_routes is not None:
+        if settings.realtime_gateway_base_url is not None:
+            raise ValueError(
+                f"Configure either {GATEWAY_ROUTES_KEY} or SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"
+            )
+        routes = parse_realtime_gateway_routes(settings.realtime_gateway_routes)
+        missing = sorted(set(targets).difference(route.placement for route in routes))
+        if missing:
+            placements = ", ".join(f"{gateway}@{host}" for gateway, host in missing)
+            raise ValueError(
+                f"{GATEWAY_ROUTES_KEY} missing approved Gateway placements: {placements}"
+            )
+        return routes, realtime_gateway_tls(settings.realtime_gateway_ca_file)
+
+    if len(targets) != 1:
+        raise ValueError(
+            f"Multiple approved realtime Gateway placements require {GATEWAY_ROUTES_KEY}"
+        )
+    base_url = settings.realtime_gateway_base_url or settings.execution_gateway_base_url
+    credential = settings.execution_gateway_component_credential
+    if base_url is None or credential is None:
+        raise ValueError(
+            "Realtime requires SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL or "
+            "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL and "
+            "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
+        )
+    key = (
+        "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"
+        if settings.realtime_gateway_base_url is not None
+        else "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL"
+    )
+    canonical, origin = gateway_origin(str(base_url), label=key)
+    if origin.scheme != "https":
+        raise ValueError(f"{key} must use HTTPS for realtime")
+    [(gateway_id, host_node_id)] = targets
+    route = RealtimeGatewayRoute(
+        gateway_id=gateway_id, host_node_id=host_node_id, origin=canonical, credential=credential
+    )
+    return (route,), realtime_gateway_tls(settings.realtime_gateway_ca_file)
+
+
+async def _open_realtime_gateway(
+    resources: AsyncExitStack,
+    settings: Settings,
+    route: RealtimeGatewayRoute,
+    tls: ssl.SSLContext,
+    *,
+    peer_clients: tuple[GatewayRealtimeStreamClient, ...] = (),
+) -> GatewayRealtimeStreamClient:
+    endpoint_settings = settings.model_copy(
+        update={
+            "execution_gateway_base_url": AnyHttpUrl(route.origin),
+            "execution_gateway_component_credential": route.credential,
+        }
+    )
+    gateway = await resources.enter_async_context(
+        GatewayExecutionClient.from_settings(endpoint_settings, ssl_context=tls)
+    )
+    return GatewayRealtimeStreamClient.from_settings(
+        endpoint_settings,
+        gateway=gateway,
+        gateway_id=route.gateway_id,
+        host_node_id=route.host_node_id,
+        ssl_context=tls,
+        peer_clients=peer_clients,
+    )
+
+
 def create_app(
     *,
     settings: Settings | None = None,
@@ -328,6 +430,8 @@ def create_app(
     job_confirmation: JobCancellationService | None = None,
     speech: SpeechSynthesis | None = None,
     transcriptions: Transcription | None = None,
+    realtime_sessions: RealtimeSessions | None = None,
+    realtime_public_stream: RealtimePublicStream | None = None,
     quarantine_releases: QuarantineReleaseService | None = None,
     diagnostics_checks: Callable[[], tuple[dict[str, object], ...]] | None = None,
 ) -> FastAPI:
@@ -335,6 +439,37 @@ def create_app(
 
     resolved_settings = settings or Settings()
     _refuse_job_companion_database_without_writer(resolved_settings)
+    require_realtime_api_role(resolved_settings)
+    if resolved_settings.realtime_gateway_routes is not None and not realtime_sessions_enabled(
+        resolved_settings
+    ):
+        raise ValueError(f"{GATEWAY_ROUTES_KEY} requires realtime sessions enabled on the API")
+    sdk_defaults = realtime_asr_sdk_defaults(resolved_settings)
+    realtime_runtime = (
+        RealtimeSessionRuntime(resolved_settings)
+        if realtime_sessions_enabled(resolved_settings)
+        and (realtime_sessions is None or realtime_public_stream is None)
+        else None
+    )
+    realtime_gateway_connection = (
+        _realtime_gateway_connection(resolved_settings, realtime_runtime.gateway_targets)
+        if realtime_runtime is not None and realtime_public_stream is None
+        else None
+    )
+    assembled_realtime_stream: RealtimePublicStream | None = None
+
+    def get_realtime_sessions() -> RealtimeSessions | None:
+        if realtime_sessions is not None:
+            return realtime_sessions
+        return realtime_runtime.sessions if realtime_runtime is not None else None
+
+    def get_realtime_stream() -> RealtimePublicStream | None:
+        if realtime_public_stream is not None:
+            return realtime_public_stream
+        if realtime_runtime is not None and realtime_runtime.store is not None:
+            return assembled_realtime_stream
+        return None
+
     producer = (
         binding_defaults is not None
         or resolved_settings.binding_defaults_writer_database_url is not None
@@ -680,11 +815,34 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        nonlocal assembled_realtime_stream
         async with AsyncExitStack() as resources:
             if speech is not None:
                 resources.push_async_callback(run_in_threadpool, speech.close)
             if transcriptions is not None:
                 resources.push_async_callback(run_in_threadpool, transcriptions.close)
+            if realtime_runtime is not None:
+                resources.push_async_callback(run_in_threadpool, realtime_runtime.close)
+                await run_in_threadpool(realtime_runtime.open)
+                if realtime_gateway_connection is not None:
+                    (first, *peers), tls = realtime_gateway_connection
+                    peer_clients = []
+                    for peer in peers:
+                        peer_clients.append(
+                            await _open_realtime_gateway(resources, resolved_settings, peer, tls)
+                        )
+                    assert realtime_runtime.store is not None
+                    assembled_realtime_stream = RealtimePublicStream(
+                        store=realtime_runtime.store,
+                        deployment_id=realtime_runtime.deployment_id,
+                        gateway=await _open_realtime_gateway(
+                            resources,
+                            resolved_settings,
+                            first,
+                            tls,
+                            peer_clients=tuple(peer_clients),
+                        ),
+                    )
             if catalogue_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, catalogue_runtime.close)
                 await run_in_threadpool(catalogue_runtime.open)
@@ -755,6 +913,10 @@ def create_app(
         lifespan=lifespan,
     )
     app._binding_defaults_enabled = producer
+    if resolved_settings.realtime_public_trusted_proxy_ips:
+        app.add_middleware(
+            RealtimeIngress, proxy_ips=resolved_settings.realtime_public_trusted_proxy_ips
+        )
     app.add_middleware(
         AssetIngress,
         max_bytes=resolved_settings.asset_max_bytes,
@@ -814,6 +976,29 @@ def create_app(
     # literal handler has to be registered before the `{job_id}` handler for the
     # same reason (#863): a parameter matches any single segment.
     app.include_router(create_unimplemented_router())
+    app.include_router(
+        create_realtime_operation_router(
+            get_realtime_stream,
+            allowed_hosts=frozenset(resolved_settings.asset_allowed_hosts),
+            allowed_origins=frozenset(resolved_settings.asset_allowed_origins),
+        )
+    )
+    app.include_router(
+        create_realtime_session_router(
+            get_realtime_sessions,
+            allowed_hosts=frozenset(resolved_settings.asset_allowed_hosts),
+            allowed_origins=frozenset(resolved_settings.asset_allowed_origins),
+        )
+    )
+    app.include_router(
+        create_realtime_stream_router(
+            get_realtime_stream,
+            allowed_hosts=frozenset(resolved_settings.asset_allowed_hosts),
+            allowed_origins=frozenset(resolved_settings.asset_allowed_origins),
+            get_sessions=get_realtime_sessions,
+            sdk_defaults=sdk_defaults,
+        )
+    )
     app.include_router(create_deletion_router(get_deletion_plans))
     app.include_router(create_asset_router(lambda: asset_service))
     app.include_router(create_artifact_router(get_artifacts))

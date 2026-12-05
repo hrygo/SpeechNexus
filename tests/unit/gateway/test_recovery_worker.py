@@ -1,25 +1,33 @@
 """Real periodic thread over the native recovery service; no database or model."""
 
 import asyncio
+import json
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
 from time import monotonic
 from types import SimpleNamespace
+from uuid import UUID
 
+import httpx
 import pytest
 from fastapi import FastAPI
+from pydantic import SecretStr
 
 from speechnexus_gateway.app import _ControlReadinessProbe, create_app
 from speechnexus_gateway.application.barrier_control import GatewayBarrierService
 from speechnexus_gateway.application.dispatch_metrics import DispatchOutcomeCounters
 from speechnexus_gateway.application.instance_drain import InstanceDrainService
 from speechnexus_gateway.application.query_execution import ExecutionQueryService
+from speechnexus_gateway.application.realtime_stream_preparation import RealtimeStreamPreparation
 from speechnexus_gateway.application.recover_executions import ExecutionRecoveryService
 from speechnexus_gateway.domain.recovery import InstanceTerminationEvidence
 from speechnexus_gateway.domain.submission import ExecutionState, SubmissionIntent
+from speechnexus_gateway.infrastructure.reader_authority import ExecutionReaderTarget
 from speechnexus_gateway.infrastructure.recovery_worker import RecoveryWorker
 from tests.fake.execution import fake_ingress
+from tests.unit.gateway.test_abort_receive_order import ObservableLedger
+from tests.unit.gateway.test_barrier_http import TOKEN, settings_for
 from tests.unit.gateway.test_execution_recovery_sweep import (
     ScriptedTerminations,
     SpyLedger,
@@ -27,7 +35,9 @@ from tests.unit.gateway.test_execution_recovery_sweep import (
     quarantined,
     termination_evidence,
 )
+from tests.unit.gateway.test_realtime_stream_preparation import request_for
 from tests.unit.gateway.test_recovery_configuration import configured
+from tests.unit.gateway.test_submit_execution import NOW
 
 
 class WaitingSource:
@@ -410,3 +420,111 @@ async def test_lifespan_connects_abort_recovery_to_runtime_and_worker(
     async with app.router.lifespan_context(app):
         assert await asyncio.to_thread(called.wait, 2)
     assert not worker.running
+
+
+async def test_owned_realtime_gateway_recovers_without_file_runtime_or_controller(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    finalized = Event()
+    closed: list[str] = []
+    request = request_for(submit_intent_id="intent-aborting")
+    identity = request.identity
+    endpoint = tmp_path / "realtime-asr-endpoint.json"
+    endpoint.write_text(
+        json.dumps(
+            {
+                "protocol": "vllm_api_key_v1",
+                "address": "127.0.0.1",
+                "port": 8000,
+                "served_model": "synthetic-asr",
+                "bearer_token": "a" * 64,
+                "target": {
+                    "host_node_id": identity.host_node_id,
+                    "gateway_id": identity.gateway_id,
+                    "pool_id": identity.pool_id,
+                    "instance_id": identity.instance_id,
+                    "instance_generation": identity.instance_generation,
+                    "binding_revision_id": identity.binding_revision_id,
+                },
+            }
+        )
+    )
+    endpoint.chmod(0o600)
+
+    class ClosureLedger(ObservableLedger):
+        def list_closing_realtime_asr(
+            self,
+            *,
+            gateway_id: str,
+            host_node_id: str,
+            limit: int,
+            after_submit_intent_id: str | None,
+        ) -> tuple[str, ...]:
+            assert (gateway_id, host_node_id) == ("gateway-1", "node-1")
+            assert limit > 0
+            return ("intent-closing",) if after_submit_intent_id is None else ()
+
+        def finalize_realtime_asr(
+            self, submit_intent_id: str, *, gateway_id: str, host_node_id: str
+        ) -> SubmissionIntent | None:
+            assert (gateway_id, host_node_id) == ("gateway-1", "node-1")
+            if submit_intent_id == "intent-closing":
+                finalized.set()
+                return None
+            assert self.receipt(submit_intent_id) is not None
+            return self.get(submit_intent_id)
+
+    ledger = ClosureLedger()
+    for name, replacement in (
+        (
+            "gateway_pool",
+            lambda *_, **__: SimpleNamespace(
+                open=lambda: None, close=lambda: closed.append("pool")
+            ),
+        ),
+        ("PostgresSubmissionLedger", lambda *_, **__: ledger),
+        ("verify_execution_reader_authority", lambda *_: True),
+        (
+            "verify_execution_reader_target",
+            lambda *_: ExecutionReaderTarget("1", "unused", 1, "speech", 2, UUID(int=1)),
+        ),
+        ("verify_abort_authority", lambda *_: True),
+    ):
+        monkeypatch.setattr(f"speechnexus_gateway.app.{name}", replacement)
+    app = create_app(
+        settings=settings_for(
+            tmp_path,
+            control_query_database_url=SecretStr("postgresql://reader@127.0.0.1/unused"),
+            realtime_asr_endpoint_file=endpoint,
+        )
+    )
+    original = RealtimeStreamPreparation(fake_ingress(), ledger, now=lambda: NOW).prepare(request)
+
+    async with app.router.lifespan_context(app):
+        assert app.state.file_execution_runtime is None
+        assert await asyncio.to_thread(finalized.wait, 2)
+        await _ControlReadinessProbe(app).check()
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="https://gateway.invalid"
+        ) as client:
+            path = f"/internal/v1/executions/{identity.submit_intent_id}/abort-intents"
+            payload = {
+                "operation_id": identity.operation_id,
+                "attempt_id": identity.attempt_id,
+                "fencing_token": identity.fencing_token,
+                "reason": "client_cancelled",
+                "wait_timeout_ms": 1000,
+            }
+            rejected = await client.post(path, json=payload)
+            assert rejected.status_code == 401
+            assert ledger.receipt(identity.submit_intent_id) is None
+            for _ in range(2):
+                reply = await client.post(
+                    path, json=payload, headers={"Authorization": f"Bearer {TOKEN}"}
+                )
+                assert reply.status_code == 200
+                assert reply.json()["execution_state"] == "submitting"
+            assert ledger.claims == 0
+            assert ledger.get(identity.submit_intent_id) == original.intent
+    assert app.state.recovery_worker is None
+    assert closed == ["pool", "pool"]

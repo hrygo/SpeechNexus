@@ -78,13 +78,19 @@ class ControlledEndpointDescriptor:
     target: dict[str, Any]
 
 
-def load_controlled_endpoint_descriptor(path: Path) -> ControlledEndpointDescriptor:
-    """Read one private, bounded deployment descriptor owned by the service account."""
+def load_controlled_endpoint_descriptor(
+    path: Path, *, require_owner: bool = False
+) -> ControlledEndpointDescriptor:
+    """Read one private, bounded deployment descriptor with optional owner verification."""
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
         with os.fdopen(descriptor, "rb") as source:
             metadata = os.fstat(source.fileno())
-            if not stat.S_ISREG(metadata.st_mode) or metadata.st_mode & 0o077:
+            if (
+                not stat.S_ISREG(metadata.st_mode)
+                or metadata.st_mode & 0o077
+                or (require_owner and metadata.st_uid != os.getuid())
+            ):
                 raise ValueError
             payload = source.read(16385)
         if len(payload) > 16384:

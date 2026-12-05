@@ -15,10 +15,6 @@ from speechnexus_backend.speech.domain.admission import (
     AdmissionResult,
     unknown,
 )
-from speechnexus_backend.speech.domain.qualification_native_observation import (
-    ExpectedNativeRuntime,
-    require_native_ready,
-)
 from speechnexus_backend.speech.infrastructure.admission_codec import PreparedAdmission
 from speechnexus_backend.speech.infrastructure.admission_postgres import (
     PostgresAdmissionTransactions,
@@ -31,7 +27,9 @@ from speechnexus_backend.speech.infrastructure.binding_disable_barrier import (
 )
 from speechnexus_backend.speech.infrastructure.catalog_keyed_lock import lock_voice
 from speechnexus_backend.speech.infrastructure.leases_postgres import _DeadlineCursor
-from speechnexus_backend.speech.infrastructure.runtime_observation_codec import decode_observation
+from speechnexus_backend.speech.infrastructure.qualification_readiness import (
+    require_qualification_readiness,
+)
 from speechnexus_backend.speech.infrastructure.transcription_submit import (
     command_digest,
     deadline_text,
@@ -69,7 +67,7 @@ class PostgresQualificationAdmission(PostgresAdmissionTransactions):
         observed_us = cursor.clock()
         observed_at = datetime.fromtimestamp(observed_us / 1_000_000, tz=UTC)
         cursor.execute(
-            "SELECT 1 FROM speech_builtin_voice_probe_authorizations a "
+            "SELECT a.intent FROM speech_builtin_voice_probe_authorizations a "
             "JOIN speech_builtin_voice_probe_admissions p USING (authorization_id) "
             "JOIN speech_builtin_voice_source_approvals s "
             "ON s.source_approval_id=a.source_approval_id AND s.voice_id=a.voice_id "
@@ -104,8 +102,19 @@ class PostgresQualificationAdmission(PostgresAdmissionTransactions):
                 observed_us,
             ),
         )
-        if len(cursor.fetchall()) != 1:
+        rows = cursor.fetchall()
+        if len(rows) != 1:
             raise AdmissionRejectedError("policy_or_resource_disabled")
+        # Ordinary admission has locked the budget, runtime and pool authority.
+        try:
+            require_qualification_readiness(
+                cursor,
+                rows[0]["intent"],
+                clock=cursor.clock,
+                fencing_token=request.authorities[0].fencing_token,
+            )
+        except ValueError, TypeError, KeyError:
+            raise AdmissionRejectedError("policy_or_resource_disabled") from None
 
     def query_admission(
         self, identity: AdmissionIdentity, *, request_digest: str | None = None
@@ -350,49 +359,6 @@ class PostgresQualificationAdmission(PostgresAdmissionTransactions):
             # A probe replay must already have its own receipt; an unrelated
             # admission that raced our earlier check must not acquire one.
             raise AdmissionRejectedError("idempotency_conflict")
-        # The ordinary transaction has now locked and validated the current
-        # instance, head, original prepare intent, readiness and pool fencing.
-        # Bind the separate native evidence to those same locked facts.
-        cursor.execute(
-            "SELECT r.observation_document FROM runtime_instance_heads h "
-            "JOIN runtime_instance_intents r ON r.instance_id=h.instance_id "
-            "AND r.instance_generation=h.current_generation "
-            "AND r.intent_id=h.current_prepare_intent_id AND r.target_node_id=? "
-            "WHERE h.instance_id=? AND h.current_generation=? "
-            "AND r.action='prepare' AND r.intent_state='succeeded'",
-            (auth["host_node_id"], auth["instance_id"], auth["instance_generation"]),
-        )
-        observations = cursor.fetchall()
-        try:
-            if len(observations) != 1:
-                raise ValueError
-            observation = decode_observation(observations[0]["observation_document"]).observation
-            binding = observation.binding
-            if (
-                binding.target_node_id != auth["host_node_id"]
-                or binding.gateway_id != auth["gateway_id"]
-                or binding.approved_template_id != auth["template_id"]
-                or binding.binding_revision_id != auth["binding_revision_id"]
-                or binding.manifest_id != auth["manifest_id"]
-                or binding.config_digest != auth["template_config_digest"]
-            ):
-                raise ValueError
-            require_native_ready(
-                observation,
-                ExpectedNativeRuntime(
-                    binding,
-                    auth["instance_id"],
-                    auth["instance_generation"],
-                    request.authorities[0].fencing_token,
-                    auth["image_digest"],
-                    auth["template_digest"],
-                    auth["controller_artifact_digest"],
-                ),
-                now_us=cursor.clock(),
-                max_age_us=300_000_000,
-            )
-        except ValueError, TypeError, KeyError:
-            raise AdmissionRejectedError("policy_or_resource_disabled") from None
         cursor.execute(
             "INSERT INTO speech_builtin_voice_probe_admissions "
             "(authorization_id,operation_id,attempt_id,request_digest) VALUES (?,?,?,?)",

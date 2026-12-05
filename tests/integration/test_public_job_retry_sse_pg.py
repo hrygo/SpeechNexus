@@ -294,6 +294,27 @@ async def test_succeeded_terminal_carries_the_committed_artifact(jobs_db: JobSan
         assert [item["artifact_id"] for item in terminal["artifacts"]] == [art]
         assert terminal["result"]["receipt_id"] == receipt
 
+        for state in ("expired", "deleted"):
+            jobs_db.admin.execute(
+                "UPDATE speech_artifacts SET artifact_state = %s, deleted_at_us = %s "
+                "WHERE artifact_id = %s",
+                (state, 20 if state == "deleted" else None, art),
+            )
+            read = await client.get(PREFIX + "/" + job_id)
+            assert read.status_code == 503, read.text
+            assert read.json()["error"]["code"] == "job_unavailable"
+            assert read.json()["error"]["retryable"] is False
+
+            stored = jobs_db.query(
+                "SELECT state, result_json FROM speech_jobs WHERE job_id = %s", (job_id,)
+            )[0]
+            assert stored["state"] == "succeeded"
+            assert json.loads(stored["result_json"]) == body["result"]
+            assert jobs_db.query(
+                "SELECT state FROM speech_job_events WHERE job_id = %s AND state = 'succeeded'",
+                (job_id,),
+            ) == [{"state": "succeeded"}]
+
         # A succeeded Job whose committed Artifact row is absent cannot prove success.
         jobs_db.admin.execute("DELETE FROM speech_artifacts WHERE artifact_id = %s", (art,))
         unavailable = await client.get(PREFIX + "/" + job_id)

@@ -13,11 +13,70 @@ export interface paths {
     /**
      * Read the loaded TTS configuration snapshot from the running gateway
      * @description The observed_at time is when the live configuration was read. This snapshot
-     *     does not assert qualification, engine or GPU health. A gateway without an
-     *     open configured file TTS worker returns 503. Older gateways may return 404;
-     *     consumers must treat either response as unavailable evidence.
+     *     does not assert qualification, engine or GPU health. The default is the
+     *     installed file TTS worker configuration. An explicit tts-realtime selector
+     *     reads only the installed realtime TTS processor configuration. An
+     *     unavailable selected lane returns 503. Older gateways may return 404 or
+     *     ignore the selector; consumers must match the exact expected binding,
+     *     gateway, instance and generation before accepting the evidence.
      */
     get: operations["getTtsConfigurationEvidence"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/internal/v1/tts-readiness-observation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verify the running file TTS gateway's native model directory hop
+     * @description The gateway uses the native generation credential and model from the same
+     *     private endpoint as its running file TTS worker. Within one deadline the
+     *     same configured model directory must refuse an anonymous GET with 401 or
+     *     403 and return the configured model on an authenticated GET. The gateway
+     *     samples the observation after both checks. It carries no engine endpoint,
+     *     credential, audio, controller process identity, qualification, or receipt.
+     *     An unavailable worker or an unverified native hop returns 503 with
+     *     control_store_unavailable and retry_transaction. Older gateways may return
+     *     404. Neither response supplies readiness evidence.
+     */
+    get: operations["getTtsReadinessObservation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/internal/v1/realtime-readiness-observation/{pool_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verify one running realtime gateway lane's native model directory hop
+     * @description The selected instance uses the private endpoint of its running realtime processor.
+     *     A pool-only query requires one distinct configured endpoint in that pool.
+     *     An instance query requires one distinct configured endpoint for the given instance.
+     *     Within one deadline its native directory must reject an anonymous read and
+     *     return the exact configured model using the generation credential. This is
+     *     point-in-time gateway evidence for the coordinator. Node continuity, model
+     *     qualification, voice qualification and coordination admission remain separate.
+     *     Missing, ambiguous, or unavailable targets and unverifiable hops return 503 without evidence.
+     *     The observation exposes the deployment identity and never returns endpoint or secret material.
+     */
+    get: operations["getRealtimeReadinessObservation"];
     put?: never;
     post?: never;
     delete?: never;
@@ -37,6 +96,38 @@ export interface paths {
     put?: never;
     /** Validate lease/fencing and persist a unique submit intent before engine dispatch */
     post: operations["submitExecution"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/internal/v1/executions/realtime/prepare": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Record the original realtime stage command before stream opening
+     * @description The authenticated realtime producer sends the complete command for one
+     *     admitted stage, including its original lease, fencing token, connection
+     *     stream ID and epoch. ASR preview and review use asr-realtime,
+     *     asr_realtime, and null voice and output PCM fields. A TTS talker uses
+     *     tts-realtime, tts_realtime, a builtin voice revision, the admitted
+     *     output PCM limits, and text_stream with the original connection
+     *     identity. The Gateway checks the current lease and connection and
+     *     compares the TTS command digest, voice revision, and output PCM bounds
+     *     with their original admission before recording the intent.
+     *     Replay of the same effective request returns the original
+     *     intent with idempotent_replay=true. Preparation does not dispatch to
+     *     an engine, accept PCM, or acknowledge stream.opened.
+     *     On an unknown outcome, query the original submit intent before retrying.
+     */
+    post: operations["prepareRealtimeExecution"];
     delete?: never;
     options?: never;
     head?: never;
@@ -124,6 +215,55 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/internal/v1/executions/realtime/{submit_intent_id}/recovery": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read recovery state for an original realtime execution
+     * @description Only this gateway and host's original realtime ASR stage or admission-pinned
+     *     realtime TTS stage is visible. A file execution, a different placement or
+     *     an unknown submit identity returns 404. An unavailable original recovery
+     *     observation returns 503. A missing route on an older gateway leaves the
+     *     original outcome unresolved.
+     */
+    get: operations["getRealtimeExecutionRecovery"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/internal/v1/executions/realtime/{submit_intent_id}/abort-intents": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Persist or recover the original realtime abort request
+     * @description The same recovery scope applies as for getRealtimeExecutionRecovery.
+     *     The gateway persists the original abort before attempting realtime closure.
+     *     A 200 response acknowledges the original request. Lease settlement requires
+     *     verified stop and resource release evidence. On an unknown outcome read the
+     *     original realtime recovery route.
+     *     On an older gateway a missing realtime route leaves the outcome unresolved.
+     */
+    post: operations["acceptRealtimeAbortIntent"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/internal/v1/gateways/{gateway_id}/fencing-barrier": {
     parameters: {
       query?: never;
@@ -193,6 +333,31 @@ export interface components {
       instance_generation: number;
       /** Format: date-time */
       observed_at: string;
+    };
+    TtsReadinessObservation: components["schemas"]["NativeReadinessObservation"] & {
+      /** @constant */
+      pool_id?: "tts-batch";
+    };
+    /** @enum {string} */
+    RealtimeReadinessPool: "asr-realtime" | "tts-realtime";
+    RealtimeReadinessObservation: components["schemas"]["NativeReadinessObservation"] & {
+      pool_id?: components["schemas"]["RealtimeReadinessPool"];
+    };
+    NativeReadinessObservation: {
+      pool_id: components["schemas"]["PoolId"];
+      target_node_id: components["schemas"]["Identifier"];
+      gateway_id: components["schemas"]["Identifier"];
+      instance_id: components["schemas"]["Identifier"];
+      instance_generation: number;
+      binding_revision_id: components["schemas"]["Identifier"];
+      served_model: string;
+      /**
+       * Format: date-time
+       * @description Gateway time after the authenticated directory read succeeds.
+       */
+      verified_at: string;
+      /** @constant */
+      proof_kind: "vllm_gateway_model_directory_v1";
     };
     /** @description Opaque stable resource identifier. Prefixes are descriptive, not authorization claims. */
     Identifier: string;
@@ -988,7 +1153,10 @@ export type $defs = Record<string, never>;
 export interface operations {
   getTtsConfigurationEvidence: {
     parameters: {
-      query?: never;
+      query?: {
+        /** @description Select exactly one installed TTS lane. */
+        pool_id?: "tts-batch" | "tts-realtime";
+      };
       header?: {
         "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
       };
@@ -1008,6 +1176,83 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthorized"];
+      /** @description Invalid or repeated pool selector, or invalid correlation header. */
+      422: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExecutionControlErrorResponse"];
+        };
+      };
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  getTtsReadinessObservation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fresh observation of this gateway's configured TTS engine hop. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          "Cache-Control": "no-store";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["TtsReadinessObservation"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  getRealtimeReadinessObservation: {
+    parameters: {
+      query?: {
+        /** @description Select the instance from the original managed runtime intent. */
+        instance_id?: components["schemas"]["Identifier"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path: {
+        pool_id: components["schemas"]["RealtimeReadinessPool"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fresh observation of the selected realtime engine hop. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          "Cache-Control": "no-store";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RealtimeReadinessObservation"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Invalid pool, instance selector, or correlation header. */
+      422: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExecutionControlErrorResponse"];
+        };
+      };
       503: components["responses"]["ControlUnavailable"];
     };
   };
@@ -1052,6 +1297,55 @@ export interface operations {
         };
       };
       /** @description Request payload failed schema or capability validation. */
+      422: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExecutionControlErrorResponse"];
+        };
+      };
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  prepareRealtimeExecution: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["SubmitExecutionRequest"];
+      };
+    };
+    responses: {
+      /** @description Original preparation recorded or replayed idempotently. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["SubmitExecutionResponse"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      /** @description Original identity conflicts, or authority refuses preparation. */
+      409: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExecutionControlErrorResponse"];
+        };
+      };
+      /** @description Invalid realtime request, admitted policy, or stream identity. */
       422: {
         headers: {
           "X-Request-ID"?: components["headers"]["XRequestId"];
@@ -1277,6 +1571,57 @@ export interface operations {
           "application/json": components["schemas"]["ExecutionControlErrorResponse"];
         };
       };
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  getRealtimeExecutionRecovery: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+        Accept: string;
+      };
+      path: {
+        submit_intent_id: components["parameters"]["SubmitIntentIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Authoritative recovery state and original abort receipt, if present. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/vnd.speechnexus.execution-recovery.v1+json": components["schemas"]["ExecutionRecoveryStatusResponse"];
+        };
+      };
+      401: components["responses"]["Unauthorized"];
+      404: paths["/internal/v1/executions/{submit_intent_id}"]["get"]["responses"]["404"];
+      422: paths["/internal/v1/executions/{submit_intent_id}"]["get"]["responses"]["422"];
+      503: components["responses"]["ControlUnavailable"];
+    };
+  };
+  acceptRealtimeAbortIntent: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path: {
+        submit_intent_id: components["parameters"]["SubmitIntentIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: paths["/internal/v1/executions/{submit_intent_id}/abort-intents"]["post"]["requestBody"];
+    responses: {
+      200: paths["/internal/v1/executions/{submit_intent_id}/abort-intents"]["post"]["responses"]["200"];
+      401: components["responses"]["Unauthorized"];
+      404: paths["/internal/v1/executions/{submit_intent_id}/abort-intents"]["post"]["responses"]["404"];
+      409: paths["/internal/v1/executions/{submit_intent_id}/abort-intents"]["post"]["responses"]["409"];
+      422: paths["/internal/v1/executions/{submit_intent_id}/abort-intents"]["post"]["responses"]["422"];
       503: components["responses"]["ControlUnavailable"];
     };
   };

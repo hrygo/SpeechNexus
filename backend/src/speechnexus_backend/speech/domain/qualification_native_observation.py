@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from speechnexus_backend.speech.domain.runtime_intents import RuntimeBinding, digest
 from speechnexus_backend.speech.domain.runtime_observations import RuntimeObservation
 
+MAX_NATIVE_READY_AGE_US = 300_000_000
+
 
 @dataclass(frozen=True, slots=True)
 class ExpectedNativeRuntime:
@@ -29,12 +31,14 @@ def require_native_ready(
     *,
     now_us: int,
     max_age_us: int,
+    renewed_at_us: int | None = None,
 ) -> None:
     """Reject missing, stale, future, mismatched, or non-native controller evidence.
 
     The caller must read the observation from the current authoritative runtime
     head and verify the original intent and readiness in the same transaction.
     The expected digests must come from the operator's trusted deployment pins.
+    Only a separately verified renewal of this observation may supply a later time.
     """
     native = observation.native_runtime_evidence
     if (
@@ -55,6 +59,12 @@ def require_native_ready(
         or max_age_us <= 0
         or native.observed_at_us > now_us
         or (native.observed_at_us == now_us and native.observed_submicrosecond != "")
-        or now_us - native.observed_at_us > max_age_us
     ):
+        raise ValueError("native_runtime_evidence_unavailable")
+    verified_at_us = native.observed_at_us
+    if renewed_at_us is not None:
+        if type(renewed_at_us) is not int or not verified_at_us < renewed_at_us <= now_us:
+            raise ValueError("native_runtime_evidence_unavailable")
+        verified_at_us = renewed_at_us
+    if now_us - verified_at_us > max_age_us:
         raise ValueError("native_runtime_evidence_unavailable")

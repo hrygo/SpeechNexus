@@ -5,6 +5,7 @@ from typing import Annotated
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security.utils import get_authorization_scheme_param
 from pydantic import SecretStr
 
 from speechnexus_gateway.domain.submission import ComponentCredentialInvalidError
@@ -23,7 +24,12 @@ class ComponentCredential:
     async def __call__(
         self, credential: Annotated[HTTPAuthorizationCredentials | None, Depends(_BEARER)]
     ) -> None:
-        if credential is None or not hmac.compare_digest(
-            credential.credentials.encode("utf-8"), self._expected
-        ):
+        self._require(credential.credentials if credential is not None else "")
+
+    def require_header(self, authorization: str) -> None:
+        scheme, credential = get_authorization_scheme_param(authorization)
+        self._require(credential if scheme.lower() == "bearer" else "")
+
+    def _require(self, credential: str) -> None:
+        if not hmac.compare_digest(credential.encode("utf-8"), self._expected):
             raise ComponentCredentialInvalidError("the gateway component credential is invalid")

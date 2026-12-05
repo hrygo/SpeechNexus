@@ -9,6 +9,7 @@ export type Contracts = Pick<
   | "RuntimeInstanceIntentRequest"
   | "RuntimeInstanceIntentResponse"
   | "RuntimeQualificationObservationResponse"
+  | "RuntimeContinuityObservationResponse"
   | "NodeReconcileRequest"
   | "RuntimeControlErrorResponse"
 >;

@@ -23,14 +23,19 @@ class PostgresAsrSettlementStore:
         with self._pool.connection(timeout=self._timeout) as conn:
             conn.execute("SET TRANSACTION READ ONLY")
             self._deadline(conn)
-            # 「现在」从唯一的时间读取点来,语句里只剩一个普通参数。
+            # Admission commits before the first submit. Leave that lease available
+            # to its original sender for the entire frozen submission window.
+            now = now_us(conn)
             rows = conn.execute(
-                "SELECT lease_id,operation_id,attempt_id,gateway_id,host_node_id "
-                "FROM speech_asr_settlement WHERE settled_at_us IS NULL "
-                "AND next_check_at_us <= CAST(? AS BIGINT) "
-                "AND gateway_id=? AND host_node_id=? "
-                "ORDER BY next_check_at_us, lease_id",
-                (now_us(conn), gateway_id, host_node_id),
+                "SELECT s.lease_id,s.operation_id,s.attempt_id,s.gateway_id,s.host_node_id "
+                "FROM speech_asr_settlement AS s "
+                "JOIN admission_leases AS l ON l.lease_id=s.lease_id "
+                "WHERE s.settled_at_us IS NULL AND s.next_check_at_us <= CAST(? AS BIGINT) "
+                "AND s.gateway_id=? AND s.host_node_id=? "
+                "AND (l.lease_state='released' OR l.deadline_at_us <= CAST(? AS BIGINT) "
+                "OR EXISTS (SELECT 1 FROM submit_intents AS i WHERE i.lease_id=s.lease_id)) "
+                "ORDER BY s.next_check_at_us, s.lease_id",
+                (now, gateway_id, host_node_id, now),
             ).fetchmany(limit)
         return [
             AsrSettlementRoot(

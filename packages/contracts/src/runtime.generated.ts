@@ -49,6 +49,31 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Verify live continuity of the managed speech process that originally became ready
+     * @description A fresh, read-only check of the same native process and approved model for
+     *     file TTS or either managed realtime pool. The
+     *     original qualification observation is replayed unchanged, alongside the exact
+     *     private model alias matched in the authenticated directory. A successful check
+     *     is point-in-time node evidence for the coordinator, which separately verifies
+     *     its current ownership, fencing, gateway reachability and readiness authority.
+     */
+    get: operations["getRuntimeContinuityObservation"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}": {
     parameters: {
       query?: never;
@@ -343,6 +368,20 @@ export interface components {
     };
     RuntimeQualificationObservationResponse: components["schemas"]["RuntimeCoordinationObservation"] &
       unknown;
+    RuntimeContinuityObservationResponse: {
+      observation: components["schemas"]["RuntimeQualificationObservationResponse"] & {
+        native_runtime_evidence: Record<string, never>;
+      };
+      /** @constant */
+      proof_kind: "vllm_native_model_directory_v1";
+      /** @description Exact private model alias matched in the authenticated model directory. */
+      served_model: components["schemas"]["served_model"];
+      /**
+       * Format: date-time
+       * @description Node time after the bounded authenticated catalog read and the final process identity check.
+       */
+      verified_at: string;
+    };
     ObservedNodeInstanceFact: {
       instance_id: components["schemas"]["Identifier"];
       instance_generation: number;
@@ -393,6 +432,7 @@ export interface components {
      * @enum {string}
      */
     MemoryArchitecture: "unified_memory" | "discrete_device_memory";
+    served_model: string;
   };
   responses: {
     /** @description Missing, invalid, or revoked controller component credential. */
@@ -544,6 +584,78 @@ export interface operations {
       };
       /** @description Invalid identity. */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeControlErrorResponse"];
+        };
+      };
+    };
+  };
+  getRuntimeContinuityObservation: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestIdHeader"];
+      };
+      path: {
+        node_id: components["parameters"]["NodeIdPath"];
+        intent_id: components["parameters"]["IntentIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The original observation with a fresh node verification time. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          "Cache-Control"?: "no-store";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeContinuityObservationResponse"];
+        };
+      };
+      /** @description Missing or invalid component credential. */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeControlErrorResponse"];
+        };
+      };
+      /** @description No recorded intent. */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeControlErrorResponse"];
+        };
+      };
+      /** @description Target node mismatch or the original intent is ineligible at this node's current lifecycle head. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeControlErrorResponse"];
+        };
+      };
+      /** @description Invalid identity. */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["RuntimeControlErrorResponse"];
+        };
+      };
+      /** @description Live continuity could not be verified. Stable code: `runtime_controller_unavailable`. */
+      503: {
         headers: {
           [name: string]: unknown;
         };

@@ -28,8 +28,7 @@ def test_capture_is_scoped_and_concurrent_config_uses_original_timeout(sandbox: 
         def query(self, sql: str, params: tuple[object, ...] = ()) -> Any:
             return sandbox.admin.execute(sql, params)
 
-    seed(cast(JobDatabase, SeedDatabase()))
-    sandbox.admin.execute("UPDATE admission_attempts SET binding_revision_id='binding-rev-2'")
+    seed(cast(JobDatabase, SeedDatabase()), binding_revision_id="binding-rev-2")
     sandbox.lifecycle.retire(_command())
     row = sandbox.admin.execute("SELECT event_id FROM speech_binding_disable_intents").fetchone()
     assert row is not None and isinstance(row[0], str)

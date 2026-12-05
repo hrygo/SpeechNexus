@@ -44,10 +44,9 @@ export function validateRecord(input: unknown): RealtimeRecord {
   const request = r.request === null ? null : parse("RealtimeSessionCreateRequest", r.request);
   if (request)
     identity(
-      request.modalities.length === 1 &&
-        request.modalities[0] === "asr" &&
+      request.modalities.includes("asr") &&
         !!request.models.asr &&
-        !request.models.tts,
+        (!request.models.tts || !!request.voice),
     );
   const session =
     r.session === null ? null : checkSession(r.session, undefined, request ?? undefined);

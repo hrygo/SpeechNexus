@@ -45,6 +45,9 @@ class RuntimeStopEvidence(TypedDict):
     verified_at: str
 
 
+type ExternalInternalExecutionControlOpenapiYamlServedModel = str
+
+
 class Error(TypedDict):
     code: Literal[
         "target_node_mismatch",
@@ -195,10 +198,43 @@ class RuntimeQualificationObservationResponse(TypedDict):
     updated_at: str
 
 
+class Observation(TypedDict):
+    intent_id: Identifier
+    target_node_id: Identifier
+    pool_id: PoolId
+    gateway_id: Identifier
+    approved_template_id: Identifier
+    binding_revision_id: Identifier
+    manifest_id: Identifier
+    config_digest: Sha256Digest
+    instance_id: Identifier
+    instance_generation: int
+    action: RuntimeActionKind
+    fencing_token: int
+    intent_state: RuntimeIntentState
+    observed_instance_state: ObservedInstanceState
+    reserved_memory: RuntimeMemoryReservation
+    idempotent_replay: NotRequired[bool]
+    native_runtime_evidence: NativeRuntimeEvidence
+    stop_evidence: NotRequired[RuntimeStopEvidence | None]
+    observed_peak_memory: NotRequired[RuntimeMemoryVector | None]
+    error_code: NotRequired[str | None]
+    created_at: str
+    updated_at: str
+
+
+class RuntimeContinuityObservationResponse(TypedDict):
+    observation: Observation
+    proof_kind: Literal["vllm_native_model_directory_v1"]
+    served_model: ExternalInternalExecutionControlOpenapiYamlServedModel
+    verified_at: str
+
+
 type RuntimeContracts = (
     RuntimeInstanceIntentRequest
     | RuntimeInstanceIntentResponse
     | RuntimeQualificationObservationResponse
+    | RuntimeContinuityObservationResponse
     | NodeReconcileRequest
     | RuntimeControlErrorResponse
 )

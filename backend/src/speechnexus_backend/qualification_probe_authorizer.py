@@ -5,18 +5,17 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import ssl
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
+from pydantic import AnyHttpUrl
 from speechnexus_contracts.builtin_voice_qualification import parse
+from speechnexus_contracts.realtime_tts_qualification_probe import parse as parse_realtime
 
 from speechnexus_backend.qualification_probe_artifacts import verify_local_tts_artifacts
 from speechnexus_backend.settings import Settings
-from speechnexus_backend.speech.domain.qualification_native_observation import (
-    ExpectedNativeRuntime,
-    require_native_ready,
-)
 from speechnexus_backend.speech.infrastructure.binding_disable_barrier import (
     lock_binding,
     revision_is_disabled,
@@ -31,7 +30,12 @@ from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
 )
 from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
 from speechnexus_backend.speech.infrastructure.publications_sql import find_publication
-from speechnexus_backend.speech.infrastructure.runtime_observation_codec import decode_observation
+from speechnexus_backend.speech.infrastructure.qualification_readiness import (
+    require_qualification_readiness,
+)
+from speechnexus_backend.speech.infrastructure.realtime_admission_recipe import (
+    ApprovedRealtimeRecipe,
+)
 from speechnexus_backend.speech.interfaces.binding_release_evidence import (
     verify_binding_release_evidence,
 )
@@ -44,10 +48,38 @@ class ProbeAuthorizationError(ValueError):
     """No trusted authorization could be issued."""
 
 
-def require_live_gateway_policy(settings: Settings, auth: dict[str, Any]) -> None:
+def realtime_probe_gateway_settings(
+    settings: Settings, *, gateway_id: str, host_node_id: str
+) -> tuple[Settings, ssl.SSLContext]:
+    """Reuse realtime Gateway routing for the exact authorized placement."""
+    from speechnexus_backend.app import _realtime_gateway_connection
+
+    placement = (gateway_id, host_node_id)
+    routes, tls = _realtime_gateway_connection(settings, (placement,))
+    (route,) = (route for route in routes if route.placement == placement)
+    return (
+        settings.model_copy(
+            update={
+                "execution_gateway_base_url": AnyHttpUrl(route.origin),
+                "execution_gateway_component_credential": route.credential,
+            }
+        ),
+        tls,
+    )
+
+
+def require_live_gateway_policy(
+    settings: Settings, auth: dict[str, Any], *, realtime: bool = False
+) -> None:
     """Query the configured authenticated gateway and compare its live mapping."""
 
     async def read() -> dict[str, Any]:
+        if realtime:
+            endpoint, tls = realtime_probe_gateway_settings(
+                settings, gateway_id=auth["gateway_id"], host_node_id=auth["host_node_id"]
+            )
+            async with GatewayExecutionClient.from_settings(endpoint, ssl_context=tls) as gateway:
+                return dict(await gateway.query_tts_configuration_evidence(pool_id="tts-realtime"))
         gateway = GatewayExecutionClient.from_settings(settings)
         try:
             return dict(await gateway.query_tts_configuration_evidence())
@@ -100,6 +132,7 @@ def issue_probe_authorization(
     manifest: bytes,
     report: bytes,
     scenario_evidence: bytes,
+    realtime_recipe: ApprovedRealtimeRecipe | None = None,
 ) -> str:
     """Verify raw artifacts and locked authorities before inserting a single-use grant.
 
@@ -107,9 +140,17 @@ def issue_probe_authorization(
     not statements produced by the request. The writer DB role is independent
     from the business and probe-execution roles.
     """
-    require_live_gateway_policy(settings, intent)
+    if realtime_recipe is None:
+        require_live_gateway_policy(settings, intent)
     try:
-        auth = parse("BuiltinVoiceQualificationAuthorization", intent)
+        auth: dict[str, Any]
+        if realtime_recipe is None:
+            auth = dict(parse("BuiltinVoiceQualificationAuthorization", intent))
+        else:
+            from speechnexus_backend.realtime_qualification_probe import RealtimeQualificationProbe
+
+            auth = dict(parse_realtime("RealtimeTtsQualificationAuthorization", intent))
+            RealtimeQualificationProbe(auth, realtime_recipe)
         template = json.loads(template_document)
         controller = json.loads(controller_inventory)
         t = template["template"]
@@ -134,6 +175,8 @@ def issue_probe_authorization(
             raise ValueError
     except Exception:
         raise ProbeAuthorizationError("probe_authorization_unverified") from None
+    if realtime_recipe is not None:
+        require_live_gateway_policy(settings, auth, realtime=True)
 
     def operation(cursor: Any) -> str:
         lock_binding(cursor, auth["binding_id"])
@@ -215,6 +258,7 @@ def issue_probe_authorization(
             )
             or verified.expires_at is None
             or auth["expires_at_us"] > int(verified.expires_at.timestamp() * 1_000_000)
+            or (realtime_recipe is not None and verified != realtime_recipe.release)
             or not any(
                 p.model_digest == auth["model_artifact_digest"]
                 and p.image_digest == auth["image_digest"]
@@ -222,54 +266,16 @@ def issue_probe_authorization(
             )
         ):
             raise ProbeAuthorizationError("probe_authorization_unverified")
-        cursor.execute(
-            "SELECT r.observation_document FROM runtime_instance_heads h "
-            "JOIN runtime_instance_intents r ON r.instance_id=h.instance_id AND "
-            "r.instance_generation=h.current_generation "
-            "AND r.intent_id=h.current_prepare_intent_id "
-            "AND r.target_node_id=? JOIN engine_instances i ON i.instance_id=h.instance_id "
-            "AND i.instance_generation=h.current_generation WHERE h.instance_id=? "
-            "AND h.current_generation=? AND r.action='prepare' AND r.intent_state='succeeded' "
-            "AND i.instance_state='ready' FOR UPDATE OF h,i",
-            (auth["host_node_id"], auth["instance_id"], auth["instance_generation"]),
-        )
-        rows = cursor.fetchall()
-        if len(rows) != 1:
-            raise ProbeAuthorizationError("probe_authorization_unverified")
-        observed = decode_observation(rows[0]["observation_document"]).observation
-        binding = observed.binding
-        if (
-            binding.target_node_id,
-            binding.gateway_id,
-            binding.approved_template_id,
-            binding.binding_revision_id,
-            binding.manifest_id,
-            binding.config_digest,
-        ) != (
-            auth["host_node_id"],
-            auth["gateway_id"],
-            auth["template_id"],
-            auth["binding_revision_id"],
-            auth["manifest_id"],
-            auth["template_config_digest"],
-        ):
-            raise ProbeAuthorizationError("probe_authorization_unverified")
-        now_us = _now_us(cursor)
-        require_native_ready(
-            observed,
-            ExpectedNativeRuntime(
-                binding,
-                auth["instance_id"],
-                auth["instance_generation"],
-                observed.fencing_token,
-                auth["image_digest"],
-                auth["template_digest"],
-                auth["controller_artifact_digest"],
-            ),
-            now_us=now_us,
-            max_age_us=300_000_000,
-        )
-        if auth["expires_at_us"] <= now_us:
+        try:
+            if realtime_recipe is None:
+                require_qualification_readiness(cursor, auth, clock=lambda: _now_us(cursor))
+            else:
+                require_qualification_readiness(
+                    cursor, auth, clock=lambda: _now_us(cursor), fencing_token=auth["fencing_token"]
+                )
+        except ValueError, TypeError, KeyError:
+            raise ProbeAuthorizationError("probe_authorization_unverified") from None
+        if auth["expires_at_us"] <= _now_us(cursor):
             raise ProbeAuthorizationError("probe_authorization_unverified")
         cursor.execute(
             "INSERT INTO speech_builtin_voice_probe_authorizations "

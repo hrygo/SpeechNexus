@@ -8,14 +8,11 @@ from a request. GPU access is handed to the RuntimeClass handler the cluster run
 run a device plugin, so a resource request would leave every engine Pod Pending
 forever even though the GPU is present.
 
-Two things this driver deliberately does *not* do:
-
-* It never turns "the Pod reports Ready" into "this instance may serve". A Pod
-  probe is transport health; for a template that declares controller-side warmup
-  the instance stays ``warming_up`` until that action exists for this driver.
-* It never quietly drops ``network_name``. Docker's dedicated instance network
-  has no Kubernetes equivalent, so a template that asks for one is refused with
-  an explicit unsupported observation rather than silently widening isolation.
+The Pod's Ready condition establishes transport health. Templates that require
+warmup become ready only after their approved requests complete against the
+same verified running engine. Templates that specify Docker's dedicated
+``network_name`` are unsupported because Kubernetes cannot preserve that
+isolation boundary.
 
 Stop fencing is anchored on the **Pod UID**, and the anchor is durable:
 
@@ -39,14 +36,10 @@ reported for the terminated engine container. A Pod that disappeared before any
 terminated state was observed leaves no exit fact, so no release evidence is
 written and the caller must treat the stop as unproven rather than as done.
 
-Inspection is read-only, and it distinguishes three things ``inspect`` must not
-confuse. "The API refused or did not answer" raises, so the intent stays open and
-retryable instead of recording a vanished instance. "The API says this Pod does
-not exist" is ``absent`` with no stop evidence, because nothing was removed.
-"The Pod exists but is not serving" is reported as it is, with the event *reason*
-that explains it — never the event message, which carries node names and image
-references — and never promoted to ready because the Pod's Ready condition is
-only the transport layer.
+Inspection reads Pod state, attributes approved event reasons, and can continue
+a warmup action opened by prepare in this process. A failed API read leaves the
+intent open and retryable. An API-confirmed missing Pod is ``absent`` without
+stop evidence. Only classified event reasons may enter an observation.
 """
 
 from __future__ import annotations
@@ -57,6 +50,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from ipaddress import ip_address
 from typing import Any, Final
 
 from speechnexus_node_controller.domain.gpu_budget import (
@@ -68,6 +62,7 @@ from speechnexus_node_controller.domain.intents import (
     InstanceObservation,
     IntentConflictError,
     NativeRuntimeEvidence,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeActionKind,
     RuntimeControllerUnavailableError,
@@ -85,21 +80,27 @@ from speechnexus_node_controller.infrastructure.engine_credentials import (
     EngineCredentials,
     engine_environment,
 )
+from speechnexus_node_controller.infrastructure.engine_warmup import read_warmup_body, run_warmup
 from speechnexus_node_controller.infrastructure.kubernetes_api import (
+    ENGINE_CONTAINER_NAME,
     KubernetesApiError,
     KubernetesPodApi,
+    KubernetesRequestTimeoutError,
     KubernetesUnavailableError,
     PodState,
+    engine_launch_digest,
 )
 from speechnexus_node_controller.infrastructure.native_evidence import (
     controller_artifact_digest,
     template_digest,
 )
+from speechnexus_node_controller.infrastructure.native_model_directory import probe_model_directory
 
 MANAGED_BY_LABEL: Final = "speechnexus.io/managed-by"
 MANAGED_BY_VALUE: Final = "speechnexus-node-controller"
 NODE_ID_LABEL: Final = "speechnexus.io/node-id"
 INSTANCE_ID_LABEL: Final = "speechnexus.io/instance-id"
+POOL_ID_LABEL: Final = "speechnexus.io/pool-id"
 GENERATION_LABEL: Final = "speechnexus.io/generation"
 TEMPLATE_ID_LABEL: Final = "speechnexus.io/template-id"
 
@@ -112,8 +113,6 @@ INSTANCE_ID_ANNOTATION: Final = "speechnexus.io/instance-id"
 TEMPLATE_ID_ANNOTATION: Final = "speechnexus.io/template-id"
 CONFIG_DIGEST_ANNOTATION: Final = "speechnexus.io/config-digest"
 FENCING_TOKEN_ANNOTATION: Final = "speechnexus.io/fencing-token"
-
-ENGINE_CONTAINER_NAME: Final = "engine"
 
 # Kubernetes event reasons that classify why a Pod has not started. Only these
 # fixed phrases (and the token itself, which is one of these keys) may reach an
@@ -151,6 +150,8 @@ _MAX_POD_NAME: Final = 63
 # both default to it, and an approved template that states ``load_budget_seconds``
 # overrides both.
 DEFAULT_POD_READY_TIMEOUT_SECONDS: Final = 600.0
+_NATIVE_PROBE_TIMEOUT_SECONDS: Final = 5.0
+_STOP_WATCH_TIMEOUT_SECONDS: Final = 2.0
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +182,33 @@ class KubernetesRuntimeSettings:
     gpu_memory_mib: int | None = None
     gpu_total_mib: int | None = None
     gpu_memory_utilization: float | None = None
+    kubernetes_node_name: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class _WarmupTarget:
+    identity: NativeRuntimeIdentity
+    address: str
+
+
+@dataclass(slots=True)
+class _PrepareAction:
+    request: RuntimeInstanceIntentRequest
+    template: ApprovedRuntimeTemplate
+    deadline: float
+    target: _WarmupTarget | None = None
+    successes: int = 0
+    ready_observation: InstanceObservation | None = None
+
+    def remaining(self, now: float) -> float:
+        return self.deadline - now
+
+    def bind(self, target: _WarmupTarget | None) -> None:
+        if self.target != target:
+            self.successes = 0
+            # Once completed, a changed or missing target invalidates the proof
+            # without reopening the action for any target.
+            self.target = target if self.ready_observation is None else None
 
 
 class KubernetesNodeRuntime:
@@ -208,7 +236,7 @@ class KubernetesNodeRuntime:
         self._wall_clock = wall_clock or (lambda: datetime.now(UTC))
         # One prepare action's single deadline, anchored before any API call and
         # kept across retries so a repeated prepare cannot restart the budget.
-        self._deadlines: dict[tuple[str, int], float] = {}
+        self._prepare_actions: dict[tuple[str, int], _PrepareAction] = {}
         # What this process observed when it created or adopted a Pod. It is a
         # record, not the fencing authority: the UID a stop must match is read
         # back from the durable checkpoint, because this map is empty after a
@@ -218,6 +246,11 @@ class KubernetesNodeRuntime:
     def prepare(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
     ) -> InstanceObservation:
+        if (
+            request.action is not RuntimeActionKind.PREPARE
+            or request.target_node_id != self._node_id
+        ):
+            raise IntentConflictError("the original prepare does not belong to this node")
         unsupported = self._unsupported_template(request, template)
         if unsupported is not None:
             return unsupported
@@ -234,25 +267,38 @@ class KubernetesNodeRuntime:
     def _prepare(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
     ) -> InstanceObservation:
-        deadline = self._anchor_deadline(request, template)
+        action = self._anchor_prepare(request, template)
         name = self._pod_name(request)
-        manifest = self._pod_manifest(request, template, name)
         key = (request.instance_id, request.instance_generation)
-        observed = self._api.get_pod(name)
+        observed = self._read_pod(name, action)
         if observed is None:
+            action.bind(None)
+            if key in self._pod_uids:
+                return self._absent_observation(request, template)
+            manifest = self._pod_manifest(request, template, name)
+            remaining = action.remaining(self._monotonic())
+            if remaining <= 0:
+                return self._observation(
+                    request,
+                    template,
+                    ObservedInstanceState.LOADING,
+                    error_code=RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED,
+                )
             try:
-                observed = self._api.create_pod(manifest)
+                observed = self._api.create_pod(manifest, timeout_seconds=remaining)
             except KubernetesApiError as error:
-                if error.status_code != 409:
+                remaining = action.remaining(self._monotonic())
+                if error.status_code != 409 or remaining <= 0:
                     raise
                 # A concurrent create of the same generation may have won; only an
                 # exact identity match may be adopted, never an unknown Pod.
-                observed = self._api.get_pod(name)
+                observed = self._api.get_pod(name, timeout_seconds=remaining)
                 if observed is None:
                     raise
         self._require_same_identity(observed, request, template)
-        self._pod_uids[key] = observed.uid
-        return self._await_generation(request, template, observed, deadline)
+        if self._observed_identity_mismatch(observed, request, template) is None:
+            self._pod_uids.setdefault(key, observed.uid)
+        return self._await_generation(action, observed)
 
     def stop(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
@@ -280,16 +326,19 @@ class KubernetesNodeRuntime:
     ) -> InstanceObservation:
         checkpoint = self._stop_checkpoints.get_stop_checkpoint(request)
         if checkpoint is None:
-            pod = self._api.get_pod(self._pod_name(request))
-            if pod is None:
+            snapshot = self._api.snapshot_pod(self._pod_name(request))
+            if snapshot is None:
                 # Nothing recorded and nothing observed: this node cannot report
                 # that it removed anything, so no release evidence is written.
                 return self._observation(request, template, ObservedInstanceState.ABSENT)
+            pod, watch_version = snapshot
             self._require_stop_identity(pod, request, template)
             # Pin before acting, exactly as the container driver does: the UID is
             # the fence every later decision of this stop is measured against.
             checkpoint = self._stop_checkpoints.save_stop_checkpoint(
-                StopCheckpoint(request=request, container_id=pod.uid)
+                StopCheckpoint(
+                    request=request, container_id=pod.uid, pod_watch_resource_version=watch_version
+                )
             )
         return self._resume_stop(checkpoint, template)
 
@@ -305,16 +354,11 @@ class KubernetesNodeRuntime:
             # delete it: the old generation's intent must never kill the new one.
             return self._stop_conflict(request, template)
         if pod is None:
-            if checkpoint.exited_at is not None:
-                return self._released_observation(checkpoint, template, observed=False)
-            if checkpoint.deletion_requested_at is None:
+            if checkpoint.exited_at is None and checkpoint.deletion_requested_at is None:
                 # Gone with no recorded exit fact and no recorded removal request:
                 # do not turn "already absent" into "this stop succeeded".
                 return self._observation(request, template, ObservedInstanceState.ABSENT)
-            # The API accepted this stop's removal of the pinned UID and the UID is
-            # gone: the generation exited, even though no exit code was published.
-            checkpoint = self._record_observed_absence(checkpoint)
-            return self._released_observation(checkpoint, template, observed=False)
+            return self._finish_stop_after_absence(checkpoint, template, observed=False)
         self._require_stop_identity(pod, request, template)
         if checkpoint.released_at is not None:
             # A released stop whose Pod is visible again: the release claim and
@@ -346,6 +390,7 @@ class KubernetesNodeRuntime:
                 # The name changed identity while terminating; nothing else may be
                 # deleted with this stop's authority.
                 return self._stop_conflict(request, template)
+            self._require_stop_placement(current)
             checkpoint = self._record_observed_exit(checkpoint, current)
             remaining = deadline - self._monotonic()
             if remaining <= 0:
@@ -358,13 +403,27 @@ class KubernetesNodeRuntime:
                     error_code=RuntimeIntentErrorCode.INSTANCE_DRAIN_INCOMPLETE,
                 )
             self._sleep(min(self._settings.poll_interval_seconds, remaining))
+        return self._finish_stop_after_absence(checkpoint, template, observed=True)
+
+    def _finish_stop_after_absence(
+        self, checkpoint: StopCheckpoint, template: ApprovedRuntimeTemplate, *, observed: bool
+    ) -> InstanceObservation:
+        if checkpoint.exited_at is None and checkpoint.pod_watch_resource_version is not None:
+            request = checkpoint.request
+            deleted = self._api.watch_deleted_pod(
+                self._pod_name(request),
+                uid=checkpoint.container_id,
+                resource_version=checkpoint.pod_watch_resource_version,
+                timeout_seconds=_STOP_WATCH_TIMEOUT_SECONDS,
+            )
+            if deleted is not None:
+                self._require_stop_identity(deleted, request, template)
+                checkpoint = self._record_observed_exit(checkpoint, deleted)
         if checkpoint.exited_at is None:
-            # The Pod left the API after this stop's deletion was accepted. That is
-            # the exit fact a cluster runtime can observe: the object carrying the
-            # pinned UID is gone, so the generation's process is gone with it. The
-            # exit code stays unset because the API never published one.
+            # A missing Pod and an accepted deletion prove removal. A native
+            # exit code requires a retained termination status for that same UID.
             checkpoint = self._record_observed_absence(checkpoint)
-        return self._released_observation(checkpoint, template, observed=True)
+        return self._released_observation(checkpoint, template, observed=observed)
 
     def _request_deletion(
         self, checkpoint: StopCheckpoint, template: ApprovedRuntimeTemplate
@@ -427,7 +486,9 @@ class KubernetesNodeRuntime:
             checkpoint = self._stop_checkpoints.save_stop_checkpoint(
                 replace(checkpoint, released_at=self._wall_clock())
             )
-        self._deadlines.pop((request.instance_id, request.instance_generation), None)
+        key = (request.instance_id, request.instance_generation)
+        self._prepare_actions.pop(key, None)
+        self._pod_uids.pop(key, None)
         return InstanceObservation(
             instance_id=request.instance_id,
             instance_generation=request.instance_generation,
@@ -477,6 +538,16 @@ class KubernetesNodeRuntime:
             or pod.labels.get(GENERATION_LABEL) != str(request.instance_generation)
         ):
             raise IntentConflictError("the stop target belongs to another runtime identity")
+        self._require_stop_placement(pod)
+
+    def _require_stop_placement(self, pod: PodState) -> None:
+        if self._matches_kubernetes_node(pod):
+            return
+        if pod.node_name is None:
+            raise RuntimeControllerUnavailableError(
+                "the stop target has no observed Kubernetes node"
+            )
+        raise IntentConflictError("the stop target belongs to another Kubernetes node")
 
     def inspect(
         self,
@@ -485,7 +556,7 @@ class KubernetesNodeRuntime:
         *,
         resumed: bool = False,
     ) -> InstanceObservation | None:
-        """Read one generation's Pod and its events without acting on anything.
+        """Inspect one generation and continue its warmup if prepare started it.
 
         A failed read is **not** an absent instance. An API server that refuses
         or cannot be reached raises ``RuntimeControllerUnavailableError``, exactly
@@ -494,16 +565,9 @@ class KubernetesNodeRuntime:
         reported as ``absent``. That observation carries no stop evidence: a
         missing Pod is not a release fact and nothing here removed it.
 
-        A Pod that is not serving is reported as it is, with the event reason
-        that explains it when the cluster recorded one. The Pod's Ready condition
-        is transport health only: for a template that declares controller-side
-        warmup the instance stays ``warming_up``, exactly as it does after
-        ``prepare``.
-
-        ``resumed`` matches the port's signature. This driver reads no warmup
-        progress, so a re-observed intent simply has no in-memory deadline here
-        and therefore no deadline reason to report; nothing is re-anchored, so
-        observation can never grant a second budget.
+        The persisted intent version alone cannot prove that prepare began, so
+        both forms of ``resumed`` need an existing in-process action to send a
+        warmup request.
         """
         unsupported = self._unsupported_template(request, template)
         if unsupported is not None:
@@ -522,9 +586,100 @@ class KubernetesNodeRuntime:
         request: RuntimeInstanceIntentRequest,
         template: ApprovedRuntimeTemplate,
     ) -> InstanceObservation:
-        pod = self._api.get_pod(self._pod_name(request))
+        action = self._matching_prepare(request, template)
+        pod = self._read_pod(self._pod_name(request), action)
         if pod is None:
+            if action is not None:
+                action.bind(None)
             return self._absent_observation(request, template)
+        observation = self._pod_observation(request, template, pod, explain_events=True)
+        if action is None:
+            return observation
+        return self._advance_warmup(action, pod, observation)
+
+    def native_identity(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+    ) -> NativeRuntimeIdentity | None:
+        """Read the verified physical target without touching prepare or stop state."""
+        target = self._read_native_target(request, template)
+        return None if target is None else target.identity
+
+    def probe_native_continuity(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        expected: NativeRuntimeIdentity,
+    ) -> str | None:
+        """Bracket one authenticated, read-only model lookup with runtime snapshots."""
+        port = template.readiness.port
+        credentials = self._engine_credentials
+        if port is None or credentials is None:
+            return None
+        deadline = self._monotonic() + _NATIVE_PROBE_TIMEOUT_SECONDS
+        try:
+            before = self._read_native_target(request, template, deadline=deadline)
+            if before is None or before.identity != expected or self._monotonic() >= deadline:
+                return None
+            served_model = probe_model_directory(
+                before.address,
+                port,
+                template,
+                f"Bearer {credentials.for_instance(request)}",
+                deadline=deadline,
+                monotonic=self._monotonic,
+            )
+            if served_model is None:
+                return None
+            after = self._read_native_target(request, template, deadline=deadline)
+        except RuntimeControllerUnavailableError:
+            return None
+        if before != after or self._monotonic() >= deadline:
+            return None
+        return served_model
+
+    def _read_native_target(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        *,
+        deadline: float | None = None,
+    ) -> _WarmupTarget | None:
+        if (
+            request.action is not RuntimeActionKind.PREPARE
+            or template.engine_auth is EngineAuthKind.NONE
+            or self._unsupported_template(request, template) is not None
+        ):
+            return None
+        remaining = None if deadline is None else deadline - self._monotonic()
+        if remaining is not None and remaining <= 0:
+            return None
+        try:
+            pod = self._api.get_pod(self._pod_name(request), timeout_seconds=remaining)
+        except (KubernetesUnavailableError, KubernetesApiError) as error:
+            raise RuntimeControllerUnavailableError(
+                "cannot read the current native identity"
+            ) from error
+        if pod is None:
+            return None
+        return _warmup_target(pod, self._pod_observation(request, template, pod))
+
+    def _read_pod(self, name: str, action: _PrepareAction | None) -> PodState | None:
+        if action is not None and action.ready_observation is None:
+            remaining = action.remaining(self._monotonic())
+            if remaining > 0:
+                return self._api.get_pod(name, timeout_seconds=remaining)
+        return self._api.get_pod(name)
+
+    def _pod_observation(
+        self,
+        request: RuntimeInstanceIntentRequest,
+        template: ApprovedRuntimeTemplate,
+        pod: PodState,
+        *,
+        explain_events: bool = False,
+    ) -> InstanceObservation:
         mismatch = self._observed_identity_mismatch(pod, request, template)
         if mismatch is not None:
             return self._observation(
@@ -534,21 +689,35 @@ class KubernetesNodeRuntime:
                 quarantine_reason=mismatch,
             )
         state, error_code = self._observed_state(request, template, pod)
-        if state is ObservedInstanceState.READY:
-            # Ready means "this is the engine we approved", on every path. This
-            # sweep used to skip that proof, so a Pod running bytes the template
-            # never approved was reported ready one sweep after prepare refused it:
-            # the refusal looked like a hiccup that healed itself (#1270).
+        if state in {ObservedInstanceState.READY, ObservedInstanceState.WARMING_UP}:
             unapproved = self._require_approved_image(request, template, pod)
             if unapproved is not None:
                 return unapproved
+        if (
+            state is ObservedInstanceState.WARMING_UP
+            and template.engine_auth is not EngineAuthKind.NONE
+            and (
+                self._engine_credentials is None
+                or request.target_node_id != self._node_id
+                or pod.engine_launch_digest
+                != engine_launch_digest(self._engine_launch_spec(request, template))
+            )
+        ):
+            return self._observation(
+                request,
+                template,
+                ObservedInstanceState.QUARANTINED,
+                quarantine_reason="the engine launch differs from the approved configuration",
+            )
         return self._observation(
             request,
             template,
             state,
             error_code=error_code,
             quarantine_reason=(
-                self._stuck_reason(pod) if _is_event_explained(state, pod) else None
+                self._stuck_reason(pod)
+                if explain_events and _is_event_explained(state, pod)
+                else None
             ),
         )
 
@@ -564,6 +733,7 @@ class KubernetesNodeRuntime:
         exact intent identity, and a UID this process recorded when it created
         the Pod is the only proof that the Pod is still that creation: a rebuilt
         Pod of the same name has a different UID even if it copied the labels.
+        An unavailable placement for a Pod beyond scheduling is not an identity verdict.
         """
         created_uid = self._pod_uids.get((request.instance_id, request.instance_generation))
         if created_uid is not None and pod.uid != created_uid:
@@ -572,7 +742,9 @@ class KubernetesNodeRuntime:
                 "this controller created"
             )
         if (
-            pod.labels.get(MANAGED_BY_LABEL) != MANAGED_BY_VALUE
+            pod.name != self._pod_name(request)
+            or not pod.uid
+            or pod.labels.get(MANAGED_BY_LABEL) != MANAGED_BY_VALUE
             or pod.labels.get(NODE_ID_LABEL) != _label_value(self._node_id)
             or pod.labels.get(GENERATION_LABEL) != str(request.instance_generation)
         ):
@@ -583,7 +755,38 @@ class KubernetesNodeRuntime:
             or pod.annotations.get(CONFIG_DIGEST_ANNOTATION) != request.config_digest
         ):
             return "the pod at this name carries another instance identity or configuration digest"
+        if (
+            request.action is RuntimeActionKind.PREPARE
+            and template.readiness.kind is ReadinessKind.HTTP_WARMUP_OK
+            and pod.annotations.get(FENCING_TOKEN_ANNOTATION) != str(request.fencing_token)
+        ):
+            return "the pod at this name carries another prepare fencing token"
+        if (
+            request.action is RuntimeActionKind.PREPARE
+            and template.engine_auth is not EngineAuthKind.NONE
+            and any(
+                pod.labels.get(key) != value
+                for key, value in self._labels(request, template).items()
+            )
+        ):
+            return "the engine pod labels differ from the approved configuration"
+        if not self._matches_kubernetes_node(pod):
+            if pod.node_name is not None:
+                return "the engine pod belongs to another Kubernetes node"
+            if (
+                pod.phase != "Pending"
+                or pod.ready
+                or pod.container_id is not None
+                or pod.exit_code is not None
+            ):
+                raise RuntimeControllerUnavailableError(
+                    "the engine pod has no observed Kubernetes node"
+                )
         return None
+
+    def _matches_kubernetes_node(self, pod: PodState) -> bool:
+        expected = self._settings.kubernetes_node_name
+        return expected is None or pod.node_name == expected
 
     def _observed_state(
         self,
@@ -612,9 +815,7 @@ class KubernetesNodeRuntime:
             if not pod.ready:
                 return ObservedInstanceState.LOADING, self._deadline_reason(request)
             if template.readiness.kind is ReadinessKind.HTTP_WARMUP_OK:
-                # §3.3: the Pod probe is the transport half only. The controller
-                # still owns the warmup decision, and this driver never performs
-                # that warmup, so a ready Pod is warming_up and never ready.
+                # The Pod probe establishes the transport half of readiness.
                 return ObservedInstanceState.WARMING_UP, self._deadline_reason(request)
             return ObservedInstanceState.READY, None
         if pod.phase == "Pending":
@@ -637,8 +838,13 @@ class KubernetesNodeRuntime:
         must not create one: the reason would otherwise be invented by the very
         read that reports it.
         """
-        deadline = self._deadlines.get((request.instance_id, request.instance_generation))
-        if deadline is not None and self._monotonic() >= deadline:
+        action = self._prepare_actions.get((request.instance_id, request.instance_generation))
+        if (
+            action is not None
+            and action.request == request
+            and action.ready_observation is None
+            and action.remaining(self._monotonic()) <= 0
+        ):
             return RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED
         return None
 
@@ -769,88 +975,103 @@ class KubernetesNodeRuntime:
             ),
         )
 
-    def _await_generation(
-        self,
-        request: RuntimeInstanceIntentRequest,
-        template: ApprovedRuntimeTemplate,
-        pod: PodState,
-        deadline: float,
-    ) -> InstanceObservation:
-        """Wait for this generation's Pod to become transport-ready or spend its budget."""
+    def _await_generation(self, action: _PrepareAction, pod: PodState) -> InstanceObservation:
+        """Wait for transport readiness within the original prepare budget."""
+        request, template = action.request, action.template
         observed = pod
         while True:
-            terminated = self._terminated_observation(request, template, observed)
-            if terminated is not None:
-                return terminated
-            if observed.ready:
-                approved = self._require_approved_image(request, template, observed)
-                if approved is not None:
-                    return approved
-                return self._ready_observation(request, template, deadline)
-            remaining = deadline - self._monotonic()
+            observation = self._pod_observation(request, template, observed)
+            if action.ready_observation is not None or (
+                observation.observed_instance_state
+                not in {ObservedInstanceState.PREPARING, ObservedInstanceState.LOADING}
+            ):
+                return self._advance_warmup(action, observed, observation)
+            action.bind(None)
+            remaining = action.remaining(self._monotonic())
+            if remaining > 0:
+                self._sleep(min(self._settings.poll_interval_seconds, remaining))
+                remaining = action.remaining(self._monotonic())
             if remaining <= 0:
-                return self._observation(
-                    request,
-                    template,
-                    ObservedInstanceState.LOADING,
+                return replace(
+                    observation,
                     error_code=RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED,
                 )
-            self._sleep(min(self._settings.poll_interval_seconds, remaining))
-            current = self._api.get_pod(pod.name)
+            current = self._api.get_pod(pod.name, timeout_seconds=remaining)
             if current is None:
-                return self._observation(request, template, ObservedInstanceState.ABSENT)
-            if current.uid != pod.uid:
-                return self._observation(
-                    request,
-                    template,
-                    ObservedInstanceState.QUARANTINED,
-                    quarantine_reason=(
-                        "the engine pod name now belongs to another identity than the one "
-                        "this controller created"
-                    ),
-                )
+                action.bind(None)
+                return self._absent_observation(request, template)
             observed = current
 
-    def _ready_observation(
+    def _advance_warmup(
         self,
-        request: RuntimeInstanceIntentRequest,
-        template: ApprovedRuntimeTemplate,
-        deadline: float,
-    ) -> InstanceObservation:
-        """Decide what a transport-ready Pod means for this template's readiness rule."""
-        if template.readiness.kind is ReadinessKind.HTTP_WARMUP_OK:
-            # §3.3: the Pod probe only proves the transport layer. The controller
-            # still has to run the declared warmup before the instance may serve,
-            # so this driver keeps reporting warming_up instead of claiming ready.
-            return self._observation(
-                request,
-                template,
-                ObservedInstanceState.WARMING_UP,
-                error_code=(
-                    RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED
-                    if self._monotonic() >= deadline
-                    else None
-                ),
-            )
-        self._deadlines.pop((request.instance_id, request.instance_generation), None)
-        return self._observation(request, template, ObservedInstanceState.READY)
-
-    def _terminated_observation(
-        self,
-        request: RuntimeInstanceIntentRequest,
-        template: ApprovedRuntimeTemplate,
+        action: _PrepareAction,
         pod: PodState,
-    ) -> InstanceObservation | None:
-        if pod.exit_code is None and pod.phase not in {"Failed", "Succeeded"}:
-            return None
-        if pod.exit_code == 0 or (pod.exit_code is None and pod.phase == "Succeeded"):
-            return self._observation(request, template, ObservedInstanceState.STOPPED)
-        return self._observation(
-            request,
-            template,
-            ObservedInstanceState.FAILED,
-            error_code=RuntimeIntentErrorCode.INSTANCE_PREPARE_FAILED,
+        observation: InstanceObservation,
+    ) -> InstanceObservation:
+        """Count at most one completed call against the verified, current target."""
+        if observation.observed_instance_state is ObservedInstanceState.READY:
+            # A transport-only rule completes when its approved Pod is ready.
+            action.ready_observation = observation
+            return observation
+        target = _warmup_target(pod, observation)
+        action.bind(target)
+        if target is None:
+            return observation
+        if action.ready_observation is not None:
+            return action.ready_observation if action.target == target else observation
+
+        request, template = action.request, action.template
+        port, warmup = template.readiness.port, template.readiness.warmup
+        if port is None or warmup is None or action.remaining(self._monotonic()) <= 0:
+            return replace(observation, error_code=self._deadline_reason(request))
+        body = read_warmup_body(warmup)
+        if body is None:
+            return replace(observation, error_code=self._deadline_reason(request))
+        environment = engine_environment(
+            request, template, node_id=self._node_id, credentials=self._engine_credentials
         )
+        headers = {"Authorization": f"Bearer {environment[0][1]}"} if environment else None
+        completed = run_warmup(
+            target.address,
+            port,
+            warmup,
+            body,
+            attempt=action.successes + 1,
+            deadline=action.deadline,
+            headers=headers,
+            monotonic=self._monotonic,
+        )
+        remaining = action.remaining(self._monotonic())
+        if not completed or remaining <= 0:
+            return replace(observation, error_code=self._deadline_reason(request))
+
+        try:
+            current = self._api.get_pod(pod.name, timeout_seconds=remaining)
+        except KubernetesRequestTimeoutError:
+            # The completed HTTP response earns no credit without current Pod facts.
+            return replace(observation, error_code=self._deadline_reason(request))
+        if current is None:
+            action.bind(None)
+            return self._absent_observation(request, template)
+        observation = self._pod_observation(request, template, current)
+        current_target = _warmup_target(current, observation)
+        action.bind(current_target)
+        if current_target is None or current_target != target:
+            return observation
+        if action.remaining(self._monotonic()) <= 0:
+            return replace(observation, error_code=RuntimeIntentErrorCode.WARMUP_DEADLINE_EXCEEDED)
+        action.successes += 1
+        if action.successes == warmup.attempts:
+            evidence = self._native_evidence(template, self._wall_clock())
+            action.ready_observation = replace(
+                observation,
+                observed_instance_state=ObservedInstanceState.READY,
+                error_code=None,
+                native_runtime_evidence=evidence,
+                native_runtime_identity=current_target.identity if evidence is not None else None,
+            )
+            return action.ready_observation
+        return observation
 
     def _observation(
         self,
@@ -873,20 +1094,12 @@ class KubernetesNodeRuntime:
             quarantine_reason=quarantine_reason,
             error_code=error_code,
             nothing_was_created=nothing_was_created,
-            native_runtime_evidence=(
-                self._native_evidence(request, template)
-                if state is ObservedInstanceState.READY
-                else None
-            ),
         )
 
     def _native_evidence(
-        self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
+        self, template: ApprovedRuntimeTemplate, observed_at: datetime
     ) -> NativeRuntimeEvidence | None:
-        if (
-            request.action is not RuntimeActionKind.PREPARE
-            or template.engine_auth is EngineAuthKind.NONE
-        ):
+        if template.engine_auth is EngineAuthKind.NONE:
             return None
         try:
             return NativeRuntimeEvidence(
@@ -894,20 +1107,30 @@ class KubernetesNodeRuntime:
                 template_digest(template),
                 controller_artifact_digest(),
                 template.engine_auth.value,
-                self._wall_clock(),
+                observed_at,
             )
         except OSError, ValueError:
             # Readiness stands; qualification must fail closed instead.
             return None
 
-    def _anchor_deadline(
+    def _matching_prepare(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
-    ) -> float:
+    ) -> _PrepareAction | None:
+        action = self._prepare_actions.get((request.instance_id, request.instance_generation))
+        if action is not None and action.request == request and action.template == template:
+            return action
+        return None
+
+    def _anchor_prepare(
+        self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
+    ) -> _PrepareAction:
         """One prepare action's deadline, capped by the intent's own deadline."""
         key = (request.instance_id, request.instance_generation)
-        deadline = self._deadlines.get(key)
-        if deadline is not None:
-            return deadline
+        action = self._matching_prepare(request, template)
+        if action is not None:
+            return action
+        if key in self._prepare_actions:
+            raise IntentConflictError("the generation is bound to another prepare action")
         warmup = template.readiness.warmup
         # The budget answers "how long may this model take to become reachable",
         # which is a fact about the model and the hardware, so the approved template
@@ -920,9 +1143,9 @@ class KubernetesNodeRuntime:
             else template.load_budget_seconds or self._settings.pod_ready_timeout_seconds
         )
         remaining = (request.deadline_at - self._wall_clock()).total_seconds()
-        deadline = self._monotonic() + min(budget, remaining)
-        self._deadlines[key] = deadline
-        return deadline
+        action = _PrepareAction(request, template, self._monotonic() + min(budget, remaining))
+        self._prepare_actions[key] = action
+        return action
 
     def _pod_manifest(
         self,
@@ -939,20 +1162,8 @@ class KubernetesNodeRuntime:
                 "allowPrivilegeEscalation": False,
                 "capabilities": {"drop": ["ALL"]},
             },
+            **self._engine_launch_spec(request, template),
         }
-        environment = self._environment(request, template)
-        if environment:
-            container["env"] = [{"name": name, "value": value} for name, value in environment]
-        command = self._engine_command(template)
-        if command is not None:
-            # The approved template's argv replaces the image CMD, not its
-            # ENTRYPOINT: ``docker_runtime`` passes it as the Docker API ``Cmd``
-            # field and keeps the image entrypoint.  Kubernetes ``command`` is
-            # the entrypoint, so the same argv belongs in ``args`` and
-            # ``command`` must stay unset.  The deployed ASR template relies on
-            # this: its argv starts with ``--model`` because the image entrypoint
-            # is ``vllm serve``.
-            container["args"] = list(command)
         volumes: list[dict[str, Any]] = []
         mounts: list[dict[str, Any]] = []
         for index, bind in enumerate(template.read_only_binds):
@@ -977,6 +1188,16 @@ class KubernetesNodeRuntime:
             "automountServiceAccountToken": False,
             "containers": [container],
         }
+        if (node_name := self._settings.kubernetes_node_name) is not None:
+            # Match the actual Node name while leaving admission to the scheduler.
+            node_match = {"key": "metadata.name", "operator": "In", "values": [node_name]}
+            spec["affinity"] = {
+                "nodeAffinity": {
+                    "requiredDuringSchedulingIgnoredDuringExecution": {
+                        "nodeSelectorTerms": [{"matchFields": [node_match]}]
+                    }
+                }
+            }
         if template.gpu_device_count:
             spec["runtimeClassName"] = self._settings.nvidia_runtime_class_name
         if volumes:
@@ -992,6 +1213,20 @@ class KubernetesNodeRuntime:
             },
             "spec": spec,
         }
+
+    def _engine_launch_spec(
+        self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
+    ) -> dict[str, Any]:
+        launch: dict[str, Any] = {}
+        environment = self._environment(request, template)
+        if environment:
+            launch["env"] = [{"name": name, "value": value} for name, value in environment]
+        command = self._engine_command(template)
+        if command is not None:
+            # The approved argv replaces the image CMD. Kubernetes keeps the
+            # image entrypoint when the argv goes in args and command is unset.
+            launch["args"] = list(command)
+        return launch
 
     def _environment(
         self, request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
@@ -1054,6 +1289,7 @@ class KubernetesNodeRuntime:
             MANAGED_BY_LABEL: MANAGED_BY_VALUE,
             NODE_ID_LABEL: _label_value(self._node_id),
             INSTANCE_ID_LABEL: _label_value(request.instance_id),
+            POOL_ID_LABEL: _label_value(request.pool_id),
             GENERATION_LABEL: str(request.instance_generation),
             TEMPLATE_ID_LABEL: _label_value(template.template_id),
         }
@@ -1096,6 +1332,22 @@ def _is_event_explained(state: ObservedInstanceState, pod: PodState) -> bool:
     if state is ObservedInstanceState.FAILED:
         return True
     return state is ObservedInstanceState.LOADING and pod.phase == "Pending"
+
+
+def _warmup_target(pod: PodState, observation: InstanceObservation) -> _WarmupTarget | None:
+    if (
+        observation.observed_instance_state is not ObservedInstanceState.WARMING_UP
+        or not pod.container_id
+        or not pod.pod_ip
+        or "%" in pod.pod_ip
+    ):
+        return None
+    try:
+        address = str(ip_address(pod.pod_ip))
+        identity = NativeRuntimeIdentity(pod.uid, pod.container_id, pod.container_started_at)
+    except ValueError:
+        return None
+    return _WarmupTarget(identity, address)
 
 
 def _image_reference(template: ApprovedRuntimeTemplate) -> str:

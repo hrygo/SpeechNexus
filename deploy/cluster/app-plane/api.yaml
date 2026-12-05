@@ -55,8 +55,17 @@ spec:
           command:
             - /bin/sh
             - -c
-            - install -m 0400 /src/transcription-recipe.json /run/speechnexus-private/ &&
-              install -m 0400 /src/speech-recipe.json /run/speechnexus-private/
+            - |
+              set -e
+              install -m 0400 /src/transcription-recipe.json /run/speechnexus-private/
+              if [ -f /src/speech-recipe.json ]; then
+                install -m 0400 /src/speech-recipe.json /run/speechnexus-private/
+              fi
+              for input in /src/realtime-*; do
+                if [ -f "$input" ]; then
+                  install -m 0400 "$input" /run/speechnexus-private/
+                fi
+              done
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

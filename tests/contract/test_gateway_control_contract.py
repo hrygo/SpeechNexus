@@ -22,15 +22,6 @@ from tests.support.contracts import retrieve
 from tests.unit.gateway.test_barrier_http import BODY, HEADERS, PATH, app_for
 
 DOCUMENT = _resolved_yaml(_CONTRACTS / "internal" / "execution-control.openapi.yaml")
-PATH_TEMPLATE = "/internal/v1/gateways/{gateway_id}/fencing-barrier"
-QUERY_PATH = "/internal/v1/executions/{submit_intent_id}"
-RESULT_PATH = "/internal/v1/executions/{submit_intent_id}/staging-result"
-AUDIO_RESULT_PATH = "/internal/v1/executions/{submit_intent_id}/audio-staging-result"
-SUBMIT_PATH = "/internal/v1/executions/submit"
-ABORT_PATH = "/internal/v1/executions/{submit_intent_id}/abort"
-ABORT_INTENT_PATH = "/internal/v1/executions/{submit_intent_id}/abort-intents"
-DRAIN_PATH = "/internal/v1/instances/{instance_id}/drain"
-TTS_EVIDENCE_PATH = "/internal/v1/tts-configuration-evidence"
 
 
 def frozen_schema(node: Any) -> Any:
@@ -57,15 +48,10 @@ def frozen_schema(node: Any) -> Any:
 @pytest.mark.parametrize(
     "path,method",
     [
-        (PATH_TEMPLATE, "post"),
-        (QUERY_PATH, "get"),
-        (RESULT_PATH, "get"),
-        (AUDIO_RESULT_PATH, "get"),
-        (SUBMIT_PATH, "post"),
-        (ABORT_PATH, "post"),
-        (ABORT_INTENT_PATH, "post"),
-        (DRAIN_PATH, "post"),
-        (TTS_EVIDENCE_PATH, "get"),
+        (path, method)
+        for path, item in DOCUMENT["paths"].items()
+        for method, operation in item.items()
+        if isinstance(operation, dict) and "operationId" in operation
     ],
 )
 def test_served_control_declares_the_frozen_security_statuses_and_full_constraints(
@@ -80,10 +66,9 @@ def test_served_control_declares_the_frozen_security_statuses_and_full_constrain
     assert operation["security"] == [{"ComponentBearer": []}]
     assert actual["components"]["securitySchemes"]["ComponentBearer"]["scheme"] == "bearer"
     if "requestBody" in expected:
+        request = frozen_schema(expected["requestBody"])
         _assert_schema_guarantees(
-            _resolved_schema(
-                frozen_schema(expected["requestBody"]["content"]["application/json"]["schema"]), {}
-            ),
+            _resolved_schema(request["content"]["application/json"]["schema"], {}),
             _resolved_schema(
                 operation["requestBody"]["content"]["application/json"]["schema"], actual
             ),
@@ -108,21 +93,13 @@ def test_served_control_declares_the_frozen_security_statuses_and_full_constrain
         assert {name.lower() for name in response.get("headers", {})} <= {
             name.lower() for name in served.get("headers", {})
         }
-        _assert_schema_guarantees(
-            _resolved_schema(response["content"]["application/json"]["schema"], {}),
-            _resolved_schema(served["content"]["application/json"]["schema"], actual),
-        )
-    assert {path for path in actual["paths"] if path.startswith("/internal/")} == {
-        PATH_TEMPLATE,
-        QUERY_PATH,
-        RESULT_PATH,
-        AUDIO_RESULT_PATH,
-        SUBMIT_PATH,
-        ABORT_PATH,
-        ABORT_INTENT_PATH,
-        DRAIN_PATH,
-        TTS_EVIDENCE_PATH,
-    }
+        for media_type, content in response["content"].items():
+            _assert_schema_guarantees(
+                _resolved_schema(content["schema"], {}),
+                _resolved_schema(served["content"][media_type]["schema"], actual),
+            )
+    served_control_paths = {path for path in actual["paths"] if path.startswith("/internal/")}
+    assert served_control_paths == set(DOCUMENT["paths"])
 
 
 async def test_success_and_error_payloads_validate_for_the_source_and_generated_consumer(

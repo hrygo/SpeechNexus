@@ -14,13 +14,15 @@ import pytest
 from speechnexus_backend.speech.domain.runtime_controller import (
     ControllerCallError,
     ControllerFailure,
+    ControllerObservation,
 )
-from speechnexus_backend.speech.domain.runtime_intents import RuntimeDeadline
+from speechnexus_backend.speech.domain.runtime_intents import RuntimeDeadline, runtime_timestamp_us
 from speechnexus_backend.speech.infrastructure.runtime_codec import prepare_request
 from speechnexus_backend.speech.infrastructure.runtime_controller_http import (
     HttpRuntimeController,
     RuntimeControllerEndpoint,
 )
+from speechnexus_backend.speech.infrastructure.runtime_observation_codec import prepare_observation
 from tests.fake.runtime_controller import ResponseChunks, observation
 from tests.fake.runtime_intents import REQUEST
 
@@ -553,3 +555,152 @@ async def test_submit_replay_receipt_survives_qualification_enrichment() -> None
     assert wire["native_runtime_evidence"] == evidence
     assert result.observation.native_runtime_evidence is not None
     assert [method for method, _ in calls] == ["POST", "GET"]
+
+
+def native_ready_observation() -> dict[str, Any]:
+    return observation(ready=True, replay=None) | {
+        "native_runtime_evidence": {
+            "image_digest": "sha256:" + "1" * 64,
+            "template_digest": "sha256:" + "2" * 64,
+            "controller_artifact_digest": "sha256:" + "3" * 64,
+            "native_auth_kind": "vllm_api_key_v1",
+            "observed_at": "2026-10-24T00:00:00.5Z",
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        None,
+        "native-drift",
+        "observation-drift",
+        "missing-native",
+        "same-time",
+        "wrong-kind",
+        "missing-alias",
+        "long-alias",
+        "invalid-alias-character",
+        "missing-no-store",
+        "wrong-correlation",
+        "over-budget",
+        "unavailable",
+    ],
+)
+async def test_native_continuity_reads_once_and_preserves_the_first_observation(
+    fault: str | None,
+) -> None:
+    wire = native_ready_observation()
+    first = prepare_observation(wire | {"idempotent_replay": True, "stop_evidence": None})
+    first_observation = ControllerObservation(first.observation, first.document)
+    verified_at = "2026-10-24T00:00:02Z"
+    body = {
+        "observation": wire,
+        "proof_kind": "vllm_native_model_directory_v1",
+        "served_model": "synthetic-native-alias",
+        "verified_at": verified_at,
+    }
+    calls: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        calls.append(request)
+        headers = {
+            "x-request-id": request.headers["x-request-id"],
+            "content-type": "application/json",
+            "cache-control": "no-store",
+        }
+        if fault == "native-drift":
+            wire["native_runtime_evidence"]["controller_artifact_digest"] = "sha256:" + "4" * 64
+        elif fault == "observation-drift":
+            wire["updated_at"] = "2026-10-24T00:00:01.1Z"
+        elif fault == "missing-native":
+            wire.pop("native_runtime_evidence")
+        elif fault == "same-time":
+            body["verified_at"] = wire["updated_at"]
+        elif fault == "wrong-kind":
+            body["proof_kind"] = "synthetic-unknown"
+        elif fault == "missing-alias":
+            body.pop("served_model")
+        elif fault == "long-alias":
+            body["served_model"] = "a" * 129
+        elif fault == "invalid-alias-character":
+            body["served_model"] = "synthetic/model"
+        elif fault == "missing-no-store":
+            headers.pop("cache-control")
+        elif fault == "wrong-correlation":
+            headers["x-request-id"] = "different-request"
+        elif fault == "over-budget":
+            return response(request, raw=b" " * 65537, headers=headers)
+        elif fault == "unavailable":
+            return response(
+                request,
+                status=503,
+                body={
+                    "error": {
+                        "code": "runtime_controller_unavailable",
+                        "message": "continuity is unavailable",
+                        "retryable": True,
+                    }
+                },
+            )
+        return response(request, body=body, headers=headers)
+
+    expired = replace(REQUEST, deadline=RuntimeDeadline("2026-10-24T00:00:01Z"))
+    async with HttpRuntimeController(
+        ENDPOINT, timeout_seconds=1, _transport=httpx.MockTransport(handle)
+    ) as client:
+        if fault is None:
+            result = await client.query_native_continuity(expired, first_observation)
+            assert result.served_model == "synthetic-native-alias"
+            assert result.verified_at_us == runtime_timestamp_us(verified_at)
+            assert result.original_document == json.dumps(
+                body, sort_keys=True, separators=(",", ":")
+            )
+            assert result.original_document not in repr(result)
+            assert result.served_model not in repr(result)
+        else:
+            with pytest.raises(ControllerCallError) as error:
+                await client.query_native_continuity(expired, first_observation)
+            assert error.value.failure == (
+                ControllerFailure.UNAVAILABLE
+                if fault == "unavailable"
+                else ControllerFailure.INVALID_RESPONSE
+            )
+    (request,) = calls
+    assert request.method == "GET"
+    assert str(request.url) == (
+        ENDPOINT.base_url + "/internal/v1/nodes/host-test/instance-intents/runtime-new"
+        "/continuity-observation"
+    )
+    assert request.headers["authorization"] == "Bearer " + TOKEN
+    assert request.headers["cache-control"] == "no-store"
+    assert request.content == b""
+
+
+@pytest.mark.parametrize("fault", ["wrong-intent", "object-drift", "missing-native"])
+async def test_native_continuity_rejects_an_unrelated_first_observation_before_send(
+    fault: str,
+) -> None:
+    wire = native_ready_observation()
+    if fault == "missing-native":
+        wire.pop("native_runtime_evidence")
+    first = prepare_observation(wire)
+    original = REQUEST
+    if fault == "wrong-intent":
+        original = replace(original, intent_id="different-intent")
+    first_fact = first.observation
+    if fault == "object-drift":
+        first_fact = replace(first_fact, updated_at_us=first_fact.updated_at_us + 1)
+
+    def handle(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("Invalid original observation reached the transport")
+
+    async with HttpRuntimeController(
+        ENDPOINT, timeout_seconds=1, _transport=httpx.MockTransport(handle)
+    ) as client:
+        with pytest.raises(ControllerCallError) as error:
+            await client.query_native_continuity(
+                original, ControllerObservation(first_fact, first.document)
+            )
+    assert error.value.failure == ControllerFailure.INVALID_REQUEST
+    assert not error.value.request_may_have_run

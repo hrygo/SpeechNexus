@@ -104,14 +104,8 @@ ENVELOPE_KEYS = frozenset({"code", "type", "message", "param", "request_id", "re
 # assembles the admission readiness report: 7 -> 6. The list below is what still
 # has no producer.
 KNOWN_UNIMPLEMENTED_OPERATIONS: dict[str, str] = {
-    # Operation coordination is declared but has no producer.
-    "getOperation": "operation read route is not implemented",
-    "cancelOperation": "operation cancellation route is not implemented",
-    # Realtime sessions and the WebSocket upgrade are not implemented.
-    "createRealtimeSession": "realtime session creation is not implemented",
-    "getRealtimeSession": "realtime session read is not implemented",
-    "cancelRealtimeSession": "realtime session cancellation is not implemented",
-    "connectRealtime": "the /v1/realtime WebSocket route is not implemented",
+    # Only the separate WebSocket route accepts upgrades.
+    "connectRealtime": "plain HTTP GET /v1/realtime has no handler for a realtime session",
 }
 
 # #462 declared every observed status, including framework 405 replies.

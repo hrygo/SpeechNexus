@@ -192,6 +192,9 @@ root/semantic limits and does not alter the default request surface.
   only with whole-instance termination evidence; submit replays in that branch must
   include `stop_evidence_kind`. The new 404 `control_execution_not_found` carries
   `retryable=false/recovery=none`; it does not prove absence of engine work.
+  Version `0.5.0.dev2` adds realtime-scoped recovery reads and abort requests. Both
+  use the original gateway and host placement. The realtime TTS path additionally
+  checks the original admitted connection. A missing capability leaves recovery pending.
   Strict consumers must upgrade together. The submit, abort and instance-drain HTTP routes are
   served; real engine dispatch and qualification remain pending.
 - `internal/coordination-transactions.schema.json`: ADR 0006 application
@@ -211,7 +214,15 @@ root/semantic limits and does not alter the default request surface.
   accepted submit intent, fencing token, and negotiated message limit; PCM
   descriptors accept 16, 24, and 48 kHz. Structured `stream.error` envelopes
   carry stable error codes and stream identity without becoming a terminal
-  Operation result. A succeeded `stream.closed` requires a non-null receipt.
+  Operation result. The schema defines committed segment ranges, replaceable
+  previews and mutually exclusive final or failed results for realtime ASR PCM
+  streams. A succeeded `stream.closed` requires a non-null receipt.
+- `internal/realtime-tts-engine.openapi.yaml` defines the read-only native TTS
+  unit retirement query. The Gateway uses the original generation credential
+  and checks the echoed unit ID. The engine returns `true` after frontend
+  handoff and retirement of all original stages, `false` for known in-flight
+  work, and `null` when proof is unavailable. The query has no Scheduler side
+  effect. See the [managed engine assembly](../deploy/engines/file-tts-customvoice/README.md#受管实时文本单元的原生身份).
 - `internal/runtime-control.openapi.yaml`: internal
   `RuntimeLifecycleControlPort` protocol between the scheduler and the
   node-scoped deployment controller (`node-controller`). Its per-node component

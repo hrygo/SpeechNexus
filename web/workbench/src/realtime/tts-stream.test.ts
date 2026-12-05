@@ -164,7 +164,7 @@ describe("TTS contract consumer", () => {
     await s.receive(ttsReady());
     s.command(ttsCommand("start"));
     expect(() => s.command(ttsCommand("append_text", { text_seq: 1, text: "甲" }))).toThrow();
-    await s.receive(ttsStarted(3));
+    await s.receive(ttsStarted(1));
     s.command(ttsCommand("append_text", { text_seq: 1, text: "甲" }));
     expect(s.getSnapshot().utterance?.credit).toBe(0);
     expect(() => s.command(ttsCommand("append_text", { text_seq: 2, text: "乙" }))).toThrow();
@@ -179,6 +179,32 @@ describe("TTS contract consumer", () => {
       phase: "finishing",
     });
     expect(() => s.command(ttsCommand("append_text", { text_seq: 2, text: "乙" }))).toThrow();
+  });
+  it("spends one credit for each Unicode scalar value and applies the public ACK balance", async () => {
+    const s = await active(2),
+      sent: string[] = [];
+    const append = ttsCommand("append_text", { text_seq: 1, text: "甲😀" });
+    s.command(append, (wire) => sent.push(wire));
+    expect(sent).toEqual([JSON.stringify(append)]);
+    expect(s.getSnapshot().utterance).toMatchObject({ credit: 0, sent: 1, accepted: 0 });
+    await s.receive(
+      ttsEvent("nexus.tts.text_ack", { accepted_through_text_seq: 1, text_credit: 1 }, 3),
+    );
+    expect(s.getSnapshot().utterance).toMatchObject({ credit: 1, sent: 1, accepted: 1 });
+  });
+  it.each([
+    { name: "insufficient credit", credit: 1, text: "甲😀" },
+    { name: "unpaired high surrogate", credit: 10, text: "\uD800" },
+    { name: "unpaired low surrogate", credit: 10, text: "\uDC00" },
+  ])("rejects $name before sending or changing state", async ({ credit, text }) => {
+    const s = await active(credit),
+      sent: string[] = [];
+    const before = s.getSnapshot();
+    expect(() =>
+      s.command(ttsCommand("append_text", { text_seq: 1, text }), (wire) => sent.push(wire)),
+    ).toThrow();
+    expect(sent).toEqual([]);
+    expect(s.getSnapshot()).toBe(before);
   });
   it("does not publish a command that failed to send; duplicate original command is idempotent", async () => {
     const s = await active(),

@@ -30,6 +30,7 @@ class ReleaseStagePin:
     engine_kind: str
     image_digest: str
     runtime_version: str
+    stage_role: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +47,8 @@ class VerifiedBindingRelease:
     qualified_at: datetime
     expires_at: datetime | None
     stage_pins: tuple[ReleaseStagePin, ...]
+    topology_digest: str
+    host_node_id: str
 
 
 def _require(condition: bool) -> None:
@@ -173,9 +176,12 @@ def verify_report_bundle(
                 s["engine_kind"],
                 components[s["stage_id"]]["image_digest"],
                 components[s["stage_id"]]["runtime_version"],
+                s["stage_role"],
             )
             for s in stages
         ),
+        manifest["topology_ref"]["topology_digest"],
+        topology["host_node_id"],
     )
 
 

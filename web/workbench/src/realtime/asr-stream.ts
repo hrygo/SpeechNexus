@@ -78,7 +78,7 @@ function canonical(value: unknown): string {
     );
   return JSON.stringify(value);
 }
-async function fingerprint(value: unknown) {
+export async function fingerprint(value: unknown) {
   return [
     ...new Uint8Array(
       await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonical(value))),
@@ -135,6 +135,7 @@ export class AsrStream {
       sessionId: string;
       mode: "nexus" | "transcription";
       expected?: RestContracts["RealtimeSession"];
+      duplex?: boolean;
     },
   ) {
     this.#s = freeze({
@@ -395,9 +396,9 @@ export class AsrStream {
           expected = this.options.expected?.effective_configuration;
         check(
           !!config.models.asr &&
-            !config.models.tts &&
             !!config.parameters.asr &&
-            !config.parameters.tts,
+            Boolean(config.models.tts) === Boolean(this.options.duplex) &&
+            Boolean(config.parameters.tts) === Boolean(this.options.duplex),
         );
         if (expected) {
           check(
@@ -442,6 +443,10 @@ export class AsrStream {
         next.accepted = e.accepted_through_sample;
         // ACK credit was computed before any later locally sent input reached the server.
         next.credit = Math.max(0, e.credit_samples - (next.sent - e.accepted_through_sample));
+      } else if (e.type === "input_audio_buffer.cleared") {
+        next.segments = next.segments.filter(
+          (row) => row.committed || row.closed || row.final !== null || row.failed,
+        );
       } else if (e.type === "input_audio_buffer.committed") {
         const row = this.#row(next, null, e.item_id),
           previous = e.previous_item_id ?? null;
@@ -550,16 +555,32 @@ export class AsrStream {
         next.gaps.push({ reason: e.reason, span: e.sample_span ?? null });
       } else if (e.type === "nexus.session.closed") {
         check(new Set(e.operations.map((o) => o.operation_id)).size === e.operations.length);
+        // Closing references may be incomplete. Keep previously observed terminal facts.
+        const knownOperations = new Map(next.operations.map((op) => [op.id, op]));
+        const knownReceipts = new Set(next.operations.map((op) => op.receiptId));
+        for (const ref of e.operations) {
+          const known = knownOperations.get(ref.operation_id);
+          const receiptId = ref.receipt_id ?? null;
+          if (known) {
+            check(
+              ref.kind === "asr" && ref.status === known.status && receiptId === known.receiptId,
+              "realtime_operation_conflict",
+            );
+          } else {
+            check(
+              receiptId === null || !knownReceipts.has(receiptId),
+              "realtime_operation_conflict",
+            );
+          }
+        }
         next.phase = "closed";
         next.cleanup = e.cleanup_state;
       } else if (e.type === "error") throw new AsrProtocolError("realtime_server_error");
       else
         check(
-          [
-            "input_audio_buffer.cleared",
-            "input_audio_buffer.speech_started",
-            "input_audio_buffer.speech_stopped",
-          ].includes(e.type),
+          ["input_audio_buffer.speech_started", "input_audio_buffer.speech_stopped"].includes(
+            e.type,
+          ),
         );
     }
     if ("seq" in e) next.seq = e.seq;

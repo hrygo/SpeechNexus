@@ -23,6 +23,7 @@ from starlette.routing import Route as StarletteRoute
 
 from speechnexus_backend.app import create_app
 from speechnexus_backend.speech.interfaces.http.job_errors import job_error
+from speechnexus_backend.speech.interfaces.http.middleware import RequestIdMiddleware
 from speechnexus_backend.speech.interfaces.http.unimplemented import (
     UNIMPLEMENTED_OPERATIONS,
     assert_placeholder_ownership,
@@ -48,8 +49,6 @@ REQUEST_ID = "unimplemented-473"
 # breaking, so they keep it: that schema accepts the same placeholder body.
 PREDECLARED_SERVICE_UNAVAILABLE = frozenset(
     {
-        "getOperation",
-        "createRealtimeSession",
         "connectRealtime",
         # Declared by the #845 contract slice with the 503 this route answers when the
         # Job surface is not assembled, which the dedicated placeholder component
@@ -63,7 +62,19 @@ CASES = sorted(
 )
 
 
-async def _raw_asgi_status(app: Any, path: str, *, raw_path: bytes | None = None) -> int:
+@pytest.fixture
+def dynamic_operation_placeholder(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep the parameterized ownership probes independent of deployed placeholders."""
+    monkeypatch.setitem(
+        UNIMPLEMENTED_OPERATIONS,
+        "syntheticCancellationPlaceholder",
+        ("POST", "/v1/nexus/operations/{operation_id}/cancellations"),
+    )
+
+
+async def _raw_asgi_status(
+    app: Any, path: str, *, raw_path: bytes | None = None, method: str = "GET"
+) -> int:
     """Call the app with an exact ASGI path, bypassing HTTP-client path cleanup."""
     response_status: int | None = None
     request_sent = False
@@ -85,7 +96,7 @@ async def _raw_asgi_status(app: Any, path: str, *, raw_path: bytes | None = None
             "type": "http",
             "asgi": {"version": "3.0", "spec_version": "2.3"},
             "http_version": "1.1",
-            "method": "GET",
+            "method": method,
             "scheme": "http",
             "path": path,
             "raw_path": raw_path if raw_path is not None else path.encode(),
@@ -199,7 +210,6 @@ def concrete(path: str) -> str:
 
 
 def test_contract_and_placeholder_table_agree() -> None:
-    assert len(CASES) == 6
     assert {operation for operation, _, _ in CASES} == set(UNIMPLEMENTED_OPERATIONS)
     declared = {operation for operation, _, _ in declared_operations()}
     # Every implemented route now declares its own 503 (ServiceUnavailable):
@@ -244,15 +254,21 @@ async def test_unimplemented_error_is_not_a_real_failure() -> None:
         transport=httpx.ASGITransport(app=app), base_url="http://localhost"
     ) as http:
         unimplemented = await http.get(
-            "/v1/nexus/operations/synthetic-id", headers={"X-Request-ID": REQUEST_ID}
+            "/v1/realtime",
+            headers={"X-Request-ID": REQUEST_ID},
         )
         unavailable = await http.get("/v1/nexus/artifacts/synthetic-id")
+        cancel_unavailable = await http.post("/v1/nexus/operations/synthetic-id/cancellations")
     assert unimplemented.status_code == unavailable.status_code == 503
     assert unimplemented.json()["error"]["type"] == unavailable.json()["error"]["type"]
     # The code is the only reliable discriminator: status and type are shared,
     # and a real outage can also be non-retryable (see the next test).
     assert unimplemented.json()["error"]["code"] == OPERATION_NOT_IMPLEMENTED
     assert unavailable.json()["error"]["code"] != OPERATION_NOT_IMPLEMENTED
+    assert cancel_unavailable.status_code == 503
+    assert cancel_unavailable.headers["x-should-retry"] == "true"
+    assert cancel_unavailable.json()["error"]["code"] == "operation_unavailable"
+    assert_error_contract("cancelOperation", cancel_unavailable)
 
 
 def test_status_type_and_retryable_cannot_identify_the_placeholder() -> None:
@@ -371,10 +387,11 @@ def test_the_placeholder_router_alone_owns_its_routes() -> None:
     assert_placeholder_ownership(api.routes)
 
 
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 def test_a_real_route_cannot_share_a_placeholder_method() -> None:
     api = FastAPI()
 
-    @api.get("/v1/nexus/operations/{draft_id}", include_in_schema=False)
+    @api.post("/v1/nexus/operations/{draft_id}/cancellations", include_in_schema=False)
     async def shadowed(draft_id: str) -> dict[str, str]:
         return {"draft_id": draft_id}
 
@@ -388,16 +405,17 @@ def test_a_real_route_cannot_share_a_placeholder_method() -> None:
     assert "real routes must not share a method+template with a placeholder" in message
     assert "placeholders must be the only owner" in message
     listed = message.split("placeholders must be the only owner: ", 1)[1]
-    assert listed == "GET /v1/nexus/operations/{operation_id}"
+    assert listed == "POST /v1/nexus/operations/{operation_id}/cancellations"
 
 
 @pytest.mark.parametrize(
     "template",
     [
-        "/v1/nexus/operations/{voice_draft_id}",
-        "/v1/nexus/operations/{draft_id:int}",
+        "/v1/nexus/operations/{voice_draft_id}/cancellations",
+        "/v1/nexus/operations/{draft_id:int}/cancellations",
     ],
 )
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 def test_a_renamed_or_converted_parameter_still_collides(template: str) -> None:
     """The guard compares normalized templates, so respelling a parameter cannot hide a conflict."""
     api = FastAPI()
@@ -406,29 +424,30 @@ def test_a_renamed_or_converted_parameter_still_collides(template: str) -> None:
     async def shadowed(**params: str) -> dict[str, str]:
         return params
 
-    api.add_api_route(template, shadowed, methods=["GET"], include_in_schema=False)
+    api.add_api_route(template, shadowed, methods=["POST"], include_in_schema=False)
 
     with pytest.raises(RuntimeError) as raised:
         assert_placeholder_ownership(api.routes)
     listed = raised.value.args[0].split("placeholders must be the only owner: ", 1)[1]
     # The message keeps the template the placeholder table declares, not the
     # competing spelling, so the report names the operation that must move.
-    assert listed == "GET /v1/nexus/operations/{operation_id}"
+    assert listed == "POST /v1/nexus/operations/{operation_id}/cancellations"
 
 
 @pytest.mark.parametrize(
     "template",
     [
-        "/v1/nexus/operations/{draft_id}/",
-        "/v1/nexus/operations/{draft_id}//",
-        "/v1/nexus/operations/{draft_id:int}/",
+        "/v1/nexus/operations/{draft_id}/cancellations/",
+        "/v1/nexus/operations/{draft_id}/cancellations//",
+        "/v1/nexus/operations/{draft_id:int}/cancellations/",
     ],
 )
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 def test_a_trailing_slash_alias_still_collides(template: str) -> None:
     """A slash-suffixed spelling names the same resource as the placeholder.
 
-    Starlette's `redirect_slashes` answers `.../{draft_id}/` with a 307 to
-    `.../{draft_id}`, so a feature router mounted at the slash-suffixed
+    Starlette's `redirect_slashes` answers `.../cancellations/` with a 307 to
+    `.../cancellations`, so a feature router mounted at the slash-suffixed
     template would be reachable through the redirect while the placeholder keeps
     answering the canonical spelling. Dropping the trailing-slash fold makes
     every case below pass with no collision reported.
@@ -439,24 +458,27 @@ def test_a_trailing_slash_alias_still_collides(template: str) -> None:
     async def shadowed(**params: str) -> dict[str, str]:
         return params
 
-    api.add_api_route(template, shadowed, methods=["GET"], include_in_schema=False)
+    api.add_api_route(template, shadowed, methods=["POST"], include_in_schema=False)
 
     with pytest.raises(RuntimeError) as raised:
         assert_placeholder_ownership(api.routes)
     listed = raised.value.args[0].split("placeholders must be the only owner: ", 1)[1]
     # The report keeps the template the placeholder table declares.
-    assert listed == "GET /v1/nexus/operations/{operation_id}"
+    assert listed == "POST /v1/nexus/operations/{operation_id}/cancellations"
 
 
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 async def test_a_trailing_slash_route_is_shadowed_at_runtime() -> None:
     """Both spellings name one resource, but only the slash form reaches the feature.
 
     The guard must reject the assembly: the placeholder keeps the canonical
     spelling at 503 while the real route serves the slash-suffixed one.
     """
-    app = create_app(settings=_settings())
+    app = FastAPI()
+    app.add_middleware(RequestIdMiddleware)
+    app.include_router(create_unimplemented_router())
 
-    @app.get("/v1/nexus/operations/{draft_id}/", include_in_schema=False)
+    @app.post("/v1/nexus/operations/{draft_id}/cancellations/", include_in_schema=False)
     async def real(draft_id: str) -> dict[str, str]:
         return {"draft_id": draft_id}
 
@@ -465,8 +487,8 @@ async def test_a_trailing_slash_route_is_shadowed_at_runtime() -> None:
         base_url="http://localhost",
         follow_redirects=True,
     ) as http:
-        canonical = await http.get("/v1/nexus/operations/synthetic-id")
-        aliased = await http.get("/v1/nexus/operations/synthetic-id/")
+        canonical = await http.post("/v1/nexus/operations/synthetic-id/cancellations")
+        aliased = await http.post("/v1/nexus/operations/synthetic-id/cancellations/")
     assert canonical.status_code == 503
     assert canonical.json()["error"]["code"] == OPERATION_NOT_IMPLEMENTED
     assert aliased.status_code == 200
@@ -506,6 +528,7 @@ async def test_a_parameter_shadows_a_literal_route_registered_after_it() -> None
     assert "/v1/nexus/deletions/{deletion_id} answers /v1/nexus/deletions/plan-literal" in message
 
 
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 def test_a_placeholder_registered_after_its_matching_template_is_rejected() -> None:
     """The reverse order is rejected too: the placeholder would answer nothing.
 
@@ -519,13 +542,15 @@ def test_a_placeholder_registered_after_its_matching_template_is_rejected() -> N
     async def get_job(**params: str) -> dict[str, str]:
         return params
 
-    app.add_api_route("/v1/nexus/operations/{operation_id}", get_job, methods=["GET"])
+    app.add_api_route(
+        "/v1/nexus/operations/{operation_id}/cancellations", get_job, methods=["POST"]
+    )
     app.include_router(create_unimplemented_router())
     with pytest.raises(RuntimeError) as raised:
         assert_placeholder_ownership(app.routes)
     message = raised.value.args[0]
     assert "real routes must not share a method+template with a placeholder" in message
-    assert "GET /v1/nexus/operations/{operation_id}" in message
+    assert "POST /v1/nexus/operations/{operation_id}/cancellations" in message
 
 
 @pytest.mark.parametrize(
@@ -534,33 +559,34 @@ def test_a_placeholder_registered_after_its_matching_template_is_rejected() -> N
         # A different route spelling must remain distinct, and the exact raw
         # ASGI request must stay a framework 404 against placeholders alone.
         (
-            "/v1/nexus/operations//{draft_id}",
-            "/v1/nexus/operations//synthetic-id",
-            b"/v1/nexus/operations//synthetic-id",
+            "/v1/nexus/operations//{draft_id}/cancellations",
+            "/v1/nexus/operations//synthetic-id/cancellations",
+            b"/v1/nexus/operations//synthetic-id/cancellations",
         ),
         (
-            "/v1/nexus/VOICE-DRAFTS/{draft_id}",
-            "/v1/nexus/VOICE-DRAFTS/synthetic-id",
-            b"/v1/nexus/VOICE-DRAFTS/synthetic-id",
+            "/v1/nexus/OPERATIONS/{draft_id}/cancellations",
+            "/v1/nexus/OPERATIONS/synthetic-id/cancellations",
+            b"/v1/nexus/OPERATIONS/synthetic-id/cancellations",
         ),
         (
-            "/v1/nexus/operations/{draft_id}/.",
-            "/v1/nexus/operations/synthetic-id/.",
-            b"/v1/nexus/operations/synthetic-id/.",
+            "/v1/nexus/operations/{draft_id}/cancellations/.",
+            "/v1/nexus/operations/synthetic-id/cancellations/.",
+            b"/v1/nexus/operations/synthetic-id/cancellations/.",
         ),
         (
-            "//v1/nexus/operations/{draft_id}",
-            "//v1/nexus/operations/synthetic-id",
-            b"//v1/nexus/operations/synthetic-id",
+            "//v1/nexus/operations/{draft_id}/cancellations",
+            "//v1/nexus/operations/synthetic-id/cancellations",
+            b"//v1/nexus/operations/synthetic-id/cancellations",
         ),
         # ASGI servers decode %2F before routing, exposing an extra segment.
         (
-            "/v1/nexus/operations/{draft_id}/{child_id}",
-            "/v1/nexus/operations/synthetic-id/child",
-            b"/v1/nexus/operations/synthetic-id%2Fchild",
+            "/v1/nexus/operations/{draft_id}/{child_id}/cancellations",
+            "/v1/nexus/operations/synthetic-id/child/cancellations",
+            b"/v1/nexus/operations/synthetic-id%2Fchild/cancellations",
         ),
     ],
 )
+@pytest.mark.usefixtures("dynamic_operation_placeholder")
 async def test_paths_the_framework_does_not_alias_are_not_folded(
     template: str, scope_path: str, raw_path: bytes
 ) -> None:
@@ -572,7 +598,9 @@ async def test_paths_the_framework_does_not_alias_are_not_folded(
     """
     placeholder_app = FastAPI()
     placeholder_app.include_router(create_unimplemented_router())
-    assert await _raw_asgi_status(placeholder_app, scope_path, raw_path=raw_path) == 404
+    assert (
+        await _raw_asgi_status(placeholder_app, scope_path, raw_path=raw_path, method="POST") == 404
+    )
 
     candidate_app = FastAPI()
     candidate_app.include_router(create_unimplemented_router())
@@ -580,7 +608,7 @@ async def test_paths_the_framework_does_not_alias_are_not_folded(
     async def distinct(**params: str) -> dict[str, str]:
         return params
 
-    candidate_app.add_api_route(template, distinct, methods=["GET"], include_in_schema=False)
+    candidate_app.add_api_route(template, distinct, methods=["POST"], include_in_schema=False)
     assert_placeholder_ownership(candidate_app.routes)
 
 

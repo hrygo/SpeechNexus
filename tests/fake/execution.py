@@ -87,6 +87,10 @@ class InMemorySubmissionLedger:
         intent = self.get(submit_intent_id)
         return None if intent is None else ExecutionSnapshot(intent)
 
+    def is_realtime_tts_submit(self, intent: SubmissionIntent) -> bool:
+        """This ledger has no persistent realtime session pins."""
+        return False
+
     def read_request(self, intent: SubmissionIntent, *, max_document_bytes: int) -> SubmitRequest:
         current = self.get(intent.identity.submit_intent_id)
         document = self._request_documents.get(intent.identity.submit_intent_id)

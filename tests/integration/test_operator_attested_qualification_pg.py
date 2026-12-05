@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import psycopg
 import pytest
@@ -161,7 +161,13 @@ def _epoch_us_now() -> int:
 class Ledger:
     """The published binding, the release evidence and the registration facts."""
 
-    def __init__(self, db: psycopg.Connection[dict[str, Any]], schema: str) -> None:
+    def __init__(
+        self,
+        db: psycopg.Connection[dict[str, Any]],
+        schema: str,
+        *,
+        realtime_voice_mode: Literal["chunked", "complete"] | None = None,
+    ) -> None:
         self.db = db
         self.schema = schema
         now = datetime.now(UTC).replace(microsecond=0)
@@ -196,7 +202,62 @@ class Ledger:
             "modes": ["complete"],
             "max_input_codepoints": 400,
         }
-        definition["parameter_domains"]["tts"] = caps | {"audio_delivery_modes": ["complete"]}
+        domains = caps | {"audio_delivery_modes": ["complete"]}
+        if realtime_voice_mode is not None:
+            manifest.update(
+                pool_id="tts-realtime",
+                service_class="realtime",
+                management_mode="managed",
+                release_tier="production",
+                supported_input_formats=["utf8_text"],
+                supported_output_formats=["pcm_s16le_24k_mono", "wav"],
+            )
+            report["release_tier"] = definition["release_tier"] = "production"
+            report["topology"]["host_node_id"] = HOST
+            manifest["topology_ref"]["topology_digest"] = (
+                "sha256:"
+                + hashlib.sha256(
+                    rfc8785.dumps(
+                        {
+                            key: val
+                            for key, val in report["topology"].items()
+                            if key != "shared_memory"
+                        }
+                    )
+                ).hexdigest()
+            )
+            manifest["supported_tasks"] = definition["tasks"] = (
+                ["tts_realtime"]
+                if realtime_voice_mode == "chunked"
+                else ["tts_realtime", "tts_file"]
+            )
+            definition["execution_recipe"]["stage_roles"] = ["tts_talker"]
+            stage.update(stage_role="tts_talker", emits_audio_pcm=True)
+            manifest["resource_envelope"]["realtime_reserved_slots"] = 1
+            manifest["cancellation_and_fencing"]["supports_fencing_barrier"] = True
+            caps = (
+                caps
+                | {
+                    "audio_formats": ["pcm"],
+                    "modes": ["chunked"],
+                }
+                if realtime_voice_mode == "chunked"
+                else caps
+            )
+            domains = {
+                "languages": ["en"],
+                "audio_formats": ["pcm", "wav"],
+                "sample_rates_hz": [24000],
+                "text_commit_modes": ["explicit"],
+                "audio_delivery_modes": ["chunked", "complete"],
+                "supports_instructions": False,
+                "supports_speed": False,
+                "speed_range": {"minimum": 1.0, "maximum": 1.0},
+                "max_input_codepoints": 400,
+                "supports_seed": False,
+            }
+            definition["parameter_domains"] = {}
+        definition["parameter_domains"]["tts"] = domains
         manifest["qualification"]["config_bundle_digest"] = (
             "sha256:"
             + hashlib.sha256(

@@ -7,8 +7,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
+from speechnexus_gateway.domain.canonical import DIGEST_PREFIX
+
 _IDENTIFIER: Final[re.Pattern[str]] = re.compile(r"[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]")
 _MAX_TERMINAL_RESPONSES: Final = 4096
+_DIGEST: Final[re.Pattern[str]] = re.compile(re.escape(DIGEST_PREFIX) + r"[0-9a-f]{64}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,6 +48,32 @@ class EngineTerminalResponse:
             )
         if not isinstance(self.observed_at, datetime) or self.observed_at.tzinfo is None:
             raise ValueError("an engine terminal fact needs a timezone")
+
+
+@dataclass(frozen=True, slots=True)
+class RealtimeTerminalHistory:
+    """The sealed stage's validated native answers in original send order."""
+
+    submit_intent_id: str
+    pool_id: str
+    response_count: int
+    response_ids_digest: str
+    observed_at: datetime
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.submit_intent_id) is not str
+            or _IDENTIFIER.fullmatch(self.submit_intent_id) is None
+            or type(self.pool_id) is not str
+            or _IDENTIFIER.fullmatch(self.pool_id) is None
+            or type(self.response_count) is not int
+            or not 1 <= self.response_count <= 0x1_0000_0000
+            or type(self.response_ids_digest) is not str
+            or _DIGEST.fullmatch(self.response_ids_digest) is None
+            or not isinstance(self.observed_at, datetime)
+            or self.observed_at.tzinfo is None
+        ):
+            raise ValueError("a realtime terminal fact needs a complete original inventory")
 
 
 @dataclass(frozen=True, slots=True)

@@ -11,6 +11,7 @@ from uuid import UUID
 
 from speechnexus_gateway.infrastructure.postgres_pool import GatewayPool
 from speechnexus_gateway.infrastructure.submit_sql import SubmitCursor
+from speechnexus_portable_sql.lease_binding import LEASE_INSTANCE_BINDING_COLUMNS
 
 _READ_COLUMNS: dict[str, frozenset[str]] = {
     "submit_intents": frozenset(
@@ -62,6 +63,7 @@ _READ_COLUMNS: dict[str, frozenset[str]] = {
     "admission_attempts": frozenset(
         ["operation_id", "attempt_id", "workspace_id", "binding_revision_id", "policy_revision_id"]
     ),
+    "engine_instances": frozenset(LEASE_INSTANCE_BINDING_COLUMNS),
     "execution_stop_evidence": frozenset(["submit_intent_id", "evidence_kind", "evidence_digest"]),
     "output_sample_intervals": frozenset(
         ["operation_id", "attempt_id", "output_stream_id", "submit_intent_id"]

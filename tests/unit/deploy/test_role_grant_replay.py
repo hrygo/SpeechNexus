@@ -250,6 +250,29 @@ class ReplayTestCase(unittest.TestCase):
         self.assertTrue(
             any("runtime_readiness_voids" in statement for statement in replay_statements)
         )
+        from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+            gateway_realtime_asr_segment_grants,
+            gateway_realtime_fence_grants,
+            gateway_realtime_pcm_profile_grants,
+            gateway_realtime_stream_claim_grants,
+        )
+
+        realtime = (
+            *gateway_realtime_fence_grants("speech", "sn_gateway"),
+            *gateway_realtime_pcm_profile_grants("speech", "sn_gateway"),
+            *gateway_realtime_stream_claim_grants("speech", "sn_gateway"),
+            *gateway_realtime_asr_segment_grants("speech", "sn_gateway"),
+        )
+        for statement in realtime:
+            self.assertEqual(replay_statements.count(statement), 1, statement)
+        self.assertIn(
+            'GRANT SELECT ("deployment_id", "session_id", "close_mode") '
+            'ON "speech"."speech_realtime_session_closures" TO "sn_gateway"',
+            replay_statements,
+        )
+        self.assertFalse(
+            any("sn_realtime_cleanup" in statement for statement in install_statements)
+        )
 
     def test_cluster_replay_refuses_when_a_role_is_missing(self) -> None:
         roles = _cluster_roles()
@@ -263,6 +286,90 @@ class ReplayTestCase(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertIn("missing roles: " + roles[-1], message)
         self.assert_no_grant(statements)
+
+    def test_realtime_cleanup_install_and_replay_are_scoped_to_the_dedicated_role(self) -> None:
+        from speechnexus_backend.speech.infrastructure.realtime_cleanup_schema import (
+            realtime_cleanup_grants,
+        )
+
+        script = "deploy/cluster/provision-roles.py"
+        mode = ["--realtime-cleanup-only"]
+        role = "sn_realtime_cleanup"
+        expected = list(realtime_cleanup_grants("speech", role))
+        code, installed, message = self.run_script(
+            script=script,
+            arguments=mode,
+            existing=_cluster_roles(),
+            environment={"SPEECHNEXUS_REALTIME_CLEANUP_ROLE_PASSWORD": "synthetic-password"},
+        )
+        self.assertEqual(code, 0, message)
+        self.assertEqual([entry for entry in installed if entry.startswith("GRANT ")], expected)
+        ddl = [entry for entry in installed if "CREATE ROLE" in entry or "ALTER ROLE" in entry]
+        self.assertEqual(len(ddl), 1)
+        self.assertIn("sn_realtime_cleanup", ddl[0])
+        self.assertNotIn("synthetic-password", message)
+
+        code, replayed, message = self.run_script(
+            script=script, arguments=[*mode, "--grants-only"], existing=[role], environment={}
+        )
+        self.assertEqual(code, 0, message)
+        self.assertEqual([entry for entry in replayed if entry.startswith("GRANT ")], expected)
+        self.assert_no_identity_or_install_only(replayed)
+
+        code, refused, message = self.run_script(
+            script=script, arguments=[*mode, "--grants-only"], existing=[], environment={}
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn(role, message)
+        self.assert_no_grant(refused)
+        self.assert_no_identity_or_install_only(refused)
+
+        code, refused, message = self.run_script(
+            script=script,
+            arguments=mode,
+            existing=[role],
+            environment={"SPEECHNEXUS_REALTIME_CLEANUP_ROLE_PASSWORD": "synthetic-password"},
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("already exists", message)
+        self.assert_no_grant(refused)
+        self.assert_no_identity_or_install_only(refused)
+
+    def test_pcm_evidence_replay_uses_only_the_two_existing_roles(self) -> None:
+        from speechnexus_backend.speech.infrastructure.builtin_voice_grants import (
+            builtin_publisher_grants,
+        )
+        from speechnexus_backend.speech.infrastructure.qualification_admission_grants import (
+            managed_realtime_pcm_approval_grants,
+        )
+
+        writer = "sn_qualification_writer"
+        publisher = "sn_builtin_voice_publisher"
+        expected = [
+            *managed_realtime_pcm_approval_grants("speech", writer),
+            *builtin_publisher_grants("speech", publisher),
+        ]
+        code, statements, message = self.run_script(
+            script="deploy/cluster/provision-roles.py",
+            arguments=["--realtime-pcm-evidence-grants-only"],
+            existing=[writer, publisher],
+            environment={},
+        )
+        self.assertEqual(code, 0, message)
+        self.assertEqual([entry for entry in statements if entry.startswith("GRANT ")], expected)
+        self.assert_no_identity_or_install_only(statements)
+
+    def test_pcm_evidence_replay_refuses_before_either_grant_if_publisher_is_missing(self) -> None:
+        code, statements, message = self.run_script(
+            script="deploy/cluster/provision-roles.py",
+            arguments=["--realtime-pcm-evidence-grants-only"],
+            existing=["sn_qualification_writer"],
+            environment={},
+        )
+        self.assertNotEqual(code, 0)
+        self.assertIn("missing roles: sn_builtin_voice_publisher", message)
+        self.assert_no_grant(statements)
+        self.assert_no_identity_or_install_only(statements)
 
     def test_both_scripts_document_the_replay_mode(self) -> None:
         for script in (

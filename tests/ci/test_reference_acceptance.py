@@ -96,15 +96,19 @@ BASE_ENV: dict[str, str] = {
     **JOB_DSNS,
 }
 
-# The three shapes `provision-job-roles.py --print-statements` renders today.
+# Representative grants from `provision-job-roles.py --print-statements`.
 # speech_publications is deliberately outside the eight probes: a revoked grant
 # on it is what the old idempotent branch called "consistent".
 RENDERED_STATEMENTS = (
     'GRANT USAGE ON SCHEMA "speech" TO "sn_job_writer";\n'
     'GRANT SELECT ON "speech".speech_jobs TO "sn_job_writer";\n'
     'GRANT SELECT, INSERT ON "speech".speech_publications TO "sn_job_writer";\n'
+    'GRANT EXECUTE ON FUNCTION "speech".speech_redact_realtime_tts_units(text) '
+    'TO "sn_job_writer";\n'
 )
+RENDERED_COUNT = len(RENDERED_STATEMENTS.splitlines())
 REVOKED_LABEL = "sn_job_writer 缺少 speech.speech_publications 的 SELECT"
+REVOKED_FUNCTION = "sn_job_writer 缺少 speech.speech_redact_realtime_tts_units(text) 的 EXECUTE"
 
 
 def module() -> Any:
@@ -336,6 +340,7 @@ def standard_responder(
                     "has_table_privilege",
                     "has_column_privilege",
                     "has_schema_privilege",
+                    "has_function_privilege",
                 )
             ):
                 missing = [gap for gap in shared["acl_gaps"] if gap in sql]
@@ -353,7 +358,7 @@ def standard_responder(
                 argv,
                 stdout=(
                     "job roles ready: sn_job_writer sn_job_admission sn_job_dispatch; "
-                    "grants: 3 statements\n"
+                    f"grants: {len(shared['rendered'].splitlines())} statements\n"
                 ),
             )
         if "minio-init" in text:
@@ -700,11 +705,11 @@ class IdempotencyTest(unittest.TestCase):
 
         self.assertEqual(first_code, 0, first_output)
         self.assertIn("已创建", first_output)
-        self.assertIn("grants: 3 statements", first_output)
+        self.assertIn(f"grants: {RENDERED_COUNT} statements", first_output)
         self.assertIn("已装 ACL", first_output)
         self.assertEqual(second_code, 0, second_output)
         self.assertIn("幂等", second_output)
-        self.assertIn("重渲染 3 条 GRANT", second_output)
+        self.assertIn(f"重渲染 {RENDERED_COUNT} 条 GRANT", second_output)
         creates = [
             call
             for call in runner.calls
@@ -756,31 +761,33 @@ class IdempotencyTest(unittest.TestCase):
             ]
 
         self.assertEqual(code, 0, output)
-        self.assertIn("重渲染 3 条 GRANT", output)
+        self.assertIn(f"重渲染 {RENDERED_COUNT} 条 GRANT", output)
         self.assertIn("已装 ACL 逐条核对全部在位", output)
         self.assertTrue(acl_calls, "the idempotent branch must read the installed ACL")
         self.assertIn("has_schema_privilege", acl_calls[0][-1])
+        self.assertIn("has_function_privilege", acl_calls[0][-1])
 
     def test_idempotent_branch_detects_a_revoked_declared_grant(self) -> None:
         """B2 counterexample: REVOKE a non-probe grant -> red, not "consistent"."""
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            state: dict[str, Any] = {"acl_gaps": [REVOKED_LABEL]}
-            context, _runner = self._context(root, state)
-            code, output = run_capture(context, (step("roles"),))
+        for label in (REVOKED_LABEL, REVOKED_FUNCTION):
+            with self.subTest(label=label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state: dict[str, Any] = {"acl_gaps": [label]}
+                context, _runner = self._context(root, state)
+                code, output = run_capture(context, (step("roles"),))
 
-        self.assertEqual(code, HARNESS.EXIT_ROLES)
-        self.assertIn("FAIL step=roles", output)
-        self.assertIn(REVOKED_LABEL, output)
-        self.assertIn("不一致", output)
-        self.assertNotIn("全部在位", output)
+                self.assertEqual(code, HARNESS.EXIT_ROLES)
+                self.assertIn("FAIL step=roles", output)
+                self.assertIn(label, output)
+                self.assertIn("不一致", output)
+                self.assertNotIn("全部在位", output)
 
     def test_unknown_grant_shape_fails_loudly(self) -> None:
         """A new GRANT shape must not be silently skipped as installed."""
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             state: dict[str, Any] = {
-                "rendered": 'GRANT EXECUTE ON FUNCTION "speech".f() TO "sn_job_writer";\n'
+                "rendered": 'GRANT SELECT ON ALL TABLES IN SCHEMA "speech" TO "sn_job_writer";\n'
             }
             context, _runner = self._context(root, state)
             code, output = run_capture(context, (step("roles"),))
@@ -816,6 +823,19 @@ class GrantParsingTest(unittest.TestCase):
         )
         self.assertEqual(len(table_checks), 2)
         self.assertTrue(all("has_table_privilege" in item.predicate for item in table_checks))
+        function_checks = HARNESS.parse_grant_statement(
+            'GRANT EXECUTE ON FUNCTION "speech".deletion_facts(text, boolean) TO "sn_job_writer";'
+        )
+        self.assertEqual(len(function_checks), 1)
+        self.assertEqual(
+            function_checks[0].label,
+            "sn_job_writer 缺少 speech.deletion_facts(text,boolean) 的 EXECUTE",
+        )
+        self.assertEqual(
+            function_checks[0].predicate,
+            "pg_catalog.has_function_privilege('sn_job_writer', "
+            "pg_catalog.to_regprocedure('speech.deletion_facts(text,boolean)'), 'EXECUTE')",
+        )
 
     def test_unknown_target_class_is_refused(self) -> None:
         with self.assertRaises(HARNESS.StepFailureError):

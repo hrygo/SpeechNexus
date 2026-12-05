@@ -880,6 +880,12 @@ def generate(destination: Path) -> list[Path]:
         if config.get("validate")
     }
     for name, config in http_profiles.items():
+        types = Path(f"src/{name}.generated.ts")
+        if "typescript_source" not in config and types not in profile_outputs:
+            # A standalone HTTP surface owns its path types. Shared surfaces refer
+            # to the types already generated from their OpenAPI source.
+            generate_typescript_types(CONTRACTS / config["source"], destination / types)
+            profile_outputs.append(types)
         profile_outputs.extend(generate_http_profile(name, config, destination))
     registry = python / "profile_registry.py"
     registry.write_text(

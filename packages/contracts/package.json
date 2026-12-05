@@ -14,6 +14,7 @@
     "./pronunciation-sets-http": "./src/pronunciation_sets-http.ts",
     "./workbench": "./src/workbench.ts",
     "./execution": "./src/execution.ts",
+    "./execution-stream": "./src/execution_stream.ts",
     "./runtime": "./src/runtime.ts",
     "./runtime-http": "./src/runtime-http.ts",
     "./workbench-http": "./src/workbench-http.ts",

@@ -40,8 +40,10 @@ from speechnexus_node_controller.domain.intents import (
     VariantExclusivityError,
     require_identifier,
 )
+from speechnexus_node_controller.domain.native_evidence import template_digest
 from speechnexus_node_controller.domain.ports import (
     IntentStore,
+    NativeRuntimeContinuityPort,
     NodeReconcileSnapshot,
     NodeRuntimePort,
     ReportedInstanceFact,
@@ -149,6 +151,62 @@ class NodeRuntimeControlService:
         """Read one intent; reading never starts or stops anything."""
         return self._store.get(intent_id)
 
+    def get_continuity_observation(
+        self, intent_id: str
+    ) -> tuple[RuntimeInstanceIntent, datetime, str]:
+        """Verify the original native process at the current, unstopped head."""
+        require_identifier(intent_id, "intent_id")
+        if not self._actions.acquire(blocking=False):
+            raise RuntimeControllerUnavailableError("the node runtime is busy")
+        try:
+            return self._verify_native_continuity(intent_id)
+        finally:
+            self._actions.release()
+
+    def _verify_native_continuity(
+        self, intent_id: str
+    ) -> tuple[RuntimeInstanceIntent, datetime, str]:
+        intent = self.get_intent(intent_id)
+        if intent is None:
+            raise RuntimeIntentNotFoundError("no recorded runtime intent exists")
+        request = intent.request
+        native = intent.native_runtime_evidence
+        expected = intent.native_runtime_identity
+        head = self.head(request.instance_id)
+        if (
+            request.target_node_id != self._node_id
+            or request.pool_id not in ("tts-batch", "tts-realtime", "asr-realtime")
+            or native is None
+            or expected is None
+            or head.current_generation != request.instance_generation
+            or head.generation_high_water != request.instance_generation
+            or head.last_fencing_token != request.fencing_token
+            or head.unresolved_stop_intent_id is not None
+            or head.unresolved_prepare_intent_id is not None
+        ):
+            raise IntentConflictError("intent is ineligible for native continuity verification")
+        try:
+            template = self._templates.require(request.approved_template_id)
+        except UnapprovedRuntimeTemplateError:
+            raise IntentConflictError(
+                "the original native template is no longer approved"
+            ) from None
+        if native.template_digest != template_digest(template):
+            raise IntentConflictError("the original native template is no longer approved")
+        served_model = (
+            self._runtime.probe_native_continuity(request, template, expected)
+            if isinstance(self._runtime, NativeRuntimeContinuityPort)
+            else None
+        )
+        if served_model is None:
+            raise RuntimeControllerUnavailableError("live native continuity could not be verified")
+        verified_at = self._now()
+        if verified_at <= native.observed_at:
+            raise RuntimeControllerUnavailableError(
+                "native continuity verification time is invalid"
+            )
+        return intent, verified_at, served_model
+
     def get_verified_stop(
         self, instance_id: str, instance_generation: int
     ) -> RuntimeInstanceIntent:
@@ -186,6 +244,8 @@ class NodeRuntimeControlService:
                 <= intent.updated_at
             ):
                 raise RuntimeControllerUnavailableError("the local stop proof is inconsistent")
+            if checkpoint.exit_code is None:
+                continue  # Instance disappearance without a native exit status is incomplete.
             verified.append(intent)
         if len(verified) > 1:
             raise RuntimeControllerUnavailableError("the local stop proof has ambiguous sources")

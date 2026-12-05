@@ -798,8 +798,20 @@ export interface paths {
     put?: never;
     /**
      * Request cancellation of a synchronous or realtime operation
-     * @description For an operation owned by a Job, this creates a cancellation request for
-     *     the owning job so that a required step cannot be left without a result.
+     * @description The deployed realtime path accepts the TTS Operation of an admitted duplex
+     *     session. A cancellation request has no body. Acceptance fences that stage,
+     *     preserves the ASR stage, and keeps the original budget until stop and resource
+     *     release are established. `202` returns the accepted receipt and `Retry-After`.
+     *     Read the original Operation to observe settlement. Repeating the original
+     *     `Idempotency-Key` returns the original receipt even after settlement.
+     *     A keyed unknown outcome returns `503 operation_cancellation_outcome_unknown`.
+     *     Retry with the same key and Operation. A keyless unknown outcome returns
+     *     `409 operation_cancellation_keyless_outcome_unknown`. Read the original
+     *     Operation before submitting another cancellation.
+     *     `200` reports an already terminal operation when no prior receipt matches.
+     *     A known Operation without independent cancellation returns
+     *     `409 operation_cancellation_not_supported`. Cancel Job-owned operations
+     *     through the owning Job.
      */
     post: operations["cancelOperation"];
     delete?: never;
@@ -932,7 +944,9 @@ export interface paths {
      *     records a session in `created` state. The session expires if no
      *     WebSocket connects within 30 seconds; no inference slot is held before
      *     admission. Resource reservation happens atomically when the socket
-     *     connects.
+     *     connects. When creation may have committed, a keyed caller can replay
+     *     the original request. A keyless caller receives a nonretryable 409 and
+     *     must reconcile before submitting a new intent.
      */
     post: operations["createRealtimeSession"];
     delete?: never;
@@ -967,7 +981,14 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Close a realtime session over HTTP */
+    /**
+     * Close a realtime session over HTTP
+     * @description A session that never entered admission can close in the cancellation
+     *     transaction. An active session reports draining until terminal evidence
+     *     is complete. That evidence is required before returning its budget.
+     *     If a keyless cancellation result is unknown, reconcile with GET before
+     *     creating a new intent. A keyed caller can replay the original request.
+     */
     post: operations["cancelRealtimeSession"];
     delete?: never;
     options?: never;
@@ -2506,6 +2527,17 @@ export interface components {
       /** @default 30 */
       expires_in_s?: number;
     } & (unknown & unknown & unknown & unknown);
+    RealtimeSessionTemporaryError: {
+      error?: {
+        /** @enum {unknown} */
+        code?: "realtime_session_unavailable" | "realtime_session_outcome_unknown";
+        /** @constant */
+        type?: "service_unavailable_error";
+        /** @constant */
+        retryable?: true;
+        nexus?: never;
+      };
+    };
     /** @enum {string} */
     RealtimeSessionStatus:
       "created" | "admitting" | "active" | "draining" | "closed" | "failed" | "expired";
@@ -5619,11 +5651,32 @@ export interface operations {
           "application/json": components["schemas"]["OperationCancellation"];
         };
       };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       405: components["responses"]["MethodNotAllowed"];
       409: components["responses"]["Conflict"];
-      503: components["responses"]["OperationNotImplemented"];
+      /** @description The original Operation is unavailable or the keyed outcome is unknown. */
+      503: {
+        headers: {
+          "Cache-Control": "no-store";
+          "X-Should-Retry": "true";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"] & {
+            error?: {
+              /** @enum {unknown} */
+              code?: "operation_unavailable" | "operation_cancellation_outcome_unknown";
+              /** @constant */
+              type?: "service_unavailable_error";
+              /** @constant */
+              retryable?: true;
+            };
+          };
+        };
+      };
     };
   };
   uploadAsset: {
@@ -5899,10 +5952,22 @@ export interface operations {
         };
       };
       401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       405: components["responses"]["MethodNotAllowed"];
       410: components["responses"]["Gone"];
-      503: components["responses"]["OperationNotImplemented"];
+      /** @description The session authority did not establish a result. Retry only a read or the original keyed write. */
+      503: {
+        headers: {
+          "Cache-Control": "no-store";
+          "X-Should-Retry": "true";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"] &
+            components["schemas"]["RealtimeSessionTemporaryError"];
+        };
+      };
     };
   };
   cancelRealtimeSession: {
@@ -5927,7 +5992,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Session already terminal. */
+      /** @description Terminal session, including a session closed before admission. */
       200: {
         headers: {
           "X-Request-ID"?: components["headers"]["XRequestId"];
@@ -5948,11 +6013,24 @@ export interface operations {
           "application/json": components["schemas"]["RealtimeSession"];
         };
       };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
+      403: components["responses"]["Forbidden"];
       404: components["responses"]["NotFound"];
       405: components["responses"]["MethodNotAllowed"];
       409: components["responses"]["Conflict"];
-      503: components["responses"]["OperationNotImplemented"];
+      /** @description The session authority did not establish a result. Retry only a read or the original keyed write. */
+      503: {
+        headers: {
+          "Cache-Control": "no-store";
+          "X-Should-Retry": "true";
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"] &
+            components["schemas"]["RealtimeSessionTemporaryError"];
+        };
+      };
     };
   };
   connectRealtime: {

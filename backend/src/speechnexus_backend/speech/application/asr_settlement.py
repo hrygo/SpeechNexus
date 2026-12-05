@@ -19,7 +19,7 @@ from speechnexus_backend.speech.domain.lease_release import ReleaseLease
 
 class AsrSettlementStore(Protocol):
     def due(self, gateway_id: str, host_node_id: str, limit: int) -> list[AsrSettlementRoot]:
-        """Return unsettled roots for this route; read only, no claim."""
+        """Read roots with a submit, a closed submission window, or a released lease."""
 
     def intent(self, lease_id: str) -> str | None:
         """Return the lease's single original submit identity, or ``None``."""
@@ -102,8 +102,8 @@ class AsrSettlementWorker:
             state = status.get("execution_state") if isinstance(status, dict) else None
             if state not in _TERMINAL:
                 return False
-        # This also covers a lease with no submit intent: the lease lock blocks a
-        # future create_submit, and release() itself decides the zero-intent case.
+        # An expired window with no submit may be released. The release transaction
+        # rechecks the submit ledger under the lease lock.
         current = await asyncio.to_thread(self._leases.query, root.lease_id)
         if current.fact is None:
             return False

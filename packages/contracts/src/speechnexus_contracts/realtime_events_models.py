@@ -303,6 +303,7 @@ class ExternalSharedPublicAudioSchemaJsonPcmDescriptor(TypedDict):
     channels: Literal[1]
 
 
+type TtsTextCredit = int
 type ExternalSharedCapabilityDomainsSchemaJsonOperationKind = Literal[
     "asr", "tts", "voice_preview", "voice_validation"
 ]
@@ -555,7 +556,7 @@ class NexusTtsTextAck(TypedDict):
     operation_id: Identifier | None
     utterance_id: Identifier
     accepted_through_text_seq: int
-    text_credit: int
+    text_credit: TtsTextCredit
 
 
 class NexusTtsAudioDelta(TypedDict):
@@ -789,7 +790,7 @@ class NexusTtsStarted(TypedDict):
     operation_id: Identifier | None
     utterance_id: Identifier
     audio: PcmDescriptor
-    text_credit: int
+    text_credit: TtsTextCredit
 
 
 type Receipt = ExternalSharedReceiptsSchemaJsonExecutionReceipt

@@ -26,6 +26,7 @@ from speechnexus_backend.speech.domain.runtime_intents import (
     unknown,
 )
 from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
+from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_name
 from speechnexus_backend.speech.infrastructure.runtime_codec import (
     PreparedRuntimeRequest,
     decode_record,
@@ -33,12 +34,41 @@ from speechnexus_backend.speech.infrastructure.runtime_codec import (
     prepare_request,
     validate_original_observation,
 )
+from speechnexus_backend.speech.infrastructure.runtime_delivery_sql import (
+    INSERT_RUNTIME_INTENT_DELIVERY,
+    RUNTIME_INTENT_DELIVERY_INSERT_COLUMNS,
+)
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
     decode_observation,
     validate_stored_readiness,
 )
+from speechnexus_backend.speech.infrastructure.statement_privileges import (
+    assigned_columns,
+    column_privilege,
+    inserted_columns,
+    selected_columns,
+)
+from speechnexus_portable_sql.vendor import sql
 
 type Row = dict[str, Any]
+
+_SELECT_RUNTIME_LEASES = (
+    "SELECT lease_id, lease_state, fencing_token, reserved_slots FROM admission_leases "
+    "WHERE instance_id = ? AND instance_generation = ? ORDER BY lease_id FOR UPDATE"
+)
+_SELECT_RUNTIME_BARRIER = (
+    "SELECT min_fencing_token, sealed_evidence_digest FROM gateway_fencing_barriers "
+    "WHERE gateway_id = ? AND pool_id = ? FOR UPDATE"
+)
+_SELECT_RUNTIME_OUTBOX_EVENT = (
+    "SELECT event_kind, job_id, target_node_id, intent_id, event_digest "
+    "FROM coordination_outbox WHERE event_id = ?"
+)
+_SELECT_RUNTIME_SUBMITS = (
+    "SELECT execution_state FROM submit_intents WHERE lease_id IN "
+    "(SELECT lease_id FROM admission_leases WHERE instance_id = ? AND instance_generation = ?) "
+    "ORDER BY submit_intent_id FOR UPDATE"
+)
 
 
 class RuntimeCursor(Protocol):
@@ -210,12 +240,7 @@ def _instance(row: Row, record: RuntimeRecord) -> RuntimeInstance:
 
 def _verify_event(cursor: RuntimeCursor, record: RuntimeRecord) -> None:
     prepared = prepare_request(record.request)
-    rows = _rows(
-        cursor,
-        "SELECT event_kind, job_id, target_node_id, intent_id, event_digest "
-        "FROM coordination_outbox WHERE event_id = ?",
-        (prepared.event_id,),
-    )
+    rows = _rows(cursor, _SELECT_RUNTIME_OUTBOX_EVENT, (prepared.event_id,))
     if rows != [
         {
             "event_kind": "runtime",
@@ -276,18 +301,20 @@ def query_in_transaction(
 def _related_records(
     cursor: RuntimeCursor, request: RuntimeIntent, current: Row | None
 ) -> list[RuntimeRecord]:
-    selector = "target_node_id = ? AND intent_id = ?"
     parameters: tuple[object, ...] = (request.binding.target_node_id, request.intent_id)
-    if current is not None:
-        selector = "(" + selector + ") OR (instance_id = ? AND instance_generation = ?)"
+    if current is None:
+        statement = (
+            "SELECT * FROM runtime_instance_intents WHERE target_node_id = ? AND intent_id = ? "
+            "ORDER BY target_node_id, intent_id FOR UPDATE"
+        )
+    else:
+        statement = (
+            "SELECT * FROM runtime_instance_intents WHERE (target_node_id = ? AND intent_id = ?) "
+            "OR (instance_id = ? AND instance_generation = ?) "
+            "ORDER BY target_node_id, intent_id FOR UPDATE"
+        )
         parameters += (current["instance_id"], current["instance_generation"])
-    rows = _rows(
-        cursor,
-        "SELECT * FROM runtime_instance_intents WHERE "
-        + selector
-        + " ORDER BY target_node_id, intent_id FOR UPDATE",
-        parameters,
-    )
+    rows = _rows(cursor, statement, parameters)
     return [_record(row) for row in rows]
 
 
@@ -300,8 +327,7 @@ def _prerequisites(
 ) -> RuntimePrerequisites:
     leases = _rows(
         cursor,
-        "SELECT lease_id, lease_state, fencing_token, reserved_slots FROM admission_leases "
-        "WHERE instance_id = ? AND instance_generation = ? ORDER BY lease_id FOR UPDATE",
+        _SELECT_RUNTIME_LEASES,
         (instance.instance_id, instance.instance_generation),
     )
     held = quarantined = 0
@@ -319,8 +345,7 @@ def _prerequisites(
     outstanding = [row for row in leases if row["lease_state"] != "released"]
     barrier = _rows(
         cursor,
-        "SELECT min_fencing_token, sealed_evidence_digest FROM gateway_fencing_barriers "
-        "WHERE gateway_id = ? AND pool_id = ? FOR UPDATE",
+        _SELECT_RUNTIME_BARRIER,
         (instance.plan.binding.gateway_id, instance.plan.binding.pool_id),
     )
     sealed = False
@@ -332,10 +357,7 @@ def _prerequisites(
         sealed = barrier[0]["min_fencing_token"] >= command.request.fencing_token
     submits = _rows(
         cursor,
-        "SELECT execution_state FROM submit_intents WHERE lease_id IN "
-        "(SELECT lease_id FROM admission_leases WHERE instance_id = ? AND "
-        "instance_generation = ?) "
-        "ORDER BY submit_intent_id FOR UPDATE",
+        _SELECT_RUNTIME_SUBMITS,
         (instance.instance_id, instance.instance_generation),
     )
     terminal = all(
@@ -375,24 +397,17 @@ def _prerequisites(
     )
 
 
-# 预留容量列写死;列集合与 `DIMENSIONS` 的一致性由 test_artifact_and_runtime_statements 核对。
 _UPDATE_HOST_NODE = (
-    "UPDATE host_nodes SET "
-    "held_unified_physical_memory_bytes = ?, held_device_memory_bytes = ?, "
-    "held_host_memory_bytes = ?, held_cpu_decode_millicores = ?, "
-    "held_host_pcm_buffer_bytes = ?, held_scratch_disk_bytes = ?, "
-    "version = version + 1 WHERE host_node_id = ? AND version = ?"
+    "UPDATE host_nodes SET held_unified_physical_memory_bytes = ?, held_device_memory_bytes = ?, "
+    "held_host_memory_bytes = ?, held_cpu_decode_millicores = ?, held_host_pcm_buffer_bytes = ?, "
+    "held_scratch_disk_bytes = ?, version = version + 1 WHERE host_node_id = ? AND version = ?"
 )
 
 
 _INSERT_OUTBOX_EVENT = (
-    "INSERT INTO coordination_outbox (event_id, event_digest, event_kind, "
-    "target_node_id, intent_id) VALUES (?, ?, 'runtime', ?, ?)"
-)
-_INSERT_INTENT_DELIVERY = (
-    "INSERT INTO runtime_intent_deliveries "
-    "(event_id, delivery_phase, created_at_us, updated_at_us) "
-    "VALUES (?, 'unsent', ?, ?)"
+    "INSERT INTO coordination_outbox "
+    "(event_id, event_digest, event_kind, target_node_id, intent_id) "
+    "VALUES (?, ?, 'runtime', ?, ?)"
 )
 _BLOCK_OPERATOR_ATTESTED_DELIVERY = (
     "UPDATE runtime_intent_deliveries SET delivery_phase = 'blocked', "
@@ -425,7 +440,7 @@ def queue_intent_dispatch(
             request.intent_id,
         ),
     )
-    cursor.execute(_INSERT_INTENT_DELIVERY, (prepared.event_id, now_us, now_us))
+    cursor.execute(INSERT_RUNTIME_INTENT_DELIVERY, (prepared.event_id, now_us, now_us))
 
 
 def block_operator_attested_delivery(cursor: RuntimeCursor, event_id: str, *, now_us: int) -> None:
@@ -433,27 +448,114 @@ def block_operator_attested_delivery(cursor: RuntimeCursor, event_id: str, *, no
     cursor.execute(_BLOCK_OPERATOR_ATTESTED_DELIVERY, (now_us, event_id))
 
 
-# 33 列写死:基准 15 列 + peak/steady/per_slot 各 6 个维度,顺序与 values 一致。
-# 列序由 test_engine_instance_insert_statement 对着 DIMENSIONS 核对。
 _INSERT_ENGINE_INSTANCE = (
-    "INSERT INTO engine_instances ("
-    "instance_id, instance_generation, host_node_id, pool_id, gateway_id, "
-    "binding_revision_id, manifest_id, approved_template_id, management_mode, "
+    "INSERT INTO engine_instances (instance_id, instance_generation, host_node_id, pool_id, "
+    "gateway_id, binding_revision_id, manifest_id, approved_template_id, management_mode, "
     "loading_policy, config_digest, instance_state, max_slots, realtime_reserved_slots, "
     "last_fencing_token, peak_unified_physical_memory_bytes, peak_device_memory_bytes, "
     "peak_host_memory_bytes, peak_cpu_decode_millicores, peak_host_pcm_buffer_bytes, "
-    "peak_scratch_disk_bytes, steady_unified_physical_memory_bytes, "
-    "steady_device_memory_bytes, steady_host_memory_bytes, "
-    "steady_cpu_decode_millicores, steady_host_pcm_buffer_bytes, "
+    "peak_scratch_disk_bytes, steady_unified_physical_memory_bytes, steady_device_memory_bytes, "
+    "steady_host_memory_bytes, steady_cpu_decode_millicores, steady_host_pcm_buffer_bytes, "
     "steady_scratch_disk_bytes, per_slot_unified_physical_memory_bytes, "
-    "per_slot_device_memory_bytes, per_slot_host_memory_bytes, "
-    "per_slot_cpu_decode_millicores, per_slot_host_pcm_buffer_bytes, "
-    "per_slot_scratch_disk_bytes "
-    ") VALUES ("
-    "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
-    "?, ?, ?, ?, ?, ? "
-    ")"
+    "per_slot_device_memory_bytes, "
+    "per_slot_host_memory_bytes, per_slot_cpu_decode_millicores, per_slot_host_pcm_buffer_bytes, "
+    "per_slot_scratch_disk_bytes) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, "
+    "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
 )
+_INSERT_HEAD = (
+    "INSERT INTO runtime_instance_heads (instance_id, current_generation, generation_high_water, "
+    "current_prepare_intent_id) VALUES (?, ?, ?, ?)"
+)
+_INSERT_INTENT = (
+    "INSERT INTO runtime_instance_intents (target_node_id, intent_id, instance_id, "
+    "instance_generation, action, request_digest, request_document, intent_state, "
+    "recorded_at_us, updated_at_us) "
+    "VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)"
+)
+_UPDATE_RUNTIME_HEAD = (
+    "UPDATE runtime_instance_heads SET current_generation = ?, generation_high_water = ?, "
+    "current_prepare_intent_id = ?, current_stop_intent_id = NULL, version = version + 1 "
+    "WHERE instance_id = ? AND version = ?"
+)
+_DRAIN_RUNTIME_INSTANCE = (
+    "UPDATE engine_instances SET instance_state = 'draining', last_fencing_token = ?, "
+    "version = version + 1 WHERE instance_id = ? AND instance_generation = ? AND version = ?"
+)
+
+
+def runtime_intent_read_grants(schema: str, role: str) -> tuple[str, ...]:
+    """Read the exact intent, its locked parents and its immutable event."""
+    schema, role = checked_sql_name(schema), checked_sql_name(role)
+    grantee = sql.Identifier(role)
+    statements = [
+        sql.SQL("GRANT USAGE ON SCHEMA {} TO {}")
+        .format(sql.Identifier(schema), grantee)
+        .as_string()
+    ]
+    for table in (
+        "resource_pools",
+        "host_nodes",
+        "runtime_instance_heads",
+        "engine_instances",
+        "runtime_instance_intents",
+    ):
+        statements.append(
+            sql.SQL("GRANT SELECT ON {} TO {}")
+            .format(sql.Identifier(schema, table), grantee)
+            .as_string()
+        )
+    statements.append(
+        column_privilege(
+            schema,
+            role,
+            "SELECT",
+            "coordination_outbox",
+            ("event_id", *selected_columns(_SELECT_RUNTIME_OUTBOX_EVENT)),
+        )
+    )
+    return tuple(statements)
+
+
+def managed_runtime_intent_grants(schema: str, role: str) -> tuple[str, ...]:
+    """Create/query only. Version-column UPDATE also permits PostgreSQL row locks."""
+    statements = list(runtime_intent_read_grants(schema, role))
+    columns: tuple[str, ...]
+    for table, columns in (
+        (
+            "admission_leases",
+            (*selected_columns(_SELECT_RUNTIME_LEASES), "instance_id", "instance_generation"),
+        ),
+        (
+            "gateway_fencing_barriers",
+            (*selected_columns(_SELECT_RUNTIME_BARRIER), "gateway_id", "pool_id"),
+        ),
+        (
+            "submit_intents",
+            (*selected_columns(_SELECT_RUNTIME_SUBMITS), "lease_id", "submit_intent_id"),
+        ),
+    ):
+        statements.append(column_privilege(schema, role, "SELECT", table, columns))
+    for table, columns in (
+        ("resource_pools", ("version",)),
+        ("host_nodes", assigned_columns(_UPDATE_HOST_NODE)),
+        ("runtime_instance_heads", assigned_columns(_UPDATE_RUNTIME_HEAD)),
+        ("engine_instances", assigned_columns(_DRAIN_RUNTIME_INSTANCE)),
+        ("runtime_instance_intents", ("version",)),
+        ("admission_leases", ("version",)),
+        ("gateway_fencing_barriers", ("version",)),
+        ("submit_intents", ("version",)),
+    ):
+        statements.append(column_privilege(schema, role, "UPDATE", table, columns))
+    for table, columns in (
+        ("engine_instances", inserted_columns(_INSERT_ENGINE_INSTANCE)),
+        ("runtime_instance_heads", inserted_columns(_INSERT_HEAD)),
+        ("runtime_instance_intents", inserted_columns(_INSERT_INTENT)),
+        ("coordination_outbox", inserted_columns(_INSERT_OUTBOX_EVENT)),
+        ("runtime_intent_deliveries", RUNTIME_INTENT_DELIVERY_INSERT_COLUMNS),
+    ):
+        statements.append(column_privilege(schema, role, "INSERT", table, columns))
+    return tuple(statements)
 
 
 def _changed(cursor: RuntimeCursor, query: str, parameters: tuple[object, ...]) -> None:
@@ -601,8 +703,7 @@ def create_in_transaction(
         cursor.execute(_INSERT_ENGINE_INSTANCE, values)
         if head is None:
             cursor.execute(
-                "INSERT INTO runtime_instance_heads (instance_id, current_generation, "
-                "generation_high_water, current_prepare_intent_id) VALUES (?, ?, ?, ?)",
+                _INSERT_HEAD,
                 (
                     request.instance_id,
                     request.instance_generation,
@@ -613,10 +714,7 @@ def create_in_transaction(
         else:
             _changed(
                 cursor,
-                "UPDATE runtime_instance_heads SET current_generation = ?, "
-                "generation_high_water = ?, current_prepare_intent_id = ?, "
-                "current_stop_intent_id = NULL, version = version + 1 WHERE instance_id = "
-                "? AND version = ?",
+                _UPDATE_RUNTIME_HEAD,
                 (
                     request.instance_generation,
                     request.instance_generation,
@@ -641,9 +739,7 @@ def create_in_transaction(
         # topology declaration changed. No capacity is allocated or released.
         _changed(
             cursor,
-            "UPDATE engine_instances SET instance_state = 'draining', "
-            "last_fencing_token = ?, version = version + 1 WHERE instance_id = ? AND "
-            "instance_generation = ? AND version = ?",
+            _DRAIN_RUNTIME_INSTANCE,
             (
                 request.fencing_token,
                 previous.instance_id,
@@ -663,10 +759,7 @@ def create_in_transaction(
     require_runtime_authority(owner, request, now_us, owner_id=command.owner_id)
     # No network, object write or separate transaction in this unit.
     cursor.execute(
-        "INSERT INTO runtime_instance_intents (target_node_id, intent_id, "
-        "instance_id, instance_generation, action, request_digest, "
-        "request_document, intent_state, recorded_at_us, updated_at_us) VALUES "
-        "(?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+        _INSERT_INTENT,
         (
             request.binding.target_node_id,
             request.intent_id,

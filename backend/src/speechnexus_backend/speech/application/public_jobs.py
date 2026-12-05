@@ -94,13 +94,7 @@ class UnsupportedJobKindError(ValueError):
 
 
 class JobKindNotDispatchableError(ValueError):
-    """The kind is declared, but no queue in this release can ever claim it.
-
-    Raised before the store is called, so a refused create writes no Job, no
-    admission anchor and no coordination row. The kind's own declaration is what
-    decides it (``UNDISPATCHABLE_JOB_KINDS``), not the route that asked, because
-    a Job no worker can claim must not be committed from any entry point (#1080).
-    """
+    """No queue in this release or configured deployment can claim a new Job."""
 
     def __init__(self, kind: str) -> None:
         self.kind = kind
@@ -637,8 +631,10 @@ class PublicJobs:
         store: PublicJobStore,
         *,
         now_us: Callable[[], int] | None = None,
+        dispatch_kinds: tuple[str, ...] | None = None,
     ) -> None:
         self._facts, self._store = facts, store
+        self._dispatch_kinds = dispatch_kinds
         self._artifact_batch: PublicJobArtifactBatch | None = (
             store if isinstance(store, PublicJobArtifactBatch) else None
         )
@@ -866,6 +862,12 @@ class PublicJobs:
         request_id: str,
         retry_of_job_id: str | None,
     ) -> NewPublicJob:
+        # All new writes converge here after replay. Refuse before resolving
+        # admission facts, reserving capacity or changing a draft revision.
+        if self._dispatch_kinds is not None and typed_kind not in self._dispatch_kinds:
+            if retry_of_job_id is not None:
+                raise JobRetryNotAllowedError
+            raise JobKindNotDispatchableError(typed_kind)
         workspace = self._facts.workspace(workspace_id)
         if workspace is None:
             raise UnknownWorkspaceError

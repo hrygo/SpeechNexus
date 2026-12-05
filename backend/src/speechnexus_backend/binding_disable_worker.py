@@ -21,6 +21,7 @@ from speechnexus_backend.speech.infrastructure.binding_disable_coordinator_postg
 )
 from speechnexus_backend.speech.infrastructure.binding_disable_targets_schema import (
     ABORT_INTENT_TABLE,
+    DISABLE_COORDINATOR_READ_COLUMNS,
     TARGET_TABLE,
 )
 from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
@@ -44,37 +45,7 @@ from speechnexus_portable_sql.vendor import (
 
 _LOG = logging.getLogger(__name__)
 _SOURCE_COLUMNS = {
-    "speech_binding_disable_intents": {"event_id"},
-    "speech_publication_lifecycle_events": {"event_id", "revision_id", "action"},
-    "admission_attempts": {
-        "operation_id",
-        "attempt_id",
-        "workspace_id",
-        "binding_revision_id",
-        "policy_revision_id",
-    },
-    "admission_leases": {
-        "operation_id",
-        "attempt_id",
-        "lease_id",
-        "stage_id",
-        "pool_id",
-        "gateway_id",
-        "host_node_id",
-        "instance_id",
-        "instance_generation",
-        "fencing_token",
-        "lease_state",
-    },
-    "submit_intents": {
-        "submit_intent_id",
-        "operation_id",
-        "attempt_id",
-        "lease_id",
-        "voice_revision_id",
-        "command_digest",
-        "execution_state",
-    },
+    table: set(columns) for table, columns in DISABLE_COORDINATOR_READ_COLUMNS.items()
 }
 _TARGETS = {TARGET_TABLE, ABORT_INTENT_TABLE}
 _SETTLEMENT_FULL_READ = {

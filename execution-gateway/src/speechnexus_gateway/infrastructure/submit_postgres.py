@@ -14,6 +14,20 @@ from collections.abc import Callable
 from datetime import datetime
 from typing import Any, TypeVar, cast
 
+from speechnexus_gateway.application.realtime_asr_segments import (
+    RealtimeAsrSegmentDispatch,
+    RealtimeAsrSegmentIntent,
+)
+from speechnexus_gateway.application.realtime_tts_text import (
+    RealtimeTtsTextCommand,
+    RealtimeTtsTextReceipt,
+)
+from speechnexus_gateway.application.realtime_tts_units import (
+    RealtimeTtsRetirementCandidate,
+    RealtimeTtsUnitDispatch,
+    RealtimeTtsUnitIntent,
+    RealtimeTtsUnitTerminal,
+)
 from speechnexus_gateway.domain.abort_intent import (
     AbortClaimRefusal,
     AbortDispatchClaim,
@@ -33,6 +47,12 @@ from speechnexus_gateway.domain.output_intervals import (
     OutputIntervalRecord,
     OutputIntervalWrite,
 )
+from speechnexus_gateway.domain.realtime_stream import (
+    TTS_REALTIME_POOL_ID,
+    RealtimeStreamClaim,
+    RealtimeStreamIdentity,
+    RealtimeTtsClaim,
+)
 from speechnexus_gateway.domain.recovery import (
     ExecutionSnapshot,
     MarkExecutionUnknown,
@@ -48,6 +68,7 @@ from speechnexus_gateway.domain.submission import (
     SubmissionStoreUnavailableError,
     SubmitRequest,
 )
+from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget
 from speechnexus_gateway.infrastructure.abort_intent_sql import (
     claim_abort,
     receive_abort,
@@ -60,6 +81,8 @@ from speechnexus_gateway.infrastructure.barrier_sql import (
 )
 from speechnexus_gateway.infrastructure.cancellation_fence_sql import (
     cancellation_fence_present,
+    has_realtime_submit_pin,
+    realtime_cancellation_fence_present,
 )
 from speechnexus_gateway.infrastructure.command_redaction_sql import (
     redact_execution_command_in_transaction,
@@ -82,6 +105,39 @@ from speechnexus_gateway.infrastructure.output_interval_sql import (
     read_output_interval,
 )
 from speechnexus_gateway.infrastructure.postgres_pool import GatewayPool
+from speechnexus_gateway.infrastructure.realtime_asr_close_sql import (
+    RealtimeAsrCloseCursor,
+    finalize_realtime_asr_in_transaction,
+    list_closing_realtime_asr_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_asr_segment_sql import (
+    begin_realtime_asr_segment_in_transaction,
+    check_realtime_asr_final_in_transaction,
+    record_realtime_asr_segment_terminal_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_stream_sql import (
+    check_realtime_stream_in_transaction,
+    check_realtime_tts_delivery_in_transaction,
+    claim_realtime_stream_in_transaction,
+    claim_realtime_tts_stream_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_tts_close_sql import (
+    finalize_realtime_tts_in_transaction,
+    list_closing_realtime_tts_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_tts_retirement_sql import (
+    list_realtime_tts_retirement_candidates_in_transaction,
+    record_realtime_tts_retirement_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_tts_text_sql import (
+    accept_realtime_tts_text_in_transaction,
+)
+from speechnexus_gateway.infrastructure.realtime_tts_unit_sql import (
+    append_realtime_tts_pcm_in_transaction,
+    begin_realtime_tts_unit_in_transaction,
+    complete_realtime_tts_delivery_in_transaction,
+    record_realtime_tts_unit_terminal_in_transaction,
+)
 from speechnexus_gateway.infrastructure.recovery_sql import (
     mark_execution_unknown_in_transaction,
     reject_execution_before_engine_in_transaction,
@@ -136,6 +192,9 @@ class _DeadlineCursor:
 
     def fetchall(self) -> list[dict[str, Any]]:
         return self._cursor.fetchall()
+
+    def fetchmany(self, size: int) -> list[dict[str, Any]]:
+        return cast(RealtimeAsrCloseCursor, self._cursor).fetchmany(size)
 
     def fetchone(self) -> dict[str, Any] | None:
         rows = self.fetchall()
@@ -202,13 +261,25 @@ class PostgresSubmissionLedger:
         intent = self.get(submit_intent_id)
         return None if intent is None else ExecutionSnapshot(intent)
 
+    def is_realtime_tts_submit(self, intent: SubmissionIntent) -> bool:
+        if intent.identity.pool_id != TTS_REALTIME_POOL_ID:
+            return False
+        return self._run(
+            read_only=True,
+            work=lambda cursor: has_realtime_submit_pin(cursor, intent.identity),
+        )
+
     def list_unfinished(
         self, *, gateway_id: str, host_node_id: str, limit: int
     ) -> list[SubmissionIntent]:
         return self._run(
             read_only=True,
             work=lambda cursor: list_unfinished_intents(
-                cursor, gateway_id=gateway_id, host_node_id=host_node_id, limit=limit
+                cursor,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                limit=limit,
+                pinned_tts_authority=self._enforce_binding_barrier,
             ),
         )
 
@@ -294,6 +365,354 @@ class PostgresSubmissionLedger:
                 cancellation_fence=lambda cursor, identity: cancellation_fence_present(
                     cursor, identity.operation_id
                 ),
+                realtime_cancellation_fence=realtime_cancellation_fence_present,
+            ),
+        )
+
+    def claim_realtime_stream(
+        self,
+        opening: RealtimeStreamIdentity,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+        pcm_sample_rate_hz: int | None = None,
+        required_stage_role: str | None = None,
+        validate_request: Callable[[SubmitRequest], None] | None = None,
+    ) -> RealtimeStreamClaim:
+        """Claim the original submit once, after checking current execution authority."""
+        return self._run(
+            read_only=False,
+            work=lambda cursor: claim_realtime_stream_in_transaction(
+                cursor,
+                opening,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+                pcm_sample_rate_hz=pcm_sample_rate_hz,
+                required_stage_role=required_stage_role,
+                validate_request=validate_request,
+            ),
+        )
+
+    def check_realtime_stream(
+        self,
+        opening: RealtimeStreamIdentity,
+        claim: RealtimeStreamClaim,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> None:
+        """Take the same durable authority locks as the original stream claim."""
+        self._run(
+            read_only=False,
+            work=lambda cursor: check_realtime_stream_in_transaction(
+                cursor,
+                opening,
+                claim,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def begin_realtime_asr_segment(
+        self,
+        opening: RealtimeStreamIdentity,
+        claim: RealtimeStreamClaim,
+        intent: RealtimeAsrSegmentIntent,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> RealtimeAsrSegmentDispatch:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: begin_realtime_asr_segment_in_transaction(
+                cursor,
+                opening,
+                claim,
+                intent,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def check_realtime_asr_final(
+        self,
+        opening: RealtimeStreamIdentity,
+        claim: RealtimeStreamClaim,
+        dispatch: RealtimeAsrSegmentDispatch,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+        draining: bool,
+    ) -> bool:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: check_realtime_asr_final_in_transaction(
+                cursor,
+                opening,
+                claim,
+                dispatch,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+                draining=draining,
+            ),
+        )
+
+    def record_realtime_asr_segment_terminal(
+        self,
+        dispatch: RealtimeAsrSegmentDispatch,
+        *,
+        engine_request_id: str,
+        policy_digest: str,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> None:
+        self._run(
+            read_only=False,
+            work=lambda cursor: record_realtime_asr_segment_terminal_in_transaction(
+                cursor,
+                dispatch,
+                engine_request_id=engine_request_id,
+                policy_digest=policy_digest,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def list_closing_realtime_asr(
+        self,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+        limit: int,
+        after_submit_intent_id: str | None = None,
+    ) -> tuple[str, ...]:
+        return self._run(
+            read_only=True,
+            work=lambda cursor: list_closing_realtime_asr_in_transaction(
+                cast(_DeadlineCursor, cursor),
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                limit=limit,
+                after_submit_intent_id=after_submit_intent_id,
+            ),
+        )
+
+    def claim_realtime_tts_stream(
+        self,
+        opening: RealtimeStreamIdentity,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+        pcm_sample_rate_hz: int,
+        input_credit_codepoints: int,
+        max_message_bytes: int,
+        gateway_policy_digest: str,
+        validate_request: Callable[[SubmitRequest], None] | None = None,
+    ) -> RealtimeTtsClaim:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: claim_realtime_tts_stream_in_transaction(
+                cursor,
+                opening,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+                pcm_sample_rate_hz=pcm_sample_rate_hz,
+                input_credit_codepoints=input_credit_codepoints,
+                max_message_bytes=max_message_bytes,
+                gateway_policy_digest=gateway_policy_digest,
+                validate_request=validate_request,
+            ),
+        )
+
+    def list_closing_realtime_tts(
+        self,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+        limit: int,
+        after_submit_intent_id: str | None = None,
+    ) -> tuple[str, ...]:
+        return self._run(
+            read_only=True,
+            work=lambda cursor: list_closing_realtime_tts_in_transaction(
+                cursor,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                limit=limit,
+                after_submit_intent_id=after_submit_intent_id,
+            ),
+        )
+
+    def check_realtime_tts_delivery(self, claim: RealtimeTtsClaim) -> None:
+        self._run(
+            read_only=False,
+            work=lambda cursor: check_realtime_tts_delivery_in_transaction(cursor, claim),
+        )
+
+    def accept_realtime_tts_text(
+        self,
+        claim: RealtimeTtsClaim,
+        command: RealtimeTtsTextCommand,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> RealtimeTtsTextReceipt:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: accept_realtime_tts_text_in_transaction(
+                cursor,
+                claim,
+                command,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def begin_realtime_tts_unit(
+        self,
+        opening: RealtimeStreamIdentity,
+        claim: RealtimeTtsClaim,
+        unit: RealtimeTtsUnitIntent,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> RealtimeTtsUnitDispatch:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: begin_realtime_tts_unit_in_transaction(
+                cursor,
+                opening,
+                claim,
+                unit,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def append_realtime_tts_pcm(
+        self,
+        dispatch: RealtimeTtsUnitDispatch,
+        claim: RealtimeTtsClaim,
+        start_sample: int,
+        sample_count: int,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> OutputIntervalWrite:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: append_realtime_tts_pcm_in_transaction(
+                cursor,
+                dispatch,
+                claim,
+                start_sample,
+                sample_count,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def record_realtime_tts_unit_terminal(
+        self,
+        dispatch: RealtimeTtsUnitDispatch,
+        terminal: RealtimeTtsUnitTerminal,
+        *,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> None:
+        self._run(
+            read_only=False,
+            work=lambda cursor: record_realtime_tts_unit_terminal_in_transaction(
+                cursor,
+                dispatch,
+                terminal,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def list_realtime_tts_retirement_candidates(
+        self,
+        target: RealtimeTtsExecutionTarget,
+        *,
+        limit: int,
+        after: tuple[str, int] | None,
+    ) -> tuple[RealtimeTtsRetirementCandidate, ...]:
+        return self._run(
+            read_only=True,
+            work=lambda cursor: list_realtime_tts_retirement_candidates_in_transaction(
+                cursor, target, limit=limit, after=after
+            ),
+        )
+
+    def complete_realtime_tts_delivery(
+        self,
+        claim: RealtimeTtsClaim,
+        *,
+        text_seq: int,
+        end_sample: int,
+        gateway_id: str,
+        host_node_id: str,
+    ) -> None:
+        self._run(
+            read_only=False,
+            work=lambda cursor: complete_realtime_tts_delivery_in_transaction(
+                cursor,
+                claim,
+                text_seq=text_seq,
+                end_sample=end_sample,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def record_realtime_tts_retirement(
+        self, candidate: RealtimeTtsRetirementCandidate, target: RealtimeTtsExecutionTarget
+    ) -> None:
+        self._run(
+            read_only=False,
+            work=lambda cursor: record_realtime_tts_retirement_in_transaction(
+                cursor, candidate, target, clock=cast(_DeadlineCursor, cursor).clock
+            ),
+        )
+
+    def finalize_realtime_asr(
+        self, submit_intent_id: str, *, gateway_id: str, host_node_id: str
+    ) -> SubmissionIntent | None:
+        """Close the fenced stage only after proving its original native sends settled."""
+        return self._run(
+            read_only=False,
+            work=lambda cursor: finalize_realtime_asr_in_transaction(
+                cursor,
+                submit_intent_id,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
+            ),
+        )
+
+    def finalize_realtime_tts(
+        self, submit_intent_id: str, *, gateway_id: str, host_node_id: str
+    ) -> SubmissionIntent | None:
+        return self._run(
+            read_only=False,
+            work=lambda cursor: finalize_realtime_tts_in_transaction(
+                cursor,
+                submit_intent_id,
+                gateway_id=gateway_id,
+                host_node_id=host_node_id,
+                clock=cast(_DeadlineCursor, cursor).clock,
             ),
         )
 
@@ -341,7 +760,12 @@ class PostgresSubmissionLedger:
         return self._run(
             read_only=False,
             work=lambda cursor: redact_execution_command_in_transaction(
-                cursor, permit, clock=cast(_DeadlineCursor, cursor).clock
+                cursor,
+                permit,
+                clock=cast(_DeadlineCursor, cursor).clock,
+                read_realtime_pin=has_realtime_submit_pin
+                if self._enforce_binding_barrier
+                else None,
             ),
         )
 

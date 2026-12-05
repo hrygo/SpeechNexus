@@ -439,6 +439,7 @@ def verify_submit_identity(
     facts: LeaseFacts,
     *,
     sealed_min_fencing_token: int | None,
+    allow_released: bool = False,
 ) -> None:
     """Reject a submit that disagrees with the locked authority, or with a sealed barrier."""
     claimed = (
@@ -465,7 +466,9 @@ def verify_submit_identity(
         )
     if identity.fencing_token != facts.fencing_token:
         raise StaleFencingTokenError("submit identity disagrees with the lease on fencing_token")
-    if not facts.lease_state.accepts_submit:
+    if not facts.lease_state.accepts_submit and not (
+        allow_released and facts.lease_state is LeaseState.RELEASED
+    ):
         raise LeaseNotActiveError(f"lease is {facts.lease_state}")
     if sealed_min_fencing_token is not None and identity.fencing_token < sealed_min_fencing_token:
         raise GatewayBarrierFencedError(
@@ -474,7 +477,7 @@ def verify_submit_identity(
 
 
 def verify_submit_eligibility(
-    identity: SubmissionIdentity, facts: LeaseFacts, *, now: datetime
+    identity: SubmissionIdentity, facts: LeaseFacts, *, now: datetime, allow_released: bool = False
 ) -> None:
     """Reject a submit the authority no longer calls eligible at ``now``.
 
@@ -489,7 +492,11 @@ def verify_submit_eligibility(
         raise InvalidExecutionRequestError("a submit deadline must carry a timezone")
     if facts.deadline_at <= now:
         raise LeaseNotActiveError("the reservation deadline has passed")
-    if not facts.lease_cleanup_state.accepts_submit:
+    if not facts.lease_cleanup_state.accepts_submit and not (
+        allow_released
+        and facts.lease_state is LeaseState.RELEASED
+        and facts.lease_cleanup_state is LeaseCleanupState.COMPLETE
+    ):
         raise LeaseNotActiveError(f"lease cleanup is {facts.lease_cleanup_state}")
     deadline_at = identity.deadline_at.astimezone(UTC)
     if deadline_at <= now:
@@ -510,15 +517,29 @@ def verify_result_eligibility(
     *,
     sealed_min_fencing_token: int | None,
     now: datetime,
+    allow_released: bool = False,
 ) -> None:
-    """Existing work may finish while draining, but never across a stop or new generation."""
-    verify_submit_identity(identity, facts, sealed_min_fencing_token=sealed_min_fencing_token)
+    """Check current owner and deadline for a result from already accepted work."""
+    verify_submit_identity(
+        identity,
+        facts,
+        sealed_min_fencing_token=sealed_min_fencing_token,
+        allow_released=allow_released,
+    )
+    if (
+        facts.lease_state is LeaseState.RELEASED
+        and facts.lease_cleanup_state is not LeaseCleanupState.COMPLETE
+    ):
+        raise LeaseNotActiveError("the released reservation has incomplete cleanup")
     if facts.instance_state not in {EngineInstanceState.READY, EngineInstanceState.DRAINING}:
         raise InstanceDrainingError("the result's instance is no longer executing work")
     # Reuse all deadline, cleanup, generation and fencing rules. This conversion
     # only permits completion during drain; no submit caller uses this function.
     verify_submit_eligibility(
-        identity, replace(facts, instance_state=EngineInstanceState.READY), now=now
+        identity,
+        replace(facts, instance_state=EngineInstanceState.READY),
+        now=now,
+        allow_released=allow_released,
     )
 
 
@@ -853,6 +874,13 @@ class SubmissionIntent:
         self.cleanup_state = CleanupState.PENDING
         self.dispatched_at = at
         self.engine_request_id = engine_request_id
+        self._touch(at)
+
+    def mark_realtime_tts_dispatched(self, *, at: datetime) -> None:
+        """Preserve a possible native send without inventing the engine's request ID."""
+        self.validate_new()
+        self.execution_state = ExecutionState.EXECUTING
+        self.dispatched_at = at
         self._touch(at)
 
     def mark_dispatch_unknown(self, *, at: datetime) -> None:

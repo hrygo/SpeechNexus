@@ -27,6 +27,7 @@ from speechnexus_node_controller.domain.payloads import (
     parse_stop_evidence,
 )
 from speechnexus_node_controller.domain.ports import (
+    NATIVE_SERVED_MODEL_PATTERN,
     NodeReconcileSnapshot,
     ReportedInstanceFact,
 )
@@ -149,6 +150,19 @@ class RuntimeInstanceHeadResponse(BaseModel):
 
 class RuntimeQualificationObservationResponse(RuntimeInstanceIntentResponse):
     native_runtime_evidence: NativeRuntimeEvidencePayload | None = None
+
+
+class VerifiedNativeQualificationObservation(RuntimeQualificationObservationResponse):
+    native_runtime_evidence: NativeRuntimeEvidencePayload
+
+
+class RuntimeContinuityObservationResponse(BaseModel):
+    model_config = _MODEL_CONFIG
+
+    observation: VerifiedNativeQualificationObservation
+    proof_kind: Literal["vllm_native_model_directory_v1"]
+    served_model: str = Field(pattern=NATIVE_SERVED_MODEL_PATTERN)
+    verified_at: datetime
 
 
 class ObservedNodeInstanceFactPayload(BaseModel):

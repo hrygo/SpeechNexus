@@ -9,7 +9,7 @@ from speechnexus_contracts.execution import parse
 from speechnexus_contracts.execution_models import SubmitExecutionRequest
 
 from speechnexus_backend.speech.application.transcription import AdmittedExecution
-from speechnexus_backend.speech.domain.speech_synthesis import SpeechPlan
+from speechnexus_backend.speech.domain.speech_synthesis import PLANNER_CHARS_MIN, SpeechPlan
 from speechnexus_backend.speech.infrastructure.transcription_submit import (
     command_digest,
     deadline_text,
@@ -46,7 +46,9 @@ def build_tts_submit(plan: SpeechPlan, admitted: AdmittedExecution) -> SubmitExe
         "speed": plan.speed,
         "seed": plan.seed,
         "planner": {
-            "max_chars": plan.planner_max_chars,
+            # The plan may carry a tighter binding limit than the wire planner
+            # supports. The text itself has already passed that tighter limit.
+            "max_chars": max(plan.planner_max_chars, PLANNER_CHARS_MIN),
             "max_wait_ms": plan.planner_max_wait_ms,
         },
         "response_format": plan.response_format.value,

@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: runtime-delivery-controller${CONTROLLER_RESOURCE_SUFFIX}
+  namespace: speechnexus
+spec:
+  type: ClusterIP
+  selector:
+    app: speechnexus-node-controller${CONTROLLER_RESOURCE_SUFFIX}
+    speechnexus.io/runtime-delivery-https: "true"
+  ports:
+    - name: delivery-https
+      port: 18443
+      targetPort: delivery-https

@@ -2,7 +2,12 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "RealtimeContracts",
   "x-nexus-bindings-version": "0.1.0.dev18",
-  "x-nexus-entrypoints": ["RealtimeSessionCreateRequest", "RealtimeSession", "PcmDescriptor"],
+  "x-nexus-entrypoints": [
+    "RealtimeSessionCreateRequest",
+    "RealtimeSessionCancelRequest",
+    "RealtimeSession",
+    "PcmDescriptor"
+  ],
   "$defs": {
     "RealtimeSessionCreateRequest": {
       "type": "object",
@@ -391,6 +396,17 @@
         "allow_degradation": {
           "type": "boolean",
           "default": false
+        }
+      }
+    },
+    "RealtimeSessionCancelRequest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode"],
+      "properties": {
+        "mode": {
+          "type": "string",
+          "enum": ["drain", "abort"]
         }
       }
     },
@@ -860,6 +876,9 @@
   "anyOf": [
     {
       "$ref": "#/$defs/RealtimeSessionCreateRequest"
+    },
+    {
+      "$ref": "#/$defs/RealtimeSessionCancelRequest"
     },
     {
       "$ref": "#/$defs/RealtimeSession"

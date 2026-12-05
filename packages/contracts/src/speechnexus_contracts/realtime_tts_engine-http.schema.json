@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "x-nexus-http-operations": {
+    "observeRealtimeTtsRetirement": {
+      "path": "/v1/nexus/realtime-tts/units/{request_id}/retirement",
+      "method": "get",
+      "request": "HttpRequest_observeRealtimeTtsRetirement",
+      "parameters": {
+        "path": {
+          "request_id": "string"
+        },
+        "query": {},
+        "headers": {}
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_observeRealtimeTtsRetirement_200",
+          "headers": {
+            "cache-control": "string"
+          },
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_observeRealtimeTtsRetirement_401",
+          "headers": {},
+          "json": true
+        },
+        "404": {
+          "schema": "HttpResponse_observeRealtimeTtsRetirement_404",
+          "headers": {},
+          "json": false
+        }
+      }
+    }
+  },
+  "x-nexus-entrypoints": [
+    "HttpRequest_observeRealtimeTtsRetirement",
+    "HttpResponse_observeRealtimeTtsRetirement_200",
+    "HttpResponse_observeRealtimeTtsRetirement_401",
+    "HttpResponse_observeRealtimeTtsRetirement_404"
+  ],
+  "$defs": {
+    "RealtimeTtsUnitId": {
+      "type": "string",
+      "minLength": 68,
+      "maxLength": 68,
+      "pattern": "^rtt-[0-9a-f]{64}$"
+    },
+    "RealtimeTtsRetirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["request_id", "retired"],
+      "properties": {
+        "request_id": {
+          "$ref": "#/$defs/RealtimeTtsUnitId"
+        },
+        "retired": {
+          "type": ["boolean", "null"],
+          "description": "True confirms frontend handoff and retirement of all original stages, including their execution and resources. False reports known in-flight work. Null reports unavailable, ambiguous, or unconfirmed evidence. A response must match the requested ID and cannot settle any other unit or generation."
+        }
+      }
+    },
+    "HttpRequest_observeRealtimeTtsRetirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {
+            "request_id": {
+              "$ref": "#/$defs/RealtimeTtsUnitId"
+            }
+          },
+          "required": ["request_id"],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": ["path"]
+    },
+    "HttpResponse_observeRealtimeTtsRetirement_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "cache-control": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "required": ["cache-control"],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/RealtimeTtsRetirement"
+        }
+      },
+      "required": ["headers", "body"]
+    },
+    "HttpResponse_observeRealtimeTtsRetirement_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["error"],
+          "properties": {
+            "error": {
+              "const": "Unauthorized"
+            }
+          }
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_observeRealtimeTtsRetirement_404": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    }
+  }
+}

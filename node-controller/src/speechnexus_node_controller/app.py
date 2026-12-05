@@ -145,6 +145,7 @@ def _runtime_driver(
                 engine_credentials=credentials,
                 settings=KubernetesRuntimeSettings(
                     namespace=namespace,
+                    kubernetes_node_name=settings.kubernetes_node_name,
                     pod_ready_timeout_seconds=settings.k8s_pod_ready_timeout_seconds,
                     poll_interval_seconds=settings.k8s_pod_poll_interval_seconds,
                     stop_grace_seconds=settings.stop_timeout_seconds,

@@ -1,9 +1,7 @@
 # The compute-plane node controller as a resident k3s workload.
 #
-# Rendered from the versioned variable sets rather than checked in with literal
-# values, exactly as `compose.yaml` is: `${CONTROLLER_IMAGE}` comes from
-# `deploy/cluster/versions.env`, the component token from the Secret the runbook
-# creates out of `.runtime/cluster/compute.env`. See `deploy/cluster/README.md`.
+# Render with render-controller.py using the node's compute configuration.
+# Component credentials are projected from the node's Secrets.
 #
 # This replaces the `controller` service in `compose.yaml`. Unlike that service
 # it mounts no container-daemon socket: with `RUNTIME=k8s` the driver creates
@@ -12,7 +10,7 @@
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: controller-state
+  name: controller-state${CONTROLLER_RESOURCE_SUFFIX}
   namespace: speechnexus
 spec:
   accessModes: ["ReadWriteOnce"]
@@ -25,23 +23,31 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: node-controller
+  name: node-controller${CONTROLLER_RESOURCE_SUFFIX}
   namespace: speechnexus
   labels:
-    app: speechnexus-node-controller
+    app: speechnexus-node-controller${CONTROLLER_RESOURCE_SUFFIX}
 spec:
   replicas: 1
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: speechnexus-node-controller
+      app: speechnexus-node-controller${CONTROLLER_RESOURCE_SUFFIX}
   template:
     metadata:
       labels:
-        app: speechnexus-node-controller
+        app: speechnexus-node-controller${CONTROLLER_RESOURCE_SUFFIX}
     spec:
       serviceAccountName: speechnexus-node-controller
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchFields:
+                  - key: metadata.name
+                    operator: In
+                    values: ["${CONTROLLER_NODE_NAME}"]
       # The gateway reaches the controller at loopback, exactly as it did when
       # this ran as a compose service, and that path is also what the bridge
       # tunnel forwards (18020 -> host 127.0.0.1:8022). Sharing the host network
@@ -64,7 +70,11 @@ spec:
             - name: SPEECHNEXUS_CONTROLLER_ENVIRONMENT
               value: production
             - name: SPEECHNEXUS_CONTROLLER_NODE_ID
-              value: node-megacube-1
+              value: "${CONTROLLER_NODE_ID}"
+            - name: SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
             # Loopback, same as the compose service: sharing the host network
             # namespace means the Pod can bind it, and nothing off-host can
             # reach it.
@@ -75,8 +85,14 @@ spec:
             - name: SPEECHNEXUS_CONTROLLER_COMPONENT_TOKEN
               valueFrom:
                 secretKeyRef:
-                  name: controller-component-token
+                  name: controller-component-token${CONTROLLER_RESOURCE_SUFFIX}
                   key: token
+            - name: SPEECHNEXUS_CONTROLLER_ENGINE_AUTH_ROOT_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: controller-engine-auth-root${CONTROLLER_RESOURCE_SUFFIX}
+                  key: root-key
+                  optional: true
             - name: SPEECHNEXUS_CONTROLLER_APPROVED_TEMPLATES_FILE
               value: /etc/speechnexus/approved-templates.json
             - name: SPEECHNEXUS_CONTROLLER_INTENT_STORE_PATH
@@ -138,9 +154,9 @@ spec:
       volumes:
         - name: approved-templates
           configMap:
-            name: controller-approved-templates
+            name: controller-approved-templates${CONTROLLER_RESOURCE_SUFFIX}
         - name: controller-state
           persistentVolumeClaim:
-            claimName: controller-state
+            claimName: controller-state${CONTROLLER_RESOURCE_SUFFIX}
         - name: tmp
           emptyDir: {}

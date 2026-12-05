@@ -1,0 +1,94 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: node-controller${CONTROLLER_RESOURCE_SUFFIX}
+  namespace: speechnexus
+spec:
+  template:
+    metadata:
+      labels:
+        speechnexus.io/runtime-delivery-https: "true"
+    spec:
+      # Only the controller may receive its Pod-management API credential.
+      automountServiceAccountToken: false
+      containers:
+        - name: controller
+          volumeMounts:
+            - name: controller-api-credentials
+              mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+              readOnly: true
+        - name: runtime-delivery-tls
+          image: ${CONTROLLER_RUNTIME_DELIVERY_PROXY_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["/bin/sh", "/etc/speechnexus-tls-proxy/start.sh"]
+          env:
+            - name: CONTROLLER_TLS_POD_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.podIP
+          ports:
+            - name: delivery-https
+              containerPort: 18443
+          readinessProbe:
+            tcpSocket:
+              port: delivery-https
+            periodSeconds: 5
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 101
+            runAsGroup: 101
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            seccompProfile:
+              type: RuntimeDefault
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          volumeMounts:
+            - name: controller-runtime-delivery-proxy
+              mountPath: /etc/speechnexus-tls-proxy
+              readOnly: true
+            - name: controller-runtime-delivery-tls
+              mountPath: /run/speechnexus-tls
+              readOnly: true
+            - name: controller-runtime-delivery-tmp
+              mountPath: /tmp
+      volumes:
+        - name: controller-api-credentials
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: token
+                  # Match the default ServiceAccount admission projection.
+                  expirationSeconds: 3607
+              - configMap:
+                  name: kube-root-ca.crt
+                  items:
+                    - key: ca.crt
+                      path: ca.crt
+              - downwardAPI:
+                  items:
+                    - path: namespace
+                      fieldRef:
+                        fieldPath: metadata.namespace
+        - name: controller-runtime-delivery-proxy
+          configMap:
+            name: controller-runtime-delivery-proxy
+        - name: controller-runtime-delivery-tls
+          secret:
+            secretName: controller-runtime-delivery-tls${CONTROLLER_RESOURCE_SUFFIX}
+            # The kubelet-owned Secret is visible only inside the non-root proxy.
+            defaultMode: 0444
+            items:
+              - key: tls.crt
+                path: tls.crt
+              - key: tls.key
+                path: tls.key
+        - name: controller-runtime-delivery-tmp
+          emptyDir:
+            sizeLimit: 16Mi

@@ -25,7 +25,12 @@ import pytest
 
 from speechnexus_backend import engine_readiness
 from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt
-from speechnexus_backend.speech.infrastructure import admission_sql, readiness_void_schema
+from speechnexus_backend.speech.infrastructure import (
+    admission_sql,
+    effective_readiness,
+    public_job_admission,
+    readiness_void_schema,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     READINESS_VOID_COLUMN_DEFINITIONS,
     READINESS_VOID_COLUMNS,
@@ -78,10 +83,12 @@ def test_the_report_and_admission_share_one_reading_of_which_void_applies() -> N
     # 一份等价逻辑。断言读源码里的 import 来源,比断言「行为相同」更直接:一旦谁把那段 SQL 抄进
     # 自己的模块,这条用例就红。
     shared_import = "from speechnexus_backend.speech.infrastructure.readiness_void_schema import"
-    for module in (engine_readiness, admission_sql):
+    projection = inspect.getsource(effective_readiness)
+    assert shared_import in projection
+    assert "latest_void_at_us_expression(" in projection
+    for module in (engine_readiness, admission_sql, public_job_admission):
         source = inspect.getsource(module)
-        assert shared_import in source, module.__name__
-        assert "latest_void_at_us_expression(" in source, module.__name__
+        assert "READINESS_PROJECTION_" in source, module.__name__
     assert (
         "from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt"
         in inspect.getsource(engine_readiness)

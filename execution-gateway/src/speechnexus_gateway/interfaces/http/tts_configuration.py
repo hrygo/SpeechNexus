@@ -1,8 +1,8 @@
-"""Authenticated observation of the configuration actually installed in the worker."""
+"""Authenticated observation of one installed TTS lane configuration."""
 
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Query, Request
 from fastapi.responses import JSONResponse
 from speechnexus_contracts.execution import parse
 
@@ -25,7 +25,8 @@ def create_tts_configuration_router(*, credential: ComponentCredential) -> APIRo
         }
         for code, description in {
             401: "Invalid component credential.",
-            503: "No configured TTS worker is running.",
+            422: "Invalid or repeated pool selector, or invalid correlation header.",
+            503: "The selected TTS lane configuration is unavailable.",
         }.items()
     }
 
@@ -46,17 +47,26 @@ def create_tts_configuration_router(*, credential: ComponentCredential) -> APIRo
     )
     async def get_tts_configuration_evidence(
         request: Request,
+        pool_id: Annotated[
+            Literal["tts-batch", "tts-realtime"],
+            Query(description="Select exactly one installed TTS lane."),
+        ] = "tts-batch",
         _request_id: Annotated[
             str | None, Header(alias="X-Request-ID", min_length=1, max_length=128)
         ] = None,
     ) -> JSONResponse:
-        configuration = request.app.state.tts_configuration_evidence
-        runtime = request.app.state.file_execution_runtime
-        if (
-            not isinstance(configuration, TtsConfigurationEvidence)
-            or runtime is None
-            or not runtime.running
-        ):
+        if len(request.query_params.getlist("pool_id")) > 1:
+            return control_response(
+                "invalid_execution_request", "The control request is invalid.", 422
+            )
+        if pool_id == "tts-realtime":
+            configuration = request.app.state.realtime_tts_configuration_evidence
+            running = request.app.state.realtime_tts_processor is not None
+        else:
+            configuration = request.app.state.tts_configuration_evidence
+            runtime = request.app.state.file_execution_runtime
+            running = runtime is not None and runtime.running
+        if not isinstance(configuration, TtsConfigurationEvidence) or not running:
             return control_response(
                 "control_store_unavailable",
                 "TTS configuration evidence is unavailable.",

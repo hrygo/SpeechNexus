@@ -15,14 +15,26 @@ databases).
 
 from __future__ import annotations
 
+import json
 import logging
+import ssl
+from pathlib import Path
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
+from speechnexus_backend import app as backend_app
 from speechnexus_backend.app import create_app
 from speechnexus_backend.settings import Settings
+from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
+    GatewayExecutionClient,
+)
+from speechnexus_backend.speech.infrastructure.gateway_realtime_stream import (
+    GatewayRealtimeStreamClient,
+)
 from speechnexus_backend.speech_runtime import build_speech
 from speechnexus_backend.transcription_runtime import build_transcription
 from tests.unit.backend.test_health import _settings
@@ -125,6 +137,177 @@ def test_a_non_api_role_refuses_every_identity_dsn(variable: str) -> None:
 
     with pytest.raises(ValueError, match="Configure an explicit API"):
         create_app(settings=settings)
+
+
+def test_enabled_realtime_asr_refuses_an_incomplete_deployment() -> None:
+    settings = _base(realtime_asr_enabled="true")
+    with pytest.raises(ValueError, match="SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL"):
+        create_app(settings=settings)
+
+    settings = _base(realtime_asr_enabled="true", realtime_session_database_url=SecretStr(DSN))
+    with pytest.raises(ValueError, match="SPEECHNEXUS_REALTIME_DEPLOYMENT_ID"):
+        create_app(settings=settings)
+
+    settings = _base(
+        realtime_asr_enabled="true",
+        realtime_session_database_url=SecretStr(DSN),
+        realtime_deployment_id="test-deployment",
+    )
+    with pytest.raises(ValueError, match="SPEECHNEXUS_REALTIME_ASR_RECIPE_FILE"):
+        create_app(settings=settings)
+
+
+@pytest.mark.parametrize(
+    ("role", "enabled", "binding"),
+    [
+        ("api", "false", {"id": "fixture-binding", "revision": "1"}),
+        ("scheduler", "false", {"id": "fixture-binding", "revision": "1"}),
+        ("api", "true", {"id": "fixture-binding"}),
+    ],
+)
+def test_realtime_sdk_defaults_require_the_asr_api_and_fixed_references(
+    role: str, enabled: str, binding: dict[str, str]
+) -> None:
+    settings = _base(
+        process_role=role,
+        realtime_asr_enabled=enabled,
+        realtime_asr_sdk_defaults={
+            "model": "fixture-asr",
+            "profile": {"id": "fixture-profile", "revision": "1"},
+            "binding": binding,
+        },
+    )
+    with pytest.raises(ValueError, match="SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS"):
+        create_app(settings=settings)
+
+
+@pytest.mark.parametrize(
+    ("shared_url", "override"),
+    [
+        ("https://gateway.example:8010", None),
+        ("http://127.0.0.1:8010", "https://realtime-gateway.example:8443"),
+        (None, "https://realtime-gateway.example:8443"),
+    ],
+)
+def test_api_assembles_both_realtime_gateway_transports_with_one_tls_origin(
+    shared_url: str | None, override: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    if override:
+        monkeypatch.setenv("SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL", override)
+    else:
+        monkeypatch.delenv("SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL", raising=False)
+    settings = Settings(
+        _env_file=None,
+        **_required_fields(),
+        realtime_asr_enabled="true",
+        execution_gateway_base_url=AnyHttpUrl(shared_url) if shared_url else None,
+        execution_gateway_component_credential=SecretStr("synthetic-component"),
+    )
+    runtime = Mock(
+        gateway_targets=(("gateway-test", "node-test"),),
+        deployment_id="deployment-test",
+    )
+    monkeypatch.setattr(backend_app, "RealtimeSessionRuntime", Mock(return_value=runtime))
+    http_factory = Mock(wraps=GatewayExecutionClient.from_settings)
+    stream_factory = Mock(wraps=GatewayRealtimeStreamClient.from_settings)
+    monkeypatch.setattr(GatewayExecutionClient, "from_settings", http_factory)
+    monkeypatch.setattr(GatewayRealtimeStreamClient, "from_settings", stream_factory)
+
+    with TestClient(create_app(settings=settings)) as client:
+        assert client.get("/healthz").status_code == 200
+
+    http_factory.assert_called_once()
+    stream_factory.assert_called_once()
+    http_settings = http_factory.call_args.args[0]
+    assert str(http_settings.execution_gateway_base_url) == f"{override or shared_url}/"
+    assert stream_factory.call_args.args[0] is http_settings
+    tls = http_factory.call_args.kwargs["ssl_context"]
+    assert tls is stream_factory.call_args.kwargs["ssl_context"]
+    assert tls.check_hostname and tls.verify_mode == ssl.CERT_REQUIRED
+    assert settings.execution_gateway_base_url == (AnyHttpUrl(shared_url) if shared_url else None)
+
+
+@pytest.mark.parametrize(
+    ("override", "invalid_ca", "error_key"),
+    [
+        ("http://127.0.0.1:8010", False, "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"),
+        ("https://realtime.example/private", False, "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"),
+        ("https://realtime-gateway.example", True, "SPEECHNEXUS_REALTIME_GATEWAY_CA_FILE"),
+    ],
+)
+def test_api_refuses_unsafe_realtime_gateway_configuration_even_with_a_valid_shared_origin(
+    override: str,
+    invalid_ca: bool,
+    error_key: str,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    settings = _base(
+        realtime_asr_enabled="true",
+        execution_gateway_base_url="https://gateway.example:8010",
+        execution_gateway_component_credential=SecretStr("synthetic-component"),
+        realtime_gateway_base_url=override,
+        realtime_gateway_ca_file=(tmp_path / "missing-ca.pem") if invalid_ca else None,
+    )
+    runtime = Mock(gateway_targets=(("gateway-test", "node-test"),))
+    monkeypatch.setattr(backend_app, "RealtimeSessionRuntime", Mock(return_value=runtime))
+
+    with pytest.raises(ValueError, match=error_key):
+        create_app(settings=settings)
+    runtime.open.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("second", "override", "enabled", "message"),
+    [
+        (None, None, "true", "missing approved Gateway placements: gateway-b@node-b"),
+        ({"host_node_id": "node-a"}, None, "true", "gateway-b@node-b"),
+        ({"origin": "http://gateway-b.example"}, None, "true", "unique HTTPS origins"),
+        ({"origin": "https://GATEWAY-A.example:443/"}, None, "true", "unique HTTPS origins"),
+        ({}, "https://legacy.example", "true", "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL"),
+        ({}, None, "false", "requires realtime sessions enabled"),
+    ],
+)
+def test_realtime_gateway_directory_requires_the_approved_placements(
+    second: dict[str, str] | None,
+    override: str | None,
+    enabled: str,
+    message: str,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    routes = [
+        {
+            "gateway_id": "gateway-a",
+            "host_node_id": "node-a",
+            "origin": "https://gateway-a.example",
+            "credential": "synthetic-component-a",
+        }
+    ]
+    if second is not None:
+        routes.append(
+            {
+                "gateway_id": "gateway-b",
+                "host_node_id": "node-b",
+                "origin": "https://gateway-b.example",
+                "credential": "synthetic-component-b",
+            }
+            | second
+        )
+    runtime = Mock(gateway_targets=(("gateway-a", "node-a"), ("gateway-b", "node-b")))
+    monkeypatch.setattr(backend_app, "RealtimeSessionRuntime", Mock(return_value=runtime))
+    settings = _base(
+        realtime_asr_enabled=enabled,
+        realtime_gateway_routes=SecretStr(json.dumps(routes)),
+        realtime_gateway_base_url=override,
+        execution_gateway_component_credential=SecretStr("synthetic-legacy") if override else None,
+    )
+
+    pattern = f"SPEECHNEXUS_REALTIME_GATEWAY_ROUTES.*{message}"
+    with pytest.raises(ValueError, match=pattern) as error:
+        create_app(settings=settings)
+
+    assert "synthetic-component-" not in str(error.value)
+    runtime.open.assert_not_called()
 
 
 def test_the_profile_writer_and_evidence_document_name_each_other() -> None:

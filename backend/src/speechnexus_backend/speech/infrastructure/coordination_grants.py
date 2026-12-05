@@ -19,8 +19,14 @@ from speechnexus_backend.speech.infrastructure.job_schema import checked_sql_nam
 from speechnexus_backend.speech.infrastructure.job_writer_columns import (
     COORDINATION_JOB_INSERT_COLUMNS,
 )
+from speechnexus_backend.speech.infrastructure.readiness_renewal_grants import (
+    readiness_renewal_reader_grant,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     READINESS_VOID_INSERT_COLUMNS,
+)
+from speechnexus_backend.speech.infrastructure.runtime_delivery_sql import (
+    RUNTIME_INTENT_DELIVERY_INSERT_COLUMNS,
 )
 
 DIMENSIONS = (
@@ -114,7 +120,7 @@ INSERT_COLUMNS: dict[str, tuple[str, ...]] = {
         "target_node_id",
         "intent_id",
     ),
-    "runtime_intent_deliveries": ("event_id", "delivery_phase", "created_at_us", "updated_at_us"),
+    "runtime_intent_deliveries": RUNTIME_INTENT_DELIVERY_INSERT_COLUMNS,
 }
 SPEECH_NARROW_SELECT = {
     "submit_intents": (
@@ -191,6 +197,7 @@ def coordination_runtime_grants(
     # gateway-only entry for deployments that grant the two sides separately.
     return (
         *grants,
+        readiness_renewal_reader_grant(schema, speech_role),
         *coordination_keyed_lock_grants(schema, speech_role),
         *coordination_keyed_lock_grants(schema, gateway_role),
         *release_guard_grants(schema, speech_role),

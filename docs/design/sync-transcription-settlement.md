@@ -158,8 +158,9 @@ worker 只扫描自己 `(gateway_id, host_node_id)` 的 root，因为它的组�
 
 worker 在调用释放前查询一次网关执行状态（`GatewayExecutionClient.query(submit_intent_id)`）。
 `QueryTtsTarget` 式的完整 target 不需要：root 只提供租约，`submit_intent_id` 从本租约唯一的
-`submit_intents` 行读取（结算身份已持有该列的 `SELECT`）。没有提交意图时没有可查询的原身份，
-直接调用释放；释放规则允许该分支，并会在租约已隔离时拒绝。查询结果只用于选择动作：
+`submit_intents` 行读取。准入事务先提交，Gateway 随后记录首次提交。在这段窗口内，仍可首次提交
+的租约由原请求持有。首次提交期限届满且账本仍无提交意图时，worker 将租约交给同一释放事务。
+该事务持锁复核提交账本，并保留隔离租约。已有提交时，查询结果用于选择动作：
 
 - `succeeded`/`failed`/`aborted`：尝试释放；释放规则按证据裁决，拒绝即 defer。
 - `unknown_quarantined`：不是终态，不尝试释放（§5）。
@@ -228,7 +229,7 @@ worker 在调用释放前查询一次网关执行状态（`GatewayExecutionClien
 | 批大小 | `SPEECHNEXUS_ASR_SETTLEMENT_BATCH_SIZE`，默认 32，范围 1–128 | 越界拒绝启动 |
 | `next_check_at_us` / `settled_at_us` | 数据库 `clock_timestamp()` | 不使用进程时间；defer 量等于一个扫描周期 |
 | `budget_released_at_us` | 释放事务提交前的数据库时间 | 规则要求不早于停止证据 `observed_at_us` |
-| `deadline_at_us` | 准入时冻结，租约上的原值 | 只作 `overdue_us` 运维读数，不作类别前置；**不参与释放授权**：迟到的成功仍必须归还容量 |
+| `deadline_at_us` | 准入时冻结，租约上的原值 | 无提交意图的租约到期后进入结算扫描。已有提交的租约按执行终态与停止证据结算 |
 
 结算周期是**容量可见性的上界**，不是授权的一部分：一个成功执行从网关落终态到 `held_slots` 下降，
 最坏多等一个扫描周期加一次释放事务。这个上界只在 worker 运行且 preflight 通过时成立；worker 没启动时

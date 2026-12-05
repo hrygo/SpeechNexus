@@ -22,8 +22,10 @@ import asyncio
 import hashlib
 import json
 import re
+import ssl
 import uuid
 from collections.abc import Mapping
+from datetime import datetime
 from typing import Any, Literal, cast
 from urllib.parse import quote, urlsplit
 
@@ -38,9 +40,12 @@ from speechnexus_contracts.execution_models import (
     ExecutionRecoveryStatusResponse,
     ExecutionStagingResultResponse,
     ExecutionStatusResponse,
+    RealtimeReadinessObservation,
+    RealtimeReadinessPool,
     SubmitExecutionRequest,
     SubmitExecutionResponse,
     TtsConfigurationEvidence,
+    TtsReadinessObservation,
 )
 from urllib3.response import BaseHTTPResponse
 
@@ -50,7 +55,9 @@ from speechnexus_backend.speech.domain.tts_settlement import AbortReason, TtsSet
 from speechnexus_backend.speech.infrastructure.assets_minio import _FixedOriginHTTP
 
 _SUBMIT_PATH = "/internal/v1/executions/submit"
+_REALTIME_PREPARE_PATH = "/internal/v1/executions/realtime/prepare"
 _EXECUTION_PATH = "/internal/v1/executions/"
+_REALTIME_EXECUTION_PATH = _EXECUTION_PATH + "realtime/"
 _IDENTIFIER = re.compile(r"^[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]$")
 _SHA256 = re.compile(r"sha256:[0-9a-f]{64}")
 _MAX_RESULT_BYTES = 4 * 1024 * 1024
@@ -180,6 +187,7 @@ class GatewayExecutionClient:
         max_retries: int,
         backoff_seconds: float,
         max_response_bytes: int = 1_048_576,
+        ssl_context: ssl.SSLContext | None = None,
         _transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         if not isinstance(credential, SecretStr) or not credential.get_secret_value():
@@ -195,6 +203,10 @@ class GatewayExecutionClient:
             or not 1024 <= max_response_bytes <= 4_194_304
         ):
             raise ValueError("Configure bounded execution-gateway timeouts and retries")
+        if ssl_context is not None and (
+            not ssl_context.check_hostname or ssl_context.verify_mode != ssl.CERT_REQUIRED
+        ):
+            raise ValueError("Configure a TLS context that verifies the execution-gateway peer")
         self._base_url = _base_url(base_url)
         self._credential = credential
         self._timeout = float(timeout_seconds)
@@ -206,6 +218,7 @@ class GatewayExecutionClient:
             follow_redirects=False,
             timeout=httpx.Timeout(self._timeout),
             transport=_transport,
+            verify=True if ssl_context is None else ssl_context,
         )
 
     @classmethod
@@ -213,6 +226,7 @@ class GatewayExecutionClient:
         cls,
         settings: Settings,
         *,
+        ssl_context: ssl.SSLContext | None = None,
         _transport: httpx.AsyncBaseTransport | None = None,
     ) -> GatewayExecutionClient:
         """Build from deployment settings; credentials stay in ``SecretStr``."""
@@ -228,6 +242,7 @@ class GatewayExecutionClient:
             max_retries=settings.execution_gateway_max_retries,
             backoff_seconds=settings.execution_gateway_backoff_seconds,
             max_response_bytes=settings.execution_gateway_max_response_bytes,
+            ssl_context=ssl_context,
             _transport=_transport,
         )
 
@@ -242,11 +257,33 @@ class GatewayExecutionClient:
 
     async def submit(self, request: SubmitExecutionRequest) -> SubmitExecutionResponse:
         """Persist one already-admitted execution; never retried by this client."""
+        return await self._submit_request(_SUBMIT_PATH, request)
+
+    async def prepare_realtime(self, request: SubmitExecutionRequest) -> SubmitExecutionResponse:
+        """Persist the original stage before opening; query by the same ID if uncertain."""
+        receipt = await self._submit_request(_REALTIME_PREPARE_PATH, request)
+        try:
+            deadline_matches = datetime.fromisoformat(receipt["deadline_at"]) == (
+                datetime.fromisoformat(request["deadline_at"])
+            )
+        except ValueError:
+            raise self._invalid_response() from None
+        if not deadline_matches or any(
+            receipt.get(name) != value
+            for name, value in request.items()
+            if name not in {"command", "deadline_at", "max_output_audio_ms"}
+        ):
+            raise self._invalid_response()
+        return receipt
+
+    async def _submit_request(
+        self, path: str, request: SubmitExecutionRequest
+    ) -> SubmitExecutionResponse:
         validated = parse("SubmitExecutionRequest", request)
         body = json.dumps(
             validated, ensure_ascii=False, separators=(",", ":"), allow_nan=False
         ).encode("utf-8")
-        payload = await self._send("POST", _SUBMIT_PATH, body=body, idempotent=False)
+        payload = await self._send("POST", path, body=body, idempotent=False)
         try:
             return parse("SubmitExecutionResponse", payload)
         except ValueError:
@@ -272,13 +309,53 @@ class GatewayExecutionClient:
             raise ValueError("Execution submission is not strict JSON") from None
         return await self._send("POST", _SUBMIT_PATH, body=encoded, idempotent=False)
 
-    async def query_tts_configuration_evidence(self) -> TtsConfigurationEvidence:
+    async def query_tts_configuration_evidence(
+        self, *, pool_id: Literal["tts-batch", "tts-realtime"] | None = None
+    ) -> TtsConfigurationEvidence:
         """Read the authenticated, schema-validated live gateway TTS configuration."""
-        payload = await self._send(
-            "GET", "/internal/v1/tts-configuration-evidence", body=None, idempotent=True
-        )
+        path = "/internal/v1/tts-configuration-evidence"
+        if pool_id is not None:
+            if pool_id not in ("tts-batch", "tts-realtime"):
+                raise ValueError("Invalid TTS configuration evidence pool")
+            path += "?pool_id=" + pool_id
+        payload = await self._send("GET", path, body=None, idempotent=True)
         try:
             return parse("TtsConfigurationEvidence", payload)
+        except ValueError:
+            raise self._invalid_response() from None
+
+    async def query_tts_readiness_observation(self) -> TtsReadinessObservation:
+        """Read a fresh native model-directory observation from the serving gateway."""
+        payload = await self._send(
+            "GET", "/internal/v1/tts-readiness-observation", body=None, idempotent=True
+        )
+        try:
+            return parse("TtsReadinessObservation", payload)
+        except ValueError:
+            raise self._invalid_response() from None
+
+    async def query_realtime_readiness_observation(
+        self, pool_id: RealtimeReadinessPool, *, instance_id: str | None = None
+    ) -> RealtimeReadinessObservation:
+        if pool_id not in ("asr-realtime", "tts-realtime"):
+            raise ValueError("Invalid realtime readiness pool")
+        path = f"/internal/v1/realtime-readiness-observation/{pool_id}"
+        if instance_id is not None:
+            path += "?instance_id=" + quote(_identifier(instance_id), safe="")
+        payload = await self._send(
+            "GET",
+            path,
+            body=None,
+            idempotent=True,
+            require_uncached=True,
+        )
+        try:
+            observation = parse("RealtimeReadinessObservation", payload)
+            if observation["pool_id"] != pool_id:
+                raise ValueError("Realtime readiness replied for another pool")
+            if instance_id is not None and observation["instance_id"] != instance_id:
+                raise ValueError("Realtime readiness replied for another instance")
+            return observation
         except ValueError:
             raise self._invalid_response() from None
 
@@ -291,9 +368,16 @@ class GatewayExecutionClient:
         except ValueError:
             raise self._invalid_response() from None
 
-    async def query_abort_recovery(self, submit_intent_id: str) -> ExecutionRecoveryStatusResponse:
+    async def query_abort_recovery(
+        self, submit_intent_id: str, *, realtime_only: bool = False
+    ) -> ExecutionRecoveryStatusResponse:
         """Read the original abort receipt without changing the legacy representation."""
-        path = _EXECUTION_PATH + quote(_identifier(submit_intent_id), safe="")
+        identity = quote(_identifier(submit_intent_id), safe="")
+        path = (
+            f"{_REALTIME_EXECUTION_PATH}{identity}/recovery"
+            if realtime_only
+            else _EXECUTION_PATH + identity
+        )
         payload = await self._send(
             "GET",
             path,
@@ -335,8 +419,9 @@ class GatewayExecutionClient:
         fencing_token: int,
         reason: str,
         wait_timeout_ms: int,
+        realtime_only: bool = False,
     ) -> ExecutionStatusResponse:
-        """Persist and recover one public-Job abort against its original identity."""
+        """Persist and recover one abort against its original execution identity."""
         submit_intent_id = _identifier(submit_intent_id)
         try:
             request = parse(
@@ -352,7 +437,8 @@ class GatewayExecutionClient:
         except ValueError:
             raise ValueError("Invalid abort request") from None
         body = json.dumps(request, separators=(",", ":"), allow_nan=False).encode("utf-8")
-        path = _EXECUTION_PATH + quote(submit_intent_id, safe="") + "/abort-intents"
+        prefix = _REALTIME_EXECUTION_PATH if realtime_only else _EXECUTION_PATH
+        path = prefix + quote(submit_intent_id, safe="") + "/abort-intents"
         payload = await self._send("POST", path, body=body, idempotent=False)
         try:
             response = parse("ExecutionStatusResponse", payload)
@@ -482,11 +568,14 @@ class GatewayExecutionClient:
         body: bytes | None,
         idempotent: bool,
         accept: str = "application/json",
+        require_uncached: bool = False,
     ) -> dict[str, Any]:
         attempts = self._max_retries + 1 if idempotent else 1
         for attempt in range(attempts):
             try:
-                return await self._attempt(method, path, body, accept=accept)
+                return await self._attempt(
+                    method, path, body, accept=accept, require_uncached=require_uncached
+                )
             except (GatewayConnectionError, GatewayTimeoutError, GatewayServerError) as error:
                 if attempt + 1 >= attempts or not self._retryable(error):
                     raise
@@ -500,7 +589,13 @@ class GatewayExecutionClient:
         return True
 
     async def _attempt(
-        self, method: str, path: str, body: bytes | None, *, accept: str = "application/json"
+        self,
+        method: str,
+        path: str,
+        body: bytes | None,
+        *,
+        accept: str,
+        require_uncached: bool,
     ) -> dict[str, Any]:
         headers = {
             "Authorization": "Bearer " + self._credential.get_secret_value(),
@@ -510,6 +605,8 @@ class GatewayExecutionClient:
         }
         if body is not None:
             headers["Content-Type"] = "application/json"
+        if require_uncached:
+            headers["Cache-Control"] = "no-store"
         sent = False
         try:
             async with asyncio.timeout(self._timeout):
@@ -527,6 +624,12 @@ class GatewayExecutionClient:
                                 status_code=status,
                             )
                         self._check_success_headers(response, raw, expected_media=accept)
+                        if require_uncached and (
+                            response.headers.get_list("Cache-Control") != ["no-store"]
+                            or response.headers.get_list("X-Request-ID")
+                            != [headers["X-Request-ID"]]
+                        ):
+                            raise self._invalid_response()
                         return _json_object(raw)
                     details = self._error_details(raw) if status >= 400 else None
                     if 400 <= status < 500:

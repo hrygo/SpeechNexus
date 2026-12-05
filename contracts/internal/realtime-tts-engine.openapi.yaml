@@ -1,0 +1,73 @@
+openapi: 3.1.0
+info:
+  title: SpeechNexus Managed Realtime TTS Engine Observation
+  version: 1.0.0
+  description: Read-only observation on the private generation-authenticated engine hop.
+security:
+  - generationBearer: []
+paths:
+  /v1/nexus/realtime-tts/units/{request_id}/retirement:
+    get:
+      operationId: observeRealtimeTtsRetirement
+      summary: Observe retirement of one original realtime TTS synthesis unit
+      description: >-
+        The owning Gateway queries its configured original instance generation with the
+        same credential as the original send. Repeating the read neither dispatches
+        synthesis nor releases a lease. A native SSE terminal event alone is insufficient.
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/RealtimeTtsUnitId'
+      responses:
+        '200':
+          description: Current observation for the requested original unit.
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RealtimeTtsRetirement'
+        '401':
+          description: Missing or incorrect instance generation credential.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [error]
+                properties:
+                  error:
+                    const: Unauthorized
+        '404':
+          description: Invalid request identity or generation-protected observation unavailable.
+components:
+  securitySchemes:
+    generationBearer:
+      type: http
+      scheme: bearer
+  schemas:
+    RealtimeTtsUnitId:
+      type: string
+      minLength: 68
+      maxLength: 68
+      pattern: '^rtt-[0-9a-f]{64}$'
+    RealtimeTtsRetirement:
+      type: object
+      additionalProperties: false
+      required: [request_id, retired]
+      properties:
+        request_id:
+          $ref: '#/components/schemas/RealtimeTtsUnitId'
+        retired:
+          type: [boolean, 'null']
+          description: >-
+            True confirms frontend handoff and retirement of all original stages,
+            including their execution and resources. False reports known in-flight work.
+            Null reports unavailable, ambiguous, or unconfirmed evidence. A response must
+            match the requested ID and cannot settle any other unit or generation.

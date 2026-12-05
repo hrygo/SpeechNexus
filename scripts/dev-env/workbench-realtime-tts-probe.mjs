@@ -29,6 +29,8 @@ const sessions = new Map(),
 const profile = { id: "profile-tts", revision: "1" },
   models = { tts: { id: "tts-demo", revision: "1" } },
   voice = { id: "voice-demo", revision: "1" };
+const creditProbeText = "<script>合成配音</script>\nUnicode 😀";
+const creditProbeCount = Array.from(creditProbeText).length;
 const descriptor = { encoding: "pcm_s16le", sample_rate_hz: 24000, channels: 1 };
 const config = { profile, models, voice, policy_revision: "1", catalog_revision: "1" };
 const limits = {
@@ -251,14 +253,15 @@ server.on("upgrade", (req, socket, head) => {
             s.utterance = value.utterance_id;
             s.text = "";
             s.seqText = 0;
+            s.starts = (s.starts ?? 0) + 1;
+            s.textCredit = s.starts === 1 ? creditProbeCount : 2000;
             const started = () =>
               send(s, "nexus.tts.started", {
                 utterance_id: s.utterance,
                 operation_id: `op-${s.utterance}`,
                 audio: descriptor,
-                text_credit: 2000,
+                text_credit: s.textCredit,
               });
-            s.starts = (s.starts ?? 0) + 1;
             if (s.starts === 2) {
               s.startedLater = started;
             } else started();
@@ -266,12 +269,15 @@ server.on("upgrade", (req, socket, head) => {
             assert.equal(value.utterance_id, s.utterance);
             if (value.type === "nexus.tts.append_text") {
               assert.equal(value.text_seq, ++s.seqText);
+              const length = Array.from(value.text).length;
+              assert(length <= s.textCredit);
+              s.textCredit -= length;
               s.text += value.text;
               send(s, "nexus.tts.text_ack", {
                 utterance_id: s.utterance,
                 operation_id: `op-${s.utterance}`,
                 accepted_through_text_seq: s.seqText,
-                text_credit: 2000,
+                text_credit: s.textCredit,
               });
             } else if (value.type === "nexus.tts.commit_text")
               assert.equal(value.through_text_seq, s.seqText);
@@ -425,10 +431,15 @@ try {
   await expect(page.getByTestId("tts-phase")).toHaveText("握手完成");
   await activate("开始一轮配音");
   await expect(page.getByRole("button", { name: "取消本轮并停止播放" })).toBeEnabled();
-  const text = "<script>合成配音</script>\nUnicode 😀";
-  await page.getByLabel("待追加文本", { exact: true }).fill(text);
+  const text = creditProbeText;
+  const prompt = page.getByLabel("待追加文本", { exact: true });
+  await prompt.fill(text + "x");
+  await expect(page.getByRole("button", { name: "追加这段文本", exact: true })).toBeDisabled();
+  await prompt.fill(text);
   await activate("追加这段文本");
   await expect(page.getByRole("button", { name: "冻结已确认前缀" })).toBeEnabled();
+  assert.equal(sessions.get("session-1").textCredit, 0);
+  assert.equal(commands.filter((c) => c.type === "nexus.tts.append_text").length, 1);
   await activate("冻结已确认前缀");
   await activate("结束文本输入");
   await expect(page.getByTestId("tts-received")).toHaveText("48000");

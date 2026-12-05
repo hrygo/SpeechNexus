@@ -29,6 +29,7 @@ from speechnexus_node_controller.infrastructure.kubernetes_runtime import (
 
 KUBERNETES_RUNTIME: Final = "k8s"
 _DNS_LABEL: Final = re.compile(r"[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?")
+_DNS_SUBDOMAIN: Final = r"^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
 
 
 class Settings(BaseSettings):
@@ -84,6 +85,7 @@ class Settings(BaseSettings):
     # created in the wrong namespace is a rejection, not a working engine.
     k8s_namespace: str | None = None
     k8s_service_account_name: str | None = None
+    kubernetes_node_name: str | None = Field(default=None, max_length=253, pattern=_DNS_SUBDOMAIN)
     # Pod readiness is transport health with its own wall-clock budget. The
     # calibrated value (measured cold load plus margin) lives with the driver that
     # spends it; this field only carries it into the process settings, so a
@@ -136,6 +138,11 @@ class Settings(BaseSettings):
         bound to one namespace and one ServiceAccount.
         """
         if self.runtime != KUBERNETES_RUNTIME:
+            if self.kubernetes_node_name is not None:
+                raise ValueError(
+                    "SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME requires "
+                    f"SPEECHNEXUS_CONTROLLER_RUNTIME={KUBERNETES_RUNTIME}"
+                )
             if self.k8s_namespace is not None or self.k8s_service_account_name is not None:
                 raise ValueError(
                     "SPEECHNEXUS_CONTROLLER_K8S_NAMESPACE and "

@@ -22,9 +22,12 @@ from speechnexus_gateway.domain.ports import (
 )
 from speechnexus_gateway.domain.recovery import whole_instance_stop_evidence
 from speechnexus_gateway.domain.submission import (
+    ExecutionCleanupPendingError,
     ExecutionState,
     InvalidExecutionRequestError,
     RecordStop,
+    StopEvidenceConflictError,
+    SubmissionIntent,
 )
 
 #: The frozen upper bound of one pass: a sweep is a bounded read, not a full table walk.
@@ -116,14 +119,39 @@ class ExecutionRecoveryService:
             if current.execution_state is not ExecutionState.UNKNOWN_QUARANTINED:
                 observed += 1
                 continue
-            stop = whole_instance_stop_evidence(
-                current, self._terminations.termination_evidence(current)
-            )
-            if stop is None:
+            if self.reconcile_termination(current):
+                closed += 1
+            else:
                 still_unknown += 1
-                continue
-            self._ledger.record_stop(RecordStop(stop, ExecutionState.ABORTED))
-            closed += 1
         return RecoverySweepReport(
             examined=examined, observed=observed, closed=closed, still_unknown=still_unknown
         )
+
+    def reconcile_termination(self, intent: SubmissionIntent) -> bool:
+        """Adopt the trusted generation's stop without first changing a live execution."""
+        identity = intent.identity
+        if (identity.gateway_id, identity.host_node_id) != (
+            self._ingress.gateway_id,
+            self._ingress.node_id,
+        ):
+            raise InvalidExecutionRequestError("execution belongs to another gateway or node")
+        if (
+            intent.dispatched_at is None
+            and intent.execution_state is not ExecutionState.UNKNOWN_QUARANTINED
+        ):
+            return False
+        stop = whole_instance_stop_evidence(intent, self._terminations.termination_evidence(intent))
+        if stop is None:
+            return False
+        try:
+            self._ledger.record_stop(RecordStop(stop, ExecutionState.ABORTED))
+        except ExecutionCleanupPendingError, StopEvidenceConflictError:
+            current = self._ledger.get(identity.submit_intent_id)
+            if (
+                current is None
+                or current.identity != identity
+                or current.request_digest != intent.request_digest
+                or not current.execution_state.is_terminal
+            ):
+                raise
+        return True

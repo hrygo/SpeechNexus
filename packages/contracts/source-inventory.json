@@ -36,19 +36,31 @@
     "version": null
   },
   "internal/execution-control.openapi.yaml": {
-    "sha256": "ac5a81048e75045cd86a01197873da5daded8d0f4b8fcdf21f7a8dbcea5d1f96",
-    "version": "0.4.0.dev1"
+    "sha256": "f2ddca426980817f85ecee6eec8895e00546480805d055081e8aeb944cfb4e89",
+    "version": "0.5.0.dev2"
   },
   "internal/execution-stream.schema.json": {
-    "sha256": "ae26a1834d3c119e672204c4ae7964170689bd0f0688c98de378b48be4a40bf4",
+    "sha256": "b667ba1f60aa3ec01f21df27e40c86086445d50ad782a3ee4bcc611371863c2f",
     "version": null
   },
   "internal/gateway-recovery.schema.json": {
     "sha256": "d1ddf832a4226ba0ccdb7575968d3be4d7bfb6c43e96cca123964f57662fd40b",
     "version": "1.0.0"
   },
+  "internal/managed-tts-readiness-renewal.schema.json": {
+    "sha256": "3f1176bf60e113b19597f33fe9d269ef41dd5584dfaac6613905154d7da89a86",
+    "version": "1"
+  },
+  "internal/realtime-tts-engine.openapi.yaml": {
+    "sha256": "3130c8c3343a357684388b867284562c0a3d885314a5b7d294b77d15d233a9d8",
+    "version": "1.0.0"
+  },
+  "internal/realtime-tts-qualification-probe.schema.json": {
+    "sha256": "3395c59a555bc17f59544bcdebfca43fa9b9b754696a119de2a4a7ee9a707314",
+    "version": null
+  },
   "internal/runtime-control.openapi.yaml": {
-    "sha256": "3f76d050f2877d4739d8eed338b4b9d35cb16728cdf925b50ce7dcc4caa290fb",
+    "sha256": "3accfeadbb380989e5a0c5e2b4b52325416b7ef19822d4a8a6dd0b67c493218b",
     "version": "0.1.0.dev1"
   },
   "internal/zero-dispatch.schema.json": {
@@ -76,7 +88,7 @@
     "version": null
   },
   "realtime-events.schema.json": {
-    "sha256": "760fcb579e89a529ef59be30fedbf338641e6d1f3aadca4bbd0dd7c5b004e1e0",
+    "sha256": "00bddf82b6175281a959ce9a8b0b4ee5f480b7ec22dcba651d777bda6ee18cca",
     "version": null
   },
   "scenario-profile.schema.json": {
@@ -136,7 +148,7 @@
     "version": null
   },
   "speech-openapi.yaml": {
-    "sha256": "876e8e86370598881a17af6ada4e861d2612f36bcbff601b7060577340ff1ed1",
+    "sha256": "62a6ba92d2a09c2d35026bc21584b7ff0fbec383b7ac0bfb160479254edcc497",
     "version": "0.1.0.dev18"
   },
   "voice-resource.schema.json": {

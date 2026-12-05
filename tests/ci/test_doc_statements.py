@@ -134,20 +134,10 @@ class DocumentedCapabilityGuardTests(unittest.TestCase):
     def test_the_old_prd_route_claim_turns_red(self) -> None:
         self._rewrite(
             PRD,
-            (
-                "公开 Job 路由已装配七个操作：创建（`POST /v1/nexus/jobs`）、"
-                "列表（`GET /v1/nexus/jobs`）、读取（`GET /v1/nexus/jobs/{job_id}`）、"
-                "取消（`POST /v1/nexus/jobs/{job_id}/cancellations`）、"
-                "重试（`POST /v1/nexus/jobs/{job_id}/retries`）、SSE 事件流"
-                "（`GET /v1/nexus/jobs/{job_id}/events`）与准入就绪报告"
-                "（`GET /v1/nexus/jobs/admission-readiness`，字面量段注册在 `{job_id}` 之前），"
-                "注册在 `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py:870` 起，"
-                "并由 `backend/src/speechnexus_backend/app.py:837` 装配进应用；"
-                "取消、重试与事件流另有隔离 PG 与真实 TCP 测试，这些路由尚未在参考部署上实际调用。"
-            ),
+            "公开 Job 路由已装配七个操作",
             OLD_PRD_CLAIM,
         )
-        self._assert_red("public-job-routes-prd")
+        self._assert_red("仅装配创建")
 
     def test_the_old_terminal_writer_claim_turns_red(self) -> None:
         text = (self.root / DEPLOY_README).read_text(encoding="utf-8")

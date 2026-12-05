@@ -37,6 +37,7 @@ from speechnexus_backend.speech.application.admission import AdmissionService, A
 from speechnexus_backend.speech.domain.admission import (
     AdmissionIdentity,
     AdmitRecipe,
+    ApprovedAdmissionRecipe,
     ApprovedStage,
     StageAllocation,
 )
@@ -83,7 +84,7 @@ pytestmark = pytest.mark.integration
 class AdmissionDatabase:
     runtime: RuntimeDatabase = field(repr=False)
     port: AdmissionTransactions = field(repr=False)
-    command: AdmitRecipe = field(repr=False)
+    command: AdmitRecipe[ApprovedAdmissionRecipe] = field(repr=False)
     admission_role: str | None = None
     admission_pool: SpeechPool | None = None
 
@@ -202,7 +203,9 @@ def test_original_replay_does_not_consult_new_policy_or_owner(
     assert admission.snapshot() == before
 
 
-def _fresh(command: AdmitRecipe, suffix: str, *, operation_id: str | None = None) -> AdmitRecipe:
+def _fresh(
+    command: AdmitRecipe[ApprovedAdmissionRecipe], suffix: str, *, operation_id: str | None = None
+) -> AdmitRecipe[ApprovedAdmissionRecipe]:
     request = command.request
     identity = AdmissionIdentity(
         operation_id or request.identity.operation_id + suffix, request.identity.attempt_id + suffix
@@ -225,7 +228,9 @@ def _fresh(command: AdmitRecipe, suffix: str, *, operation_id: str | None = None
     )
 
 
-def _second_runtime(admission: AdmissionDatabase) -> tuple[AdmitRecipe, AdmitRecipe]:
+def _second_runtime(
+    admission: AdmissionDatabase,
+) -> tuple[AdmitRecipe[ApprovedAdmissionRecipe], AdmitRecipe[ApprovedAdmissionRecipe]]:
     runtime = admission.runtime
     db = runtime.foundation.database
     db.query(
@@ -687,7 +692,7 @@ def test_actual_commit_then_lost_ack_queries_original_without_new_resources(
     assert admission.snapshot() == committed
 
 
-def _discrete_runtime(admission: AdmissionDatabase) -> AdmitRecipe:
+def _discrete_runtime(admission: AdmissionDatabase) -> AdmitRecipe[ApprovedAdmissionRecipe]:
     runtime = admission.runtime
     db = runtime.foundation.database
     plan = replace(

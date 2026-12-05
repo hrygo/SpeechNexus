@@ -10,7 +10,8 @@ import math
 import re
 import secrets
 import wave
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import AbstractAsyncContextManager, AsyncExitStack, nullcontext
 from dataclasses import dataclass, fields
 from pathlib import Path
 from typing import Any
@@ -35,6 +36,7 @@ _MAX_RESPONSE_BYTES = 1024 * 1024
 _MAX_EVENT_BYTES = 65536
 _MAX_TEXT_BYTES = 65536
 _MAX_EVENTS = 8192
+_GUARDED_HEADER_TIMEOUT_SECONDS = 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -131,7 +133,12 @@ class _TranscriptStream:
     def _clip_ms(self) -> int:
         return round(len(self._audio.pcm16) / 2 * 1000 / 16000)
 
-    def push(self, chunk: bytes) -> None:
+    @property
+    def text(self) -> str:
+        return "".join(self._text)
+
+    def push(self, chunk: bytes) -> Iterator[bool]:
+        """Parse in wire order and report whether each completed event added text."""
         self._total_bytes += len(chunk)
         if self._total_bytes > _MAX_RESPONSE_BYTES:
             raise _limit()
@@ -143,14 +150,15 @@ class _TranscriptStream:
                 raise _limit()
             if not line:
                 if self._data:
-                    self._event(b"\n".join(self._data))
-                self._data.clear()
-                self._event_bytes = 0
+                    updated = self._event(b"\n".join(self._data))
+                    self._data.clear()
+                    self._event_bytes = 0
+                    yield updated
             elif line.startswith(b":"):
                 continue
             elif line.startswith(b"data:") and not self.done:
                 data = line[5:].removeprefix(b" ")
-                self._event_bytes += len(data)
+                self._event_bytes += len(data) + bool(self._data)
                 if self._event_bytes > _MAX_EVENT_BYTES:
                     raise _limit()
                 self._data.append(data)
@@ -159,7 +167,7 @@ class _TranscriptStream:
         if len(self._buffer) > _MAX_EVENT_BYTES:
             raise _limit()
 
-    def _event(self, data: bytes) -> None:
+    def _event(self, data: bytes) -> bool:
         self._events += 1
         if self._events > _MAX_EVENTS:
             raise _limit()
@@ -167,7 +175,7 @@ class _TranscriptStream:
             if self._finish is None or self._tokens is None:
                 raise _invalid()
             self.done = True
-            return
+            return False
         try:
             document = json.loads(data, object_pairs_hook=_unique_object, parse_constant=_nonfinite)
         except ValueError, UnicodeError, RecursionError:
@@ -200,16 +208,16 @@ class _TranscriptStream:
                     completion_tokens=completion,
                 )
             self._tokens = completion
-            return
+            return False
         if len(choices) != 1 or self._finish is not None or usage is not None:
             raise _invalid()
         choice = choices[0]
         if not isinstance(choice, dict) or not isinstance(choice.get("delta"), dict):
             raise _invalid()
         content = choice["delta"].get("content")
-        if content is not None:
-            if not isinstance(content, str):
-                raise _invalid()
+        if content is not None and not isinstance(content, str):
+            raise _invalid()
+        if content:
             try:
                 self._text_bytes += len(content.encode("utf-8"))
             except UnicodeError:
@@ -222,6 +230,7 @@ class _TranscriptStream:
             if finish not in ("stop", "length"):
                 raise _invalid()
             self._finish = finish
+        return bool(content)
 
     def result(self) -> AsrText:
         if not self.done or self._tokens is None or self._buffer or self._data:
@@ -236,7 +245,7 @@ class _TranscriptStream:
             return AsrText(
                 self._audio.request_id,
                 "transcribe-" + self._audio.request_id,
-                "".join(self._text),
+                self.text,
                 self._tokens,
                 self._policy.digest,
                 language=self._language,
@@ -454,6 +463,10 @@ class VllmAsrRecognizer:
     def binding_revision_id(self) -> str:
         return self._endpoint.binding_revision_id
 
+    @property
+    def served_model(self) -> str:
+        return self._endpoint.served_model
+
     def validate_execution_target(self, target: AsrExecutionTarget) -> None:
         if self._endpoint.execution_target is None or self._endpoint.execution_target != target:
             raise ValueError("configured native ASR generation does not match the admitted target")
@@ -461,9 +474,48 @@ class VllmAsrRecognizer:
     async def transcribe(
         self, audio: AsrAudio, policy: AsrPolicy, *, cancelled: Callable[[], bool]
     ) -> AsrText:
-        if cancelled():
-            raise AsrCallError(AsrFailure.CANCELLED, request_may_have_run=False)
+        return await self._transcribe(audio, policy, cancelled=cancelled, on_preview=None)
+
+    async def transcribe_segment(
+        self,
+        audio: AsrAudio,
+        policy: AsrPolicy,
+        *,
+        cancelled: Callable[[], bool],
+        on_preview: Callable[[str], Awaitable[None]],
+        send_guard: Callable[[], AbstractAsyncContextManager[None]] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> AsrText:
+        """Emit cumulative provisional text while the segment's terminal SSE is pending."""
+        return await self._transcribe(
+            audio,
+            policy,
+            cancelled=cancelled,
+            on_preview=on_preview,
+            send_guard=send_guard,
+            timeout_seconds=timeout_seconds,
+        )
+
+    async def _transcribe(
+        self,
+        audio: AsrAudio,
+        policy: AsrPolicy,
+        *,
+        cancelled: Callable[[], bool],
+        on_preview: Callable[[str], Awaitable[None]] | None,
+        send_guard: Callable[[], AbstractAsyncContextManager[None]] | None = None,
+        timeout_seconds: float | None = None,
+    ) -> AsrText:
         started = False
+        timeout = policy.timeout_seconds
+        if timeout_seconds is not None:
+            timeout = min(timeout, timeout_seconds)
+
+        def ensure_active() -> None:
+            if cancelled():
+                raise AsrCallError(AsrFailure.CANCELLED, request_may_have_run=started)
+
+        ensure_active()
 
         async def call() -> AsrText:
             nonlocal started
@@ -476,35 +528,49 @@ class VllmAsrRecognizer:
             }
             if self._endpoint.bearer_token is not None:
                 headers["Authorization"] = "Bearer " + self._endpoint.bearer_token
-            async with self._httpx.AsyncClient(
-                base_url=self._endpoint.base_url,
-                timeout=self._httpx.Timeout(policy.timeout_seconds, connect=5),
-                trust_env=False,
-                follow_redirects=False,
-                transport=self._transport,
-            ) as client:
-                started = True
-                async with client.stream(
-                    "POST", "/v1/audio/transcriptions", headers=headers, content=body
-                ) as response:
-                    echoed = response.headers.get("x-request-id")
-                    correlation_ok = echoed == audio.request_id or (
-                        echoed is None and not self._endpoint.require_correlation_echo
+            async with (
+                self._httpx.AsyncClient(
+                    base_url=self._endpoint.base_url,
+                    timeout=self._httpx.Timeout(timeout, connect=5),
+                    trust_env=False,
+                    follow_redirects=False,
+                    transport=self._transport,
+                ) as client,
+                AsyncExitStack() as response_scope,
+            ):
+                guard = send_guard() if send_guard is not None else nullcontext()
+                header_timeout = _GUARDED_HEADER_TIMEOUT_SECONDS if send_guard is not None else None
+                async with guard, asyncio.timeout(header_timeout):
+                    ensure_active()
+                    started = True
+                    response = await response_scope.enter_async_context(
+                        client.stream(
+                            "POST", "/v1/audio/transcriptions", headers=headers, content=body
+                        )
                     )
-                    if (
-                        response.status_code != 200
-                        or not correlation_ok
-                        or response.headers.get("content-type", "").split(";")[0]
-                        != "text/event-stream"
-                        or response.headers.get("content-encoding", "identity") != "identity"
-                    ):
-                        raise _invalid()
-                    parser = _TranscriptStream(audio, self._endpoint, policy)
-                    async for chunk in response.aiter_bytes(chunk_size=4096):
-                        parser.push(chunk)
-                        if parser.done:
-                            break
-                    return parser.result()
+                echoed = response.headers.get("x-request-id")
+                correlation_ok = echoed == audio.request_id or (
+                    echoed is None and not self._endpoint.require_correlation_echo
+                )
+                if (
+                    response.status_code != 200
+                    or not correlation_ok
+                    or response.headers.get("content-type", "").split(";")[0] != "text/event-stream"
+                    or response.headers.get("content-encoding", "identity") != "identity"
+                ):
+                    raise _invalid()
+                parser = _TranscriptStream(audio, self._endpoint, policy)
+                # Segment previews must parse a short event as soon as it arrives.
+                chunk_size = 4096 if on_preview is None else None
+                async for chunk in response.aiter_bytes(chunk_size=chunk_size):
+                    for updated in parser.push(chunk):
+                        if updated and on_preview is not None:
+                            ensure_active()
+                            await on_preview(parser.text)
+                            ensure_active()
+                    if parser.done and on_preview is None:
+                        break
+                return parser.result()
 
         async def cancellation() -> None:
             # The synchronous execution owner exposes a polling hook, not an asyncio event.
@@ -514,12 +580,14 @@ class VllmAsrRecognizer:
         work = asyncio.create_task(call())
         cancel = asyncio.create_task(cancellation())
         try:
-            async with asyncio.timeout(policy.timeout_seconds):
+            async with asyncio.timeout(timeout):
                 done, _ = await asyncio.wait((work, cancel), return_when=asyncio.FIRST_COMPLETED)
                 if cancel in done:
                     await cancel
                     raise AsrCallError(AsrFailure.CANCELLED, request_may_have_run=started)
-                return await work
+                result = await work
+                ensure_active()
+                return result
         except TimeoutError:
             raise AsrCallError(AsrFailure.DEADLINE_EXCEEDED, request_may_have_run=started) from None
         except self._httpx.HTTPError:

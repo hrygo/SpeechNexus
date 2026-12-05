@@ -14,6 +14,8 @@ from speechnexus_backend.speech.domain.capacity import (
 from speechnexus_backend.speech.domain.jobs import CreateJob
 from speechnexus_backend.speech.domain.owners import (
     MAX_VERSION,
+    REALTIME_ASR_POOL,
+    REALTIME_TTS_POOL,
     OwnerAuthority,
     OwnerRejectedError,
     PoolOwnership,
@@ -22,6 +24,7 @@ from speechnexus_backend.speech.domain.owners import (
 from speechnexus_backend.speech.domain.owners import (
     identity as validate_pool_identity,
 )
+from speechnexus_backend.speech.domain.public_jobs import canonical_digest
 from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt
 from speechnexus_backend.speech.domain.runtime_intents import (
     ApprovedRuntimePlan,
@@ -37,6 +40,8 @@ from speechnexus_backend.speech.domain.runtime_observations import (
     RuntimeObservation,
     VerifiedRuntimeReadiness,
 )
+
+_MAX_ADMISSION_STAGES = 64
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,7 +116,7 @@ class AdmissionRequest:
             raise ValueError("Invalid admission service class")
         if not isinstance(self.authorities, tuple) or not 1 <= len(self.authorities) <= 6:
             raise ValueError("Admission requires a bounded immutable set of authorities")
-        if not isinstance(self.stages, tuple) or not 1 <= len(self.stages) <= 64:
+        if not isinstance(self.stages, tuple) or not 1 <= len(self.stages) <= _MAX_ADMISSION_STAGES:
             raise ValueError("Admission requires a bounded immutable complete stage set")
         if (self.job.operation_id, self.job.attempt_id) != (
             self.identity.operation_id,
@@ -203,7 +208,7 @@ class ApprovedAdmissionRecipe:
             raise ValueError("Invalid approved admission class")
         if (
             not isinstance(self.stages, tuple)
-            or not 1 <= len(self.stages) <= 64
+            or not 1 <= len(self.stages) <= _MAX_ADMISSION_STAGES
             or len({s.stage_id for s in self.stages}) != len(self.stages)
             or not isinstance(self.quota_dimensions, frozenset)
             or not self.quota_dimensions
@@ -221,16 +226,92 @@ class ApprovedAdmissionRecipe:
 
 
 @dataclass(frozen=True, slots=True)
-class AdmitRecipe:
+class ApprovedDuplexAdmissionRecipe:
+    """Two separately approved realtime recipes reserved as one attempt.
+
+    The attempt header projects the ASR binding and manifest. Each stage keeps
+    the exact runtime plan from its own component approval.
+    """
+
+    asr: ApprovedAdmissionRecipe
+    tts: ApprovedAdmissionRecipe
+
+    def __post_init__(self) -> None:
+        for component, pool_id in ((self.asr, REALTIME_ASR_POOL), (self.tts, REALTIME_TTS_POOL)):
+            if (
+                not isinstance(component, ApprovedAdmissionRecipe)
+                or component.service_class != "realtime"
+                or any(
+                    stage.runtime_plan.service_class != "realtime"
+                    or stage.runtime_plan.binding.pool_id != pool_id
+                    for stage in component.stages
+                )
+            ):
+                raise ValueError("Duplex admission requires approved realtime ASR and TTS stages")
+        if (self.asr.policy_revision_id, self.asr.quota_dimensions) != (
+            self.tts.policy_revision_id,
+            self.tts.quota_dimensions,
+        ):
+            raise ValueError("Duplex admission requires one shared quota policy")
+        stages = self.stages
+        if len(stages) > _MAX_ADMISSION_STAGES or len({s.stage_id for s in stages}) != len(stages):
+            raise ValueError("Duplex admission requires a bounded set of distinct stage identities")
+
+    @property
+    def binding_revision_id(self) -> str:
+        return self.asr.binding_revision_id
+
+    @property
+    def manifest_id(self) -> str:
+        return self.asr.manifest_id
+
+    @property
+    def recipe_digest(self) -> str:
+        return canonical_digest(
+            {
+                "kind": "duplex_realtime",
+                "asr_recipe_digest": self.asr.recipe_digest,
+                "tts_recipe_digest": self.tts.recipe_digest,
+            }
+        )
+
+    @property
+    def policy_revision_id(self) -> str:
+        return self.asr.policy_revision_id
+
+    @property
+    def service_class(self) -> str:
+        return self.asr.service_class
+
+    @property
+    def stages(self) -> tuple[ApprovedStage, ...]:
+        return self.asr.stages + self.tts.stages
+
+    @property
+    def admission_expires_at_us(self) -> int:
+        return min(self.asr.admission_expires_at_us, self.tts.admission_expires_at_us)
+
+    @property
+    def quota_dimensions(self) -> frozenset[str]:
+        return self.asr.quota_dimensions
+
+
+type ApprovedRecipe = ApprovedAdmissionRecipe | ApprovedDuplexAdmissionRecipe
+
+
+@dataclass(frozen=True, slots=True)
+class AdmitRecipe[Recipe: ApprovedRecipe = ApprovedRecipe]:
     request: AdmissionRequest
     business_command: OriginalBusinessCommand = field(repr=False)
-    approved_recipe: ApprovedAdmissionRecipe
+    approved_recipe: Recipe
 
     def __post_init__(self) -> None:
         if (
             not isinstance(self.request, AdmissionRequest)
             or not isinstance(self.business_command, OriginalBusinessCommand)
-            or not isinstance(self.approved_recipe, ApprovedAdmissionRecipe)
+            or not isinstance(
+                self.approved_recipe, (ApprovedAdmissionRecipe, ApprovedDuplexAdmissionRecipe)
+            )
         ):
             raise ValueError("Admission requires explicit trusted server context")
         if self.request.job.request_digest != self.business_command.request_digest:
@@ -311,11 +392,14 @@ class AdmissionRuntime:
     #: 这一实例代次最近一次被显式作废的时刻(#1286),没有作废行时为 ``None``。它不由收据自己
     #: 携带:作废是收据之外的事实,写进收据文档就必须重签整张收据,而重签需要节点配合。
     readiness_voided_at_us: int | None = None
+    readiness_renewed_at_us: int | None = None
 
     def __post_init__(self) -> None:
         integer(self.batch_slots)
         if self.readiness_voided_at_us is not None:
             integer(self.readiness_voided_at_us)
+        if self.readiness_renewed_at_us is not None:
+            integer(self.readiness_renewed_at_us, minimum=1)
         if self.batch_slots > self.instance.held_slots + self.instance.quarantined_slots:
             raise AdmissionStateInvalidError(
                 instance_id=self.instance.instance_id,
@@ -517,10 +601,16 @@ def require_live_authority(
             )
         except RuntimeRejectedError as error:
             raise AdmissionRejectedError(error.code) from None
-        if (
-            runtime.instance.ready_at_us is None
-            or not runtime.readiness.verified_at_us <= runtime.instance.ready_at_us <= now_us
-        ):
+        ready_at_us = runtime.instance.ready_at_us
+        renewed_at_us = runtime.readiness_renewed_at_us
+        if renewed_at_us is not None:
+            if (
+                ready_at_us is None
+                or not ready_at_us < renewed_at_us == runtime.readiness.verified_at_us
+            ):
+                raise AdmissionRejectedError("reconciliation_required")
+            ready_at_us = renewed_at_us
+        if ready_at_us is None or not runtime.readiness.verified_at_us <= ready_at_us <= now_us:
             raise AdmissionRejectedError("reconciliation_required")
 
 

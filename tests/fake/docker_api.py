@@ -30,6 +30,8 @@ class FakeContainer:
     exit_code: int | None = None
     addresses: tuple[str, ...] = ("172.18.0.2",)
     memory_peak_bytes: int | None = None
+    started_at: str | None = None
+    restarting: bool = False
 
 
 @dataclass
@@ -47,6 +49,7 @@ class FakeDockerEngine:
     fail_remove: bool = False
     fail_remove_and_keep: bool = False
     daemon_unavailable: bool = False
+    started_at: str | None = None
 
     def __post_init__(self) -> None:
         self.containers: dict[str, FakeContainer] = {}
@@ -109,6 +112,7 @@ class FakeDockerEngine:
         container.status = "running"
         container.running = True
         container.exit_code = None
+        container.started_at = self.started_at
 
     def inspect_container(self, container_id: str) -> ContainerState | None:
         self._require_available()
@@ -174,4 +178,6 @@ class FakeDockerEngine:
             command=container.command,
             environment=tuple(merged),
             image_id=container.image_id,
+            started_at=container.started_at,
+            restarting=container.restarting,
         )

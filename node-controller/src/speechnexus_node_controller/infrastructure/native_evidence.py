@@ -3,34 +3,11 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import os
-from dataclasses import asdict
 from pathlib import Path
-from typing import Any
 
-from speechnexus_node_controller.domain.templates import ApprovedRuntimeTemplate
-
-
-def _digest(value: object) -> str:
-    encoded = json.dumps(
-        value, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False
-    ).encode()
-    return "sha256:" + hashlib.sha256(encoded).hexdigest()
-
-
-def _normalize(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {key: _normalize(item) for key, item in value.items()}
-    if isinstance(value, (set, frozenset)):
-        return sorted(_normalize(item) for item in value)
-    if isinstance(value, (list, tuple)):
-        return [_normalize(item) for item in value]
-    return value
-
-
-def template_digest(template: ApprovedRuntimeTemplate) -> str:
-    return _digest({"format": "speechnexus-template-v1", "template": _normalize(asdict(template))})
+from speechnexus_node_controller.domain.native_evidence import runtime_document_digest
+from speechnexus_node_controller.domain.native_evidence import template_digest as template_digest
 
 
 def controller_artifact_digest() -> str:
@@ -65,4 +42,4 @@ def controller_artifact_digest() -> str:
         entries.append(
             [path.relative_to(root).as_posix(), hashlib.sha256(path.read_bytes()).hexdigest()]
         )
-    return _digest({"format": "speechnexus-controller-python-v1", "files": entries})
+    return runtime_document_digest({"format": "speechnexus-controller-python-v1", "files": entries})

@@ -38,6 +38,9 @@ from tests.unit.gateway.test_file_asr_command import CapturingRecognizer
 from speechnexus_backend.speech.infrastructure.gateway_abort_intent_schema import (
     gateway_binding_barrier_grants,
 )
+from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+    gateway_realtime_fence_grants,
+)
 from speechnexus_gateway.app import create_app
 from speechnexus_gateway.application.command_dispatch import OriginalCommandDispatch
 from speechnexus_gateway.application.execution_inputs import FileExecutionInputs
@@ -95,7 +98,10 @@ def original(foundation: Foundation, admin: Minio, bucket: str) -> SubmitRequest
             "(kind,object_id,revision,revision_id,updated_at_us) "
             "VALUES ('binding','asr-synthetic','1','binding-test',1)"
         )
-        for statement in gateway_binding_barrier_grants(db.schema, foundation.gateway_role):
+        for statement in (
+            *gateway_binding_barrier_grants(db.schema, foundation.gateway_role),
+            *gateway_realtime_fence_grants(db.schema, foundation.gateway_role),
+        ):
             db.query(statement)
     command, _ = upload_command(admin, bucket)
     command["audio"]["storage"]["workspace_id"] = "workspace-test"

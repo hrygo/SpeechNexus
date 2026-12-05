@@ -61,11 +61,54 @@ select
 
 不加 `--execute` 时，命令仍可执行准入并返回 `qualification=pending`，不会执行探针或写资格批准；`--approval-id` 必须配合 `--execute`。已分类的非 unknown 准入结果返回退出码 `4`，unknown 或执行阶段异常返回 `5`。输入处理阶段的部分异常返回 `2`，但 `--issue` 可能已在此前提交授权，因此任何未明确完成的运行都须核对原授权和准入身份，再按原输入恢复，不能仅凭退出码认定没有持久化。
 
+签发和新准入按同一规则检查目标代次的有效就绪收据。首次 READY 观察保留原生认证和镜像、模板、控制器摘要。已由控制器与 Gateway 双源证据续证的受管实例，使用同一 prepare、绑定和 fencing 的最新有效续证时间判定五分钟取证窗口。已作废的收据、过期的续证、错代次或停止中的实例均拒绝。资格 writer 通过 `qualification_readiness_reader_grants` 读取续证投影、作废时间及当前池 fencing 和有效期所需的列。
+
 执行证据检查要求原提交已成功，持久身份与授权一致，并读取匹配的 `engine_terminal_response`：执行停止和资源释放均为真。版本固定的 WAV 必须是完整、未压缩的 24 kHz 单声道 PCM16，帧数与持久生成采样数一致且不超过冻结上限；文件字节数也受原计划上限约束。这些检查针对该次执行，不证明整实例停止或租约已结算。
 
 当前受控入口要求使用已核验的源码 checkout：离线模型检查复用 `scripts/dev-env/verify-file-asr-artifacts.py`，当次验证文件 SHA-256 为 `44c92419824c1382fcf8847135c7f39ee18de8b2b9beeb7fd4d054b023185587`，使用时须核对实际版本。脚本缺失时检查失败关闭；当前 wheel 不包含此脚本，不能作为已完成的 wheel 部署交付。隔离 PostgreSQL 的组件测试使用合成模型文件、合成网关及终止证据，不证明真实物理资格；后续真实引擎的受控探测及范围见[2026-11-03 窗口记录](../archive/audits/2026-11-03-controlled-tts-prepare.md)。
 
 controller 制品摘要是受信不可变部署前提下的磁盘 Python 源或安装制品清单摘要，不证明已加载字节码、依赖或整个镜像。网关证据仅反映认证后读取时的 live policy 和映射，不代表 GPU 健康或声音资格。
+
+### 受管实时 PCM 取证
+
+`speechnexus-run-realtime-tts-qualification` 在私有作用域为 `tts-realtime` 采集独立运行证据。
+目标必须有受审发布报告、有效来源批准、当前代次的原生就绪和可准入的常驻预算。
+每份授权固定 installation、来源、发布绑定、实例代次、fencing、原 session/connection
+以及两条文本事件的摘要。完整 PCM 和收到首个非静音完整帧后取消分别使用独立授权。
+
+- `--issue` 使用资格 writer，输入是权限仅供 owner 的授权、recipe、模板和控制器清单原件，
+  以及模型 pin、模型目录、manifest、report 和 scenario。命令经目标 Gateway 的私有 TLS 地址
+  核对实时策略，并在事务中核对相同代次的就绪证据。
+- `--execute` 使用 `SPEECHNEXUS_REALTIME_QUALIFICATION_ADMISSION_DATABASE_URL` 和
+  `SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL`。批准在普通预算准入的原事务中消耗，
+  Gateway 只接收固定文本和选定的提交方式。两种模式都要求非空 24 kHz 单声道 PCM16、
+  原请求的原生退役和原租约归还。命令返回样本数、摘要、首帧时延及原停止和结算身份。
+- `--observe` 使用 `SPEECHNEXUS_REALTIME_QUALIFICATION_OBSERVER_DATABASE_URL` 直接见证同一条
+  TLS 流。观察者核对持久的原授权、连接回执、提交、停止和归还，再保存样本数、摘要和原身份。
+  成功回执可按原授权重读，重读只需观察身份。
+  已消耗的授权缺少可信观察时返回 `probe_pcm_observation_unknown`。
+- `--approve` 使用 `SPEECHNEXUS_QUALIFICATION_WRITER_DATABASE_URL`。传入 `--approval-id`、
+  `--authorization-file`（完整 PCM）、`--cancel-authorization-file` 和 `--recipe-file`，
+  以及原 `--pin-file`、`--manifest-file`、`--report-file` 和 `--scenario-file`。
+  审批对照两份独立观察、原停止回执和租约、同一音色 revision、实例代次及 fencing，并复核
+  当前受管就绪、来源批准和发布原件。结果未知时用相同参数重读原批准。资格覆盖英语、
+  24 kHz PCM、分段交付和固定探针文本所及的字符上限。
+- 独立发布者通过 `speechnexus-publish-builtin-voice` 发布该批准。发布和正式实时准入均复核
+  完整 PCM 与首帧后取消的原停止、归还及现役实例 fencing。代次或 fencing 变更后重新取证。
+  与同步 TTS 共存时，为实时绑定发布单独的公开音色 ID，保留文件 TTS 原音色 head。
+- 结果未知时，以原授权文件和原 recipe 运行 `--status` 查询原会话、提交、租约和停止证据。
+  正在清理的会话继续按原身份结算，重复执行只查询原回执。
+
+受管实时 PCM 使用 `0091_realtime_pcm_observations` 的观察账本。迁移成功后使用
+`deploy/cluster/provision-roles.py` 的 `--realtime-qualification-probe-only` 和
+`--realtime-qualification-observer-only` 安装独立探针准入和观察登录，已存在时追加
+`--grants-only` 重放。观察身份可追加独立观察。
+使用 `--realtime-pcm-evidence-grants-only` 在同一事务内为现有
+`sn_qualification_writer` 和 `sn_builtin_voice_publisher` 重放取证授权。
+该命令要求两个登录已存在，分别调用 `managed_realtime_pcm_approval_grants` 和
+`builtin_publisher_grants`。公开会话身份重放 `--realtime-session-only --grants-only`。
+现有 Gateway 角色随发布重放私有 profile 的列级读取权限。
+实时池的正式容量与受管实例就绪后，按顺序取证、审批、发布并启用公开通道。
 
 ## 外部托管引擎的 operator 声明资格
 

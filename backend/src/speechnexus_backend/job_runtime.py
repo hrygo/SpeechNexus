@@ -6,12 +6,14 @@ import logging
 import threading
 import uuid
 
+from speechnexus_backend.pool_diagnostics import PoolDiagnostics
 from speechnexus_backend.settings import Settings
 from speechnexus_backend.speech.application.deletions import SpeechDeletions
 from speechnexus_backend.speech.application.job_cancellation import CancellationCapacity
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.application.voice_drafts import VoiceDrafts
 from speechnexus_backend.speech.application.voice_publications import VoicePublications
+from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 from speechnexus_backend.speech.domain.job_prerequisites import ADMISSION_DSN
 from speechnexus_backend.speech.infrastructure.artifacts_minio import MinioArtifactRemoval
 from speechnexus_backend.speech.infrastructure.assets_minio import MinioAssetObjects
@@ -322,16 +324,9 @@ _ADMISSION_DSN_BLANK = ADMISSION_DSN.detail
 _PUBLICATION_SUBJECT = "Voice publisher"
 
 
-class _PoolDiagnostics(logging.Filter):
+class _PoolDiagnostics(PoolDiagnostics):
     def __init__(self, pool_name: str) -> None:
-        super().__init__()
-        self._pool_name = pool_name
-
-    def filter(self, record: logging.LogRecord) -> bool:
-        if self._pool_name in record.getMessage():
-            record.msg, record.args = "Public Job connection unavailable", ()
-            record.exc_info = record.exc_text = record.stack_info = None
-        return True
+        super().__init__(pool_name, "Public Job connection unavailable")
 
 
 class _SplitJobDatabaseError(ValueError):
@@ -348,6 +343,8 @@ class JobRuntime:
         if settings.job_writer_database_url is None or settings.process_role != "api":
             raise ValueError("Configure an explicit API public Job writer identity")
         self._settings = settings
+        raw_kinds = settings.job_dispatch_kinds
+        self._dispatch_kinds = None if raw_kinds is None else parse_dispatch_kinds(raw_kinds)
         self._pool: SpeechPool | None = None
         self._admission_pool: SpeechPool | None = None
         self._publisher_pool: SpeechPool | None = None
@@ -444,9 +441,11 @@ class JobRuntime:
                         timeout_seconds=self._settings.job_transaction_timeout_seconds,
                     ).release_sync
                 )
-                self.jobs = PublicJobs(adapter, adapter)
+                self.jobs = PublicJobs(adapter, adapter, dispatch_kinds=self._dispatch_kinds)
                 deletion_store = PostgresDeletionPlans(
-                    pool, timeout_seconds=self._settings.job_transaction_timeout_seconds
+                    pool,
+                    timeout_seconds=self._settings.job_transaction_timeout_seconds,
+                    deployment_id=self._settings.realtime_deployment_id,
                 )
                 try:
                     missing_grants = deletion_store.missing_privileges()
@@ -463,7 +462,9 @@ class JobRuntime:
                         ", ".join(missing_grants),
                     )
                 deletion_executions = PostgresDeletionExecutions(
-                    pool, timeout_seconds=self._settings.job_transaction_timeout_seconds
+                    pool,
+                    timeout_seconds=self._settings.job_transaction_timeout_seconds,
+                    deployment_id=self._settings.realtime_deployment_id,
                 )
                 try:
                     execution_missing = deletion_executions.missing_privileges()

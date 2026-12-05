@@ -118,12 +118,13 @@ NODE_CONTRACT_TESTS = (
     ),
 )
 
-# Other browser consumers use the *_browser.py convention. These two modules
+# Other browser consumers use the *_browser.py convention. These modules
 # additionally run self-contained Chromium probes against the production bundle.
 BROWSER_PROBE_MODULES = frozenset(
     {
         "tests/integration/test_workbench_orphan_probes.py",
         "tests/integration/test_workbench_realtime_synthetic_probes.py",
+        "tests/integration/test_realtime_duplex_public_stream_pg.py",
     }
 )
 

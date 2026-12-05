@@ -7,6 +7,7 @@ only place the documented namespace appears in a URL. These tests drive it with
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from pathlib import Path
@@ -160,6 +161,57 @@ def test_a_pod_without_a_uid_is_refused_instead_of_observed(tmp_path: Path) -> N
     )
     with api, pytest.raises(KubernetesApiError, match="no uid"):
         api.get_pod("engine-instance-asr-1-1")
+
+
+@pytest.mark.parametrize("engine_state", ["running", "waiting"])
+def test_pod_identity_comes_from_the_named_engine_container(
+    tmp_path: Path, engine_state: str
+) -> None:
+    payload = _pod_payload()
+    payload["status"]["containerStatuses"] = [
+        {
+            "name": "sidecar",
+            "imageID": "sha256:" + "b" * 64,
+            "containerID": "containerd://sidecar",
+            "state": {"running": {"startedAt": "2026-12-02T01:00:00Z"}},
+        },
+        {
+            "name": "engine",
+            "imageID": "sha256:" + "c" * 64,
+            "containerID": "containerd://current-engine",
+            "state": {engine_state: {"startedAt": "2026-12-02T02:00:00Z"}},
+        },
+    ]
+    api = KubernetesApi(
+        settings=_settings(tmp_path), transport=httpx.MockTransport(_respond(payload))
+    )
+    with api:
+        pod = api.get_pod("engine-instance-asr-1-1")
+    assert pod is not None
+    assert pod.image_id == "sha256:" + "c" * 64
+    assert pod.container_id == (
+        "containerd://current-engine" if engine_state == "running" else None
+    )
+    assert pod.container_started_at == (
+        "2026-12-02T02:00:00Z" if engine_state == "running" else None
+    )
+    assert pod.exit_code is None
+
+
+def test_bounded_pod_read_times_out_while_the_response_is_open(tmp_path: Path) -> None:
+    class SlowBody(httpx.AsyncByteStream):
+        async def __aiter__(self) -> Any:
+            yield b'{"apiVersion":"v1",'
+            await asyncio.sleep(1)
+            pytest.fail("the response outlived the bound")
+
+    async def server(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        return httpx.Response(200, stream=SlowBody())
+
+    api = KubernetesApi(settings=_settings(tmp_path), transport=httpx.MockTransport(server))
+    with api, pytest.raises(KubernetesUnavailableError, match="TimeoutError"):
+        api.get_pod("engine-instance-asr-1-1", timeout_seconds=0.02)
 
 
 def test_a_credential_for_another_service_account_is_refused_at_construction(

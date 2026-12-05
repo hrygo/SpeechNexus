@@ -104,9 +104,12 @@ def test_the_default_configuration_assembles_the_docker_driver(tmp_path: Path) -
         store.close()
 
 
+@pytest.mark.parametrize("node_name", [None, "compute-1.example"])
 def test_selecting_kubernetes_assembles_the_cluster_driver(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, node_name: str | None
 ) -> None:
+    if node_name is not None:
+        monkeypatch.setenv("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME", node_name)
     monkeypatch.setattr(app_module, "KubernetesApi", _StubKubernetesApi)
     monkeypatch.setattr(
         app_module,
@@ -120,6 +123,7 @@ def test_selecting_kubernetes_assembles_the_cluster_driver(
     try:
         assert isinstance(service, NodeRuntimeControlService)
         assert isinstance(service._runtime, KubernetesNodeRuntime)
+        assert service._runtime._settings.kubernetes_node_name == node_name
         assert isinstance(api, _StubKubernetesApi)
     finally:
         api.close()

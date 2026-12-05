@@ -15,20 +15,26 @@ from speechnexus_backend.speech.application.deletions import (
 )
 from speechnexus_backend.speech.domain.deletion import (
     DeletionIdempotencyConflictError,
+    DeletionLedgerConfigurationError,
     DeletionPlan,
     DeletionPlanConfigurationError,
     DeletionPlanUnavailableError,
     DeletionReferenceUnsupportedError,
     DeletionTarget,
+    DeletionTargetNotFoundError,
     DeletionTargetUnsupportedError,
     Dependency,
     canonical_bytes,
+    digest,
     plan_digest,
 )
 from speechnexus_backend.speech.infrastructure.deletion_plan_schema import (
     DELETION_PLANS,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
+    REALTIME_TTS_SNAPSHOT_KEY,
+)
 from speechnexus_portable_sql.clock import now_us
 from speechnexus_portable_sql.transaction import insert_if_absent, is_savepoint_control
 from speechnexus_portable_sql.vendor import Jsonb, PoolClosed, PoolTimeout, TooManyRequests, psycopg
@@ -138,6 +144,7 @@ def snapshot_target(
     workspace_id: str,
     target: DeletionTarget,
     *,
+    deployment_id: str | None = None,
     exclusive: bool = False,
 ) -> PlanSnapshot | None:
     """Read the pinned target under the shared workspace -> target lock order.
@@ -150,7 +157,14 @@ def snapshot_target(
     if target.kind == "asset":
         return asset_snapshot(reader, workspace_id, target, exclusive=exclusive)
     if target.kind == "operation_content":
-        return job_snapshot(reader, workspace_id, target, exclusive=exclusive)
+        if not lock_workspace(reader, workspace_id):
+            return None
+        job = job_snapshot(reader, workspace_id, target, exclusive=exclusive)
+        if job is not None or deployment_id is None:
+            return job
+        return _realtime_tts_snapshot(
+            reader, deployment_id, workspace_id, target, exclusive=exclusive
+        )
     if target.kind == "artifact":
         return artifact_snapshot(reader, workspace_id, target, exclusive=exclusive)
     if target.kind == "voice_revision":
@@ -232,8 +246,6 @@ def job_snapshot(
     *,
     exclusive: bool = False,
 ) -> PlanSnapshot | None:
-    if not lock_workspace(reader, workspace_id):
-        return None
     rows = reader.rows(
         "SELECT j.job_id, j.workspace_id, j.status_version, j.request_digest, j.state "
         "FROM speech_jobs AS j "
@@ -312,6 +324,66 @@ def job_snapshot(
             ],
         },
     )
+
+
+def _realtime_tts_snapshot(
+    reader: DeletionRows,
+    deployment_id: str,
+    workspace_id: str,
+    target: DeletionTarget,
+    *,
+    exclusive: bool,
+) -> PlanSnapshot | None:
+    # The Gateway-owned projection reads only metadata. Confirmation also takes
+    # pool → lease → submit locks so a late writer cannot change the pinned scope.
+    try:
+        rows = reader.rows(
+            "SELECT speech_realtime_tts_deletion_facts(?, ?, ?, ?) AS facts",
+            (deployment_id, workspace_id, target.resource_id, exclusive),
+        )
+    except psycopg.errors.UndefinedFunction, psycopg.errors.InsufficientPrivilege:
+        error = DeletionLedgerConfigurationError if exclusive else DeletionPlanConfigurationError
+        raise error("realtime TTS deletion facts are not provisioned") from None
+    if len(rows) != 1:
+        raise _unavailable()
+    facts = rows[0]["facts"]
+    if facts is None:
+        return None
+    if (
+        not isinstance(facts, dict)
+        or not isinstance(facts.get("already_redacted"), bool)
+        or not isinstance(facts.get("eligible"), bool)
+    ):
+        raise _unavailable()
+    if facts["already_redacted"] or (facts["eligible"] and facts.get("submit_intent_id") is None):
+        return None
+    try:
+        current = DeletionTarget(
+            "speech",
+            "operation_content",
+            target.resource_id,
+            _number(facts["target_revision"], "realtime operation revision"),
+        )
+        target_digest = digest(facts["target_digest"])
+    except KeyError, ValueError:
+        raise _unavailable() from None
+    dependencies = () if facts["eligible"] else (Dependency(current, "active_execution", "blocks"),)
+    return PlanSnapshot(current, dependencies, target_digest, {REALTIME_TTS_SNAPSHOT_KEY: facts})
+
+
+def require_realtime_deletion_scope(
+    content_snapshot: dict[str, Any], *, deployment_id: str | None, workspace_id: str
+) -> None:
+    if REALTIME_TTS_SNAPSHOT_KEY not in content_snapshot:
+        return
+    facts = content_snapshot[REALTIME_TTS_SNAPSHOT_KEY]
+    if not isinstance(facts, dict):
+        raise _unavailable()
+    if deployment_id is None or (facts.get("deployment_id"), facts.get("workspace_id")) != (
+        deployment_id,
+        workspace_id,
+    ):
+        raise DeletionTargetNotFoundError
 
 
 def artifact_snapshot(
@@ -518,10 +590,13 @@ class _Transaction:
         connection: psycopg.Connection[dict[str, Any]],
         deadline: float,
         workspace_id: str,
+        *,
+        deployment_id: str | None = None,
     ) -> None:
         self._connection = connection
         self._deadline = deadline
         self._workspace_id = workspace_id
+        self._deployment_id = deployment_id
 
     def rows(self, statement: str, args: tuple[object, ...] = ()) -> list[dict[str, Any]]:
         remaining = self._deadline - time.monotonic()
@@ -578,16 +653,21 @@ class _Transaction:
 
     def replay(self, key_digest: str) -> PlanReceipt | None:
         rows = self.rows(
-            f"SELECT {_PLAN_COLUMNS}, intent_digest FROM {DELETION_PLANS} "
+            f"SELECT {_PLAN_COLUMNS}, intent_digest, content_snapshot FROM {DELETION_PLANS} "
             "WHERE workspace_id = ? AND idempotency_key_digest = ?",
             (self._workspace_id, key_digest),
         )
         if not rows:
             return None
+        require_realtime_deletion_scope(
+            rows[0]["content_snapshot"],
+            deployment_id=self._deployment_id,
+            workspace_id=self._workspace_id,
+        )
         return PlanReceipt(cast(str, rows[0]["intent_digest"]), plan_from_row(rows[0]))
 
     def snapshot(self, target: DeletionTarget, mode: str) -> PlanSnapshot | None:
-        return snapshot_target(self, self._workspace_id, target)
+        return snapshot_target(self, self._workspace_id, target, deployment_id=self._deployment_id)
 
     def save(
         self,
@@ -637,26 +717,25 @@ class _Transaction:
         )
         # The unique key makes the winner authoritative: a concurrent request
         # with the same key either replays it (same intent) or conflicts.
-        stored = self.rows(
-            f"SELECT {_PLAN_COLUMNS}, intent_digest FROM {DELETION_PLANS} "
-            "WHERE workspace_id = ? AND idempotency_key_digest = ?",
-            (self._workspace_id, key_digest),
-        )
-        if not stored:
+        stored = self.replay(key_digest)
+        if stored is None:
             raise _unavailable()
-        if stored[0]["intent_digest"] != intent_digest:
+        if stored.intent_digest != intent_digest:
             raise DeletionIdempotencyConflictError
-        return plan_from_row(stored[0])
+        return stored.plan
 
 
 class PostgresDeletionPlans:
     """Bounded transactions over the public Job writer identity."""
 
-    def __init__(self, pool: SpeechPool, *, timeout_seconds: float = 3) -> None:
+    def __init__(
+        self, pool: SpeechPool, *, timeout_seconds: float = 3, deployment_id: str | None = None
+    ) -> None:
         if type(timeout_seconds) not in (int, float) or not 0 < timeout_seconds <= 30:
             raise ValueError("Deletion plan transactions require bounded deadlines")
         self._pool = pool
         self._timeout = timeout_seconds
+        self._deployment_id = deployment_id
 
     def missing_privileges(self) -> tuple[str, ...]:
         """Probe the route's own authority without opening a plan transaction."""
@@ -674,7 +753,9 @@ class PostgresDeletionPlans:
                 self._pool.connection(timeout=self._timeout) as connection,
                 connection.transaction(),
             ):
-                transaction = _Transaction(connection, deadline, workspace_id)
+                transaction = _Transaction(
+                    connection, deadline, workspace_id, deployment_id=self._deployment_id
+                )
                 missing = transaction.missing_privileges()
                 if missing:
                     raise DeletionPlanConfigurationError(

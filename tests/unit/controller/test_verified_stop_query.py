@@ -93,7 +93,9 @@ async def test_verified_query_is_read_only_and_returns_the_original_proof(
     assert (len(engine.stopped), len(engine.removed)) == calls
 
 
-@pytest.mark.parametrize("phase", ["missing", "ready", "exit-only", "legacy-success"])
+@pytest.mark.parametrize(
+    "phase", ["missing", "ready", "exit-only", "legacy-success", "exit-status-missing"]
+)
 async def test_missing_incomplete_and_legacy_proofs_return_no_stop_fact(
     native: tuple[NodeRuntimeControlService, SqliteIntentStore, FakeDockerEngine],
     settings: Settings,
@@ -105,23 +107,32 @@ async def test_missing_incomplete_and_legacy_proofs_return_no_stop_fact(
     if phase == "exit-only":
         engine.fail_remove_and_keep = True
         assert service.submit_intent(STOP).intent.intent_state is RuntimeIntentState.QUARANTINED
-    if phase == "legacy-success":
+    if phase in ("legacy-success", "exit-status-missing"):
         legacy = NodeRuntimeControlService(
             node_id=SAMPLE_NODE_ID,
             templates=ApprovedTemplateRegistry((build_template(),)),
             store=store,
             stop_checkpoints=store,
-            runtime=ScriptedNodeRuntime(),
+            runtime=ScriptedNodeRuntime(exit_code=None if phase == "exit-status-missing" else 0),
         )
-        assert legacy.submit_intent(STOP).intent.intent_state is RuntimeIntentState.SUCCEEDED
+        stopped = legacy.submit_intent(STOP).intent
+        assert stopped.intent_state is RuntimeIntentState.SUCCEEDED
         assert store.get_stop_checkpoint(STOP) is None
+        if phase == "exit-status-missing":
+            evidence = stopped.stop_evidence
+            assert evidence is not None and evidence.runtime_container_id is not None
+            target = store.save_stop_checkpoint(StopCheckpoint(STOP, evidence.runtime_container_id))
+            exited = store.save_stop_checkpoint(replace(target, exited_at=evidence.verified_at))
+            store.save_stop_checkpoint(replace(exited, released_at=evidence.verified_at))
     before = store.list_for_instance(SAMPLE_INSTANCE_ID)
+    checkpoint = store.get_stop_checkpoint(STOP)
     calls = (len(engine.stopped), len(engine.removed))
     async with _client(settings, service) as client:
         response = await client.get(PATH, headers=HEADERS)
     assert response.status_code == 404, response.text
     assert response.json()["error"]["code"] == "runtime_intent_not_found"
     assert store.list_for_instance(SAMPLE_INSTANCE_ID) == before
+    assert store.get_stop_checkpoint(STOP) == checkpoint
     assert (len(engine.stopped), len(engine.removed)) == calls
 
 

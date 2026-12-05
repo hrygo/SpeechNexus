@@ -124,6 +124,65 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RuntimeControlErrorResponse"
+  /internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation:
+    get:
+      operationId: getRuntimeContinuityObservation
+      summary: Verify live continuity of the managed speech process that originally became ready
+      description: |
+        A fresh, read-only check of the same native process and approved model for
+        file TTS or either managed realtime pool. The
+        original qualification observation is replayed unchanged, alongside the exact
+        private model alias matched in the authenticated directory. A successful check
+        is point-in-time node evidence for the coordinator, which separately verifies
+        its current ownership, fencing, gateway reachability and readiness authority.
+      parameters:
+        - $ref: "#/components/parameters/NodeIdPath"
+        - $ref: "#/components/parameters/IntentIdPath"
+        - $ref: "#/components/parameters/XRequestIdHeader"
+      responses:
+        "200":
+          description: The original observation with a fresh node verification time.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+            Cache-Control:
+              schema:
+                type: string
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeContinuityObservationResponse"
+        "401":
+          description: "Missing or invalid component credential."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeControlErrorResponse"
+        "404":
+          description: "No recorded intent."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeControlErrorResponse"
+        "409":
+          description: "Target node mismatch or the original intent is ineligible at this node's current lifecycle head."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeControlErrorResponse"
+        "422":
+          description: "Invalid identity."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeControlErrorResponse"
+        "503":
+          description: "Live continuity could not be verified. Stable code: `runtime_controller_unavailable`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RuntimeControlErrorResponse"
   /internal/v1/nodes/{node_id}/instance-intents/{intent_id}:
     get:
       operationId: getRuntimeInstanceIntent
@@ -988,6 +1047,27 @@ components:
                 const: succeeded
               observed_instance_state:
                 const: ready
+    RuntimeContinuityObservationResponse:
+      type: object
+      additionalProperties: false
+      required: [observation, proof_kind, served_model, verified_at]
+      properties:
+        observation:
+          allOf:
+            - $ref: "#/components/schemas/RuntimeQualificationObservationResponse"
+            - required: [native_runtime_evidence]
+              properties:
+                native_runtime_evidence:
+                  type: object
+        proof_kind:
+          const: vllm_native_model_directory_v1
+        served_model:
+          $ref: "execution-control.openapi.yaml#/components/schemas/NativeReadinessObservation/properties/served_model"
+          description: Exact private model alias matched in the authenticated model directory.
+        verified_at:
+          type: string
+          format: date-time
+          description: Node time after the bounded authenticated catalog read and the final process identity check.
     ObservedNodeInstanceFact:
       type: object
       additionalProperties: false

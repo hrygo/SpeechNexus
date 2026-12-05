@@ -34,6 +34,7 @@ from speechnexus_backend.speech.domain.operator_attestation import (
     OperatorAttestationError,
     TrustDeclaration,
 )
+from speechnexus_backend.speech.domain.owners import REALTIME_TTS_POOL
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
 )
@@ -73,13 +74,17 @@ class _PoolDiagnostics(logging.Filter):
         return True
 
 
-def _gateway_evidence() -> dict[str, object]:
+def _gateway_evidence(*, realtime: bool = False) -> dict[str, object]:
     """Read the authenticated live gateway TTS mapping; never a typed claim."""
 
     async def read() -> dict[str, object]:
         gateway = GatewayExecutionClient.from_settings(Settings())
         try:
-            return dict(await gateway.query_tts_configuration_evidence())
+            return dict(
+                await gateway.query_tts_configuration_evidence(
+                    pool_id=REALTIME_TTS_POOL if realtime else None
+                )
+            )
         finally:
             await gateway.aclose()
 
@@ -229,7 +234,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except OSError, ValueError, TypeError, KeyError, OverflowError:
         parser.exit(2, "invalid attestation configuration or input\n")
     try:
-        gateway = _gateway_evidence()
+        modes = request.capabilities.get("modes")
+        gateway = _gateway_evidence(realtime=isinstance(modes, list) and "chunked" in modes)
     except Exception:
         print("error: gateway_policy_evidence_unavailable", file=sys.stderr)
         return 4

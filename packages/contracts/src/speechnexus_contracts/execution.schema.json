@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "ExecutionContracts",
-  "x-nexus-bindings-version": "0.4.0.dev1",
+  "x-nexus-bindings-version": "0.5.0.dev2",
   "x-nexus-entrypoints": [
     "SubmitExecutionRequest",
     "SubmitExecutionResponse",
@@ -18,7 +18,9 @@
     "ExecutionAudioMetadata",
     "ExecutionAudioStagingResult",
     "ExecutionAudioStagingResultResponse",
-    "TtsConfigurationEvidence"
+    "TtsConfigurationEvidence",
+    "TtsReadinessObservation",
+    "RealtimeReadinessObservation"
   ],
   "$defs": {
     "SubmitExecutionRequest": {
@@ -2878,6 +2880,87 @@
           "format": "date-time"
         }
       }
+    },
+    "TtsReadinessObservation": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NativeReadinessObservation"
+        },
+        {
+          "properties": {
+            "pool_id": {
+              "const": "tts-batch"
+            }
+          }
+        }
+      ]
+    },
+    "NativeReadinessObservation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pool_id",
+        "target_node_id",
+        "gateway_id",
+        "instance_id",
+        "instance_generation",
+        "binding_revision_id",
+        "served_model",
+        "verified_at",
+        "proof_kind"
+      ],
+      "properties": {
+        "pool_id": {
+          "$ref": "#/$defs/PoolId"
+        },
+        "target_node_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "gateway_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "instance_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "instance_generation": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "binding_revision_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "served_model": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$"
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Gateway time after the authenticated directory read succeeds."
+        },
+        "proof_kind": {
+          "const": "vllm_gateway_model_directory_v1"
+        }
+      }
+    },
+    "RealtimeReadinessObservation": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/NativeReadinessObservation"
+        },
+        {
+          "properties": {
+            "pool_id": {
+              "$ref": "#/$defs/RealtimeReadinessPool"
+            }
+          }
+        }
+      ]
+    },
+    "RealtimeReadinessPool": {
+      "type": "string",
+      "enum": ["asr-realtime", "tts-realtime"]
     }
   },
   "anyOf": [
@@ -2928,6 +3011,12 @@
     },
     {
       "$ref": "#/$defs/TtsConfigurationEvidence"
+    },
+    {
+      "$ref": "#/$defs/TtsReadinessObservation"
+    },
+    {
+      "$ref": "#/$defs/RealtimeReadinessObservation"
     }
   ]
 }

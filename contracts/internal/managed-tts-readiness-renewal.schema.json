@@ -1,0 +1,41 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Managed speech readiness renewal record",
+  "description": "The immutable coordination command saved with a managed readiness renewal. The intent identifies the original prepare and expected predecessor. The two observations come from authenticated node and gateway reads. The receipt time uses the earlier observation and both must match the same approved model and current generation.",
+  "x-nexus-version": "1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["record_version", "intent", "node", "gateway"],
+  "properties": {
+    "record_version": { "const": 1 },
+    "intent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "target_node_id",
+        "initial_prepare_intent_id",
+        "renewal_id",
+        "owner_id",
+        "original_request_digest",
+        "previous_receipt_digest"
+      ],
+      "properties": {
+        "target_node_id": { "$ref": "../shared/identifiers.schema.json#/$defs/Identifier" },
+        "initial_prepare_intent_id": { "$ref": "../shared/identifiers.schema.json#/$defs/Identifier" },
+        "renewal_id": { "$ref": "../shared/identifiers.schema.json#/$defs/Identifier" },
+        "owner_id": { "$ref": "../shared/identifiers.schema.json#/$defs/Identifier" },
+        "original_request_digest": { "$ref": "../shared/identifiers.schema.json#/$defs/Sha256Digest" },
+        "previous_receipt_digest": { "$ref": "../shared/identifiers.schema.json#/$defs/Sha256Digest" }
+      }
+    },
+    "node": {
+      "$ref": "./runtime-control.openapi.yaml#/components/schemas/RuntimeContinuityObservationResponse"
+    },
+    "gateway": {
+      "oneOf": [
+        { "$ref": "./execution-control.openapi.yaml#/components/schemas/TtsReadinessObservation" },
+        { "$ref": "./execution-control.openapi.yaml#/components/schemas/RealtimeReadinessObservation" }
+      ]
+    }
+  }
+}

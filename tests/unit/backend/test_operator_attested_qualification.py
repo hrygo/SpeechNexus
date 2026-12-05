@@ -666,7 +666,7 @@ def test_the_native_gate_has_no_operator_input() -> None:
     The earlier version of this test called the gate twice with identical arguments
     and a parsed fact set that is not an input, so it could not fail. The invariant
     that actually protects the native path is structural -- the gate's parameters
-    admit nothing but the observation, the expectation and two clock bounds -- plus
+    admit the observation, the expectation, clock bounds and a verified renewal time -- plus
     the integration proof that the declaration identity cannot read the native
     evidence tables at all. Adding an operator input here turns this test red.
     """
@@ -675,6 +675,7 @@ def test_the_native_gate_has_no_operator_input() -> None:
         "expected",
         "now_us",
         "max_age_us",
+        "renewed_at_us",
     ]
     observation = _manual_registration_observation()
     assert observation.native_runtime_evidence is None
@@ -688,7 +689,9 @@ def test_the_native_gate_has_no_operator_input() -> None:
         LIFECYCLE_DIGEST,
     )
     with pytest.raises(ValueError, match="native_runtime_evidence_unavailable"):
-        require_native_ready(observation, expected, now_us=NOW, max_age_us=86_400_000_000)
+        require_native_ready(
+            observation, expected, now_us=NOW, max_age_us=86_400_000_000, renewed_at_us=NOW
+        )
 
 
 def _stop_observation(*, stop_evidence: RuntimeObservedStop | None) -> RuntimeObservation:

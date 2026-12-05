@@ -1,10 +1,10 @@
 # 最小同构集群装配
 
-本目录承载「MegaCube 算力面 + 本机 k8s 应用面」的可执行装配。目标、切片与验收口径见
+本目录承载最小同构集群的可执行装配。目标、切片与验收口径见
 [最小同构集群实施规划](../plans/2026-11-20-minimal-isomorphic-cluster.md)；本文件只写实际操作。
 
-当前形态（2026-11-28 实测）：**应用面、数据面、引擎全部在 MegaCube k3s 的 `speechnexus` 命名空间内，
-算力面是本机 Docker Compose，两者之间没有任何隧道进程**——算力面直连集群 Service 的 ClusterIP。
+**应用面、数据面和引擎运行在 MegaCube k3s 的 `speechnexus` 命名空间内。** 算力面的 Docker Compose
+运行在 MegaCube 宿主机，通过集群 Service 的 ClusterIP 访问数据和引擎。
 迁移过程、回退步骤与判据留在 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)（父项 #338）；本文件
 只写当前事实与操作。
 
@@ -32,6 +32,26 @@ kubectl -n speechnexus get svc postgres minio engine-asr-1 \
 `bridge` 那份清单（`deploy/cluster/bridge/`）在本安装里**没有部署**：ClusterIP 直连取代了它承载的
 `19100`/`15440` 两个方向，而 `18010`/`18020` 两个方向由 `hostNetwork` 单元的宿主环回直接满足；引擎方向（`18190`）不经宿主环回，网关与就绪单元都按 Service 名/ClusterIP 找它。
 保留清单只是为了让「有独立网络命名空间的两宿主形态」仍可装配，不代表当前拓扑里存在这个 Pod。
+
+### MacBook Workbench 私网入口
+
+在 MacBook 上单独部署 Workbench Web 时，Web 容器只在宿主机环回地址提供界面，通过 `host.docker.internal` 访问宿主机的 Caddy 代理。
+代理监听 `127.0.0.1`，只转发 `/v1/*` 与 `/v2/workbench/*` 到 MegaCube 已审核的私网 HTTPS 入口。Caddy 使用该入口的专用 CA，
+上游地址匹配证书 SAN。启用通道、地址和 CA 路径由这个工作台入口的 `Caddyfile` 声明。
+
+目标使用带主机名的 Kubernetes Ingress 时，在 MacBook Caddy 的 `reverse_proxy` 块设置
+`header_up Host <REALTIME_PUBLIC_ORIGIN 的主机名>`。上游 TLS 按私网入口的证书 SAN 和专用 CA 验证，
+浏览器的 `Origin` 保持原值。实时验收从 MacBook 的 Workbench 入口启动双工，检查同一 WebSocket 上的转写和 PCM。
+
+登录用户的 `~/Library/LaunchAgents/org.speechnexus.macbook-workbench-lan.plist` 通过 `ProgramArguments` 从固定的本地二进制和
+配置运行 `caddy run --config`。`RunAtLoad` 在加载时运行代理，`KeepAlive` 在退出后重新启动代理。查看当前用户域的代理状态。
+
+```sh
+launchctl print "gui/$(id -u)/org.speechnexus.macbook-workbench-lan"
+```
+
+Workbench 容器使用 `unless-stopped`。完整的登录恢复还依赖 Docker 引擎启动。验收使用工作台公开地址读取 `/workbench` 和
+`/v1/models`，再通过同一地址提交合成音频，取得 MegaCube 上真实引擎的非空转写。[Docker Desktop 登录启动设置](https://docs.docker.com/desktop/settings-and-maintenance/settings/#general)
 
 ## 身份
 
@@ -123,9 +143,9 @@ kubectl apply -f .runtime/cluster/app-plane/migrate-job.yaml
 用 `kubectl create job --from=cronjob/engine-readiness-renew` 与 `... engine-readiness` 各跑一次，
 判据是 `readiness.state=valid`、`instance_generation` 等于账本当前代次、`renewed=true`。
 
-**写侧已切，隧道已撤。** 第 5 步（api/dispatch 等改 DSN、跑端到端 Job）与第 6 步（撤隧道、清理本机库）
-在 #1280 里按评审推进；在此之前本机库是权威、只读保留，写侧单元保持停止状态，恢复命令见
-[回退](#回退)。
+**协调账本以集群内 PostgreSQL 为权威。** API 和派发器使用集群内协调库，写侧已通过端到端 Job 验收。
+迁移隧道已撤除，Docker Desktop 的旧协调库及其卷已删除，清理记录见
+[#1280](https://github.com/hrygo/SpeechNexus/issues/1280#issuecomment-7304700036)。
 
 ## 镜像来源只有一个定义点
 
@@ -227,11 +247,13 @@ sudo k3s ctr images import /tmp/python-<sha>-r1.tar
 # 2. 改唯一取值点
 $EDITOR deploy/cluster/versions.env        # REPO_SHA 与 PYTHON_IMAGE 同批
 #    算力面渲染文件由生成的值写回：PYTHON_IMAGE 改行 + ENGINE_ALLOWED_ADDRESSES 派生行，
-#    其余逐行保留；写完 diff 一次，应当只有这两处。
+#    常规版本切换只变这两处。首次采用逐宿主身份时运行 init-env.py，核对并带入
+#    该宿主的 COMPUTE_NODE_ID 和 COMPUTE_GATEWAY_ID 后再同步。
+compute_env=.runtime/cluster/compute.env   # 该宿主核对后的渲染文件
 
 # 3. 同步整个算力面部署目录——不只 compute.env
 rsync -a deploy/cluster/compute/ <算力面目录>/          # compose.yaml / 网关 ASR 配置
-cp .runtime/cluster-compute.env <算力面目录>/compute.env
+cp "$compute_env" <算力面目录>/compute.env            # 本宿主核对后的渲染文件
 #    部署目录里的文件是副本：不同步就只改了渲染值，而清单还停在上一版。
 
 # 4. 应用面：渲染清单 → apply（CronJob 与 Deployment 一起换 tag）
@@ -253,6 +275,7 @@ curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_AD
 
 判据见上一节「两面同 tag 是装配判据」五条与 `verify-image-inventory.py --live`；镜像摘要两个口径
 （containerd 与 docker）都要记进 `deploy/cluster/image-inventory.json`。
+启用或停用文件 TTS 时，应用、派发和网关的切换顺序见[同段发布的启停约束](#文件-tts-装配与切换)。
 
 ## 宿主重启无需人工动作
 
@@ -273,7 +296,7 @@ curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_AD
 已知限制（重启不会引入，但**会**让它们继续存在的两个手工前置）：
 
 - **端点代次必须等于账本**：`gateway-file-asr-endpoint.json` 的 `target.instance_generation` 要与
-  `runtime_instance_heads.current_generation` 相同（当前 11）。控制器每准备一个代次都变一次，而这份文件
+  `runtime_instance_heads.current_generation` 相同。控制器每准备一个代次都变一次，而这份文件
   不会自动跟着变——两次实测都栽在这里（写 1、账本 11 时每次 submit 都被判 `invalid_execution_request`）。
   这条不是约定而是告警：CronJob **`endpoint-generation-check`**（`*/5 * * * *`，`workers.yaml`）
   每 5 分钟读宿主上那份文件并对照账本，漂移就非零退出、打一行 JSON：
@@ -283,12 +306,12 @@ curl -s http://127.0.0.1:8010/engine-reachability     # address 应为 ENGINE_AD
    "file": "/home/huangzhonghui/speechnexus-cluster-compute/gateway-file-asr-endpoint.json",
    "instance_id": "instance-asr-1", "file_generation": 1, "ledger_generation": 11,
    "problems": ["target.instance_generation is 1, the ledger's current_generation for target.instance_id='instance-asr-1' is 11"],
-   "repair": "python3 deploy/cluster/render-endpoint.py --file … --check"}
+   "repair": "verify the placement pins, render a credential-free input and derive authentication for the ledger generation. Verify the final descriptor with python3 deploy/cluster/render-endpoint.py --file … --check"}
   ```
 
   `endpoint_generation_ok` 表示两者一致。看告警：`kubectl -n speechnexus get jobs | grep endpoint-gen`、
-  `kubectl -n speechnexus logs job/<名字>`。修法就是 `repair` 那一行（`render-endpoint.py` 从账本写回文件，
-  方向永远是账本 → 文件）。判据链在 `tests/ci/test_endpoint_generation_alarm.py`（调度、`--check --json`、
+  `kubectl -n speechnexus logs job/<名字>`。按 `repair` 生成新代次输入及凭据，再核对最终描述。判据链在
+  `tests/ci/test_endpoint_generation_alarm.py`（调度、`--check --json`、
   宿主路径、ConfigMap 来源）与 `tests/ci/test_endpoint_generation_guard.py`（两种代次、退出码、JSON 字段）。
 
   该文件在宿主上是 `uid 10001` / `0600`：`config-init` 以 root 读它，告警 Pod 以 10001 读它，
@@ -366,10 +389,199 @@ kubectl apply -f .runtime/cluster/app-plane/workers.yaml         # 三级：派�
 角色授权在迁移之后执行，角色与最小授权取自 `deploy/cluster/provision-roles.py`（授权函数的唯一调用点；
 不要在 k8s 侧另写一份授权 SQL，否则同一规则就有了两个定义点），`SN_ADMIN_DSN` 指向
 `127.0.0.1:<本地转发端口>`；Job 三角色用 `scripts/dev-env/provision-job-roles.py`，三个 Job DSN 先写回
-`compose.env`。两个脚本都拒绝在角色已存在时重跑，因此它们只用于初次装配。
+`compose.env`。已装配的集群在迁移成功后以 `--grants-only` 重放两份授权。实时 ASR 的原准入 PCM 投影读取、
+关闭查证和流认领由 `provision-roles.py` 授权给 Gateway 写身份，需在启用实时流之前重放。
+同一次 `provision-roles.py --grants-only` 为 `sn_gateway_query` 和 `sn_disable_scan` 补齐按原租约的实例代次读取阶段绑定的列级权限。
+实时 TTS 内容删除由 `provision-job-roles.py` 授予 Job writer 预检与确认清理函数的 `EXECUTE`。
 
 最后用 `verify-roles.py` 逐身份核验：每个角色用自己的 DSN 登录，并查询一条它确实被授权的
 关系。工作台两个角色此时还没有授权目标（授权目标在工作台命名空间），探针只报 `login only`。
+
+### 公开实时会话准入配置
+
+公开 WSS 使用经评审的实时配方。工作台通过预创建会话连接，标准转写 SDK 可使用已配置的默认模型直接连接。`versions.env` 的
+`REALTIME_ASR_ENABLED`、`REALTIME_TTS_ENABLED`
+分别控制应用面和算力面的同一通道，默认均为 `false`。输入与渲染产物按目标部署私有配置管理。启用前须已有获准的引擎实例代次、
+对应实时池、原生认证和主机可达的专用引擎 Service。文件 ASR、TTS 的 batch Service 仍服务对应文件配方。
+
+- 协调库完成迁移后，用 `provision-roles.py --realtime-session-only` 配置 `sn_realtime_session`，从部署密钥来源向该命令
+  提供 `SN_ADMIN_DSN` 和 `SPEECHNEXUS_REALTIME_SESSION_ROLE_PASSWORD`。专用回收身份按下节配置。授权重放追加
+  `--grants-only`，同批重放 Gateway 的实时授权。应用配置渲染从私有 `compose.env` 的两份角色密码生成各自的 DSN，
+  二者都连接正式 `postgres:5432`。API 和回收单元使用同一 `SPEECHNEXUS_REALTIME_DEPLOYMENT_ID`。
+- 在应用面 `.runtime/cluster/private` 按已启用通道提供 `realtime-asr-recipe.json`、`realtime-tts-recipe.json`。
+  公开 ASR 配方固定 `asr_review`，需要提交前预览时一并固定 `asr_preview` 和对应的资源预算。
+  公开 TTS 配方固定单一 `tts_talker` 阶段和已获资格音色。ASR 的预览与复核阶段使用同一 Gateway 和宿主。
+  受管实时 TTS 按[受管实时 PCM 取证](../../docs/operations/builtin-voice-qualification.md#受管实时-pcm-取证)
+  完成迁移、角色授权重放、取证、音色审批和发布。正式启用前核对实时池与现役文件配方的共存容量。
+- 单 Gateway 部署在 `compose.env` 设置 `SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL`，准备和 WSS 共用该受信 HTTPS 源。
+  跨 Gateway 部署从私有目录的 `realtime-gateway-routes.json` 读取路由，`compose.env` 省略单 Gateway 地址。
+  目录文件权限为 `0600` 或更严格。每条数组记录包含 `gateway_id`、`host_node_id`、唯一的私网 HTTPS `origin`
+  和该 Gateway 的组件 `credential`。目录须覆盖已启用配方的全部原落点，API 启动时核对覆盖范围。
+  正在收尾的会话仍需原落点，待租约结算后再移除对应记录。私有 CA 使用同目录的 `realtime-gateway-ca.pem`。
+- 启用标准 SDK 的 `/v1/realtime?model=…` 时，在 `REALTIME_ASR_ENABLED=true` 的部署 `compose.env` 设置
+  `SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS`。值是单行 JSON，例如
+  `{"model":"asr-quality","profile":{"id":"asr-manual","revision":"3"},"binding":{"id":"stream-asr","revision":"8"}}`。
+  `model` 是 SDK 连接时填写的公开名称；`profile` 和 `binding` 引用已发布且与原实时配方匹配的版本。
+  API 在默认工作空间内用这两个引用创建会话并走同一 PostgreSQL 准入。该配置仅进入 API。
+- 在算力面的部署输入中将 `REALTIME_PRIVATE_DIR` 指向宿主机私有目录，并为启用通道设置
+  `REALTIME_ASR_ENGINE_ADDRESS` 或 `REALTIME_TTS_ENGINE_ADDRESS`（私有 Service IP 与端口）。ASR 提供
+  `gateway-realtime-asr-endpoint.json`，TTS 提供 `gateway-realtime-tts.json` 和 `gateway-realtime-tts-endpoint.json`。
+  TTS 配置引用 `/etc/speechnexus/gateway-realtime-tts-endpoint.json`。`config-init` 使用生产加载器校验端点、凭据形状和运行范围，
+  并按 Gateway UID 以 `0600` 写入配置卷。启用或替换通道后按发布顺序重新运行 `config-init`，再重建 Gateway。
+- 配方包含 `asr_preview` 时，在 `REALTIME_ASR_ENABLED=true` 的算力面另设
+  `REALTIME_ASR_PREVIEW_ENGINE_ADDRESS` 并提供 `gateway-realtime-asr-preview-endpoint.json`。
+  该描述符使用预览阶段的目标代次和原生凭据，沿用 ASR 的 `vllm_api_key_v1` 格式。
+  `init-env.py` 从该地址派生 Gateway 的私有文件路径和允许访问的引擎地址。
+- `compose.env` 的 `REALTIME_PUBLIC_ORIGIN` 取浏览器可见的 HTTPS Origin。默认 `REALTIME_PUBLIC_INGRESS_MODE=kubernetes` 使用
+  DNS 主机名与标准 443 端口。`REALTIME_PUBLIC_INGRESS_CLASS` 指定目标集群实际存在的 IngressClass，
+  `REALTIME_PUBLIC_TLS_SECRET` 引用部署 PKI 证书的 Secret。复用集群外的既有 TLS 代理时，设置
+  `REALTIME_PUBLIC_INGRESS_MODE=external`，填写该入口的实际 Origin，可用证书 SAN 中的 IP 和非标准端口。
+- 两种入口均将精确的 `/v1/realtime` 直接路由到 API，其余使用 Workbench；代理传递原 `Origin` 与合法 `Host`，
+  覆盖客户端的转发协议头，并向 API 发送唯一的 `X-Forwarded-Proto: https`。
+  `SPEECHNEXUS_REALTIME_PUBLIC_TRUSTED_PROXY_IPS` 为 API 看到的实际直连代理 IP 的 JSON 数组。
+  用同一代理跳点的访问日志取证，代理地址变化时同步更新该数组。防火墙将 API 的 `8000` 端口限制在部署内部。
+
+`render-config.py --topology in-cluster --output-dir <私有输出目录>` 生成 API Secret、配方 Secret、独立回收 Secret 和 Deployment。
+Kubernetes 模式还生成 `workbench-realtime.yaml`。外部 TLS 模式使用新的渲染目录，避免沿用之前生成的 Ingress 文件。
+路由目录由 API 与回收进程的两个 Secret 共同引用，回收 Pod 只读挂载私有 CA 文件。先安装角色授权和配置，核验应用和回收就绪，
+再切换 TLS 入口及验证握手。
+
+复用 MegaCube 的私网 Caddy 时，在现有 MacBook 来源和路径匹配的 `handle` 内配置精确路由。将
+`API_CLUSTER_IP` 和 `WORKBENCH_CLUSTER_IP` 替换为对应 Service 的现行 ClusterIP，并保留已有证书、监听地址和来源限制。
+
+```caddyfile
+handle @macbook_api {
+    @realtime path /v1/realtime
+    handle @realtime {
+        reverse_proxy http://API_CLUSTER_IP:8000 {
+            header_up X-Forwarded-Proto https
+        }
+    }
+    handle {
+        reverse_proxy http://WORKBENCH_CLUSTER_IP:8080
+    }
+}
+```
+
+私网 Gateway TLS 使用 `compute/compose.realtime-tls.yaml`。在已同步的 `compute/` 目录准备私有 `realtime-tls.env`，
+在 `versions.env` 固定并从中取 `CONTROLLER_RUNTIME_DELIVERY_PROXY_IMAGE`，设置 `GATEWAY_REALTIME_TLS_BIND_IP` 为获准的宿主私网 IPv4，
+`GATEWAY_REALTIME_TLS_CERT_FILE` 和 `GATEWAY_REALTIME_TLS_KEY_FILE` 为部署 PKI 的证书链与私钥路径。TLS 证书的 SAN 须匹配
+该 Gateway 配置的 HTTPS 主机名，私钥只向 TLS 容器的执行身份开放读取。代理监听 `18444`，防火墙限制在获准部署网段。
+代理接收实时准备、WebSocket、实时就绪和实时恢复。恢复使用 `/internal/v1/executions/realtime/{submit_intent_id}/recovery`
+与 `/internal/v1/executions/realtime/{submit_intent_id}/abort-intents`。Gateway 校验组件凭据和原实时执行归属，
+并且仅对该覆盖文件配置的本机代理接受 WebSocket scheme 证明。
+
+```bash
+docker compose --env-file compute.env --env-file realtime-tls.env \
+  -f compose.yaml -f compose.realtime-tls.yaml config --quiet
+docker compose --env-file compute.env --env-file realtime-tls.env \
+  -f compose.yaml -f compose.realtime-tls.yaml up -d gateway gateway-realtime-tls
+```
+
+撤回入口前先让现有会话完成或关闭并核对其原租约，随后使用同一组 Compose 文件停止 `gateway-realtime-tls`，
+用基础 `compose.yaml` 重建 Gateway 以撤销本机代理授权。回收进程继续按持久账本推进。
+
+双工会话要求 ASR 和 TTS 均已启用，应用面私有目录的 `realtime-duplex-recipe.json` 用于安装经评审的配对审批。
+所有配方与审批路径均为容器内绝对路径，目标为 API 进程用户拥有的普通文件，权限为 `0600` 或更严格。
+配对审批固定一个已发布且通过生产验证的 `duplex` 预设版本，以及两份单能力文件中的 `recipe_digest`。
+两份配方共用工作空间及其准入策略和配额策略。省略配对审批时，单能力入口仍可独立启用。
+
+```json
+{
+  "protocol": "realtime_duplex_admission_v1",
+  "profile": {"id": "<published-duplex-profile-id>", "revision": "<revision>"},
+  "asr_recipe_digest": "sha256:<asr-recipe-digest>",
+  "tts_recipe_digest": "sha256:<tts-recipe-digest>"
+}
+```
+
+双工连接按固定预设和配方在一个事务中预留两路的全部阶段资源。ASR 与 TTS 可使用不同的已审核落点，各阶段的准备、WSS 和中止
+请求发给原 Gateway。替换配对审批后，旧配置下已创建且尚未预留资源的会话须按当前审批重新创建。
+
+### 受管实时引擎发布
+
+`CONTROLLER_RELEASE_DIR` 包含经评审的完整 `approved-templates.json` 和其中引用的预热请求原件。渲染器保留该节点的全部模板，
+确认启用通道使用原生鉴权和固定的预热正文。实时 CustomVoice 模板显式设置 `VLLM_USE_V2_MODEL_RUNNER=1`，
+使受管退役查询使用 MRv2 runner。`--node-id` 使用[逐宿主控制器装配](#算力面控制器)声明的 `host_node_id`，
+使模板 ConfigMap 与该宿主的 Deployment 一致。按目标节点启用的通道指定 `--lane`。
+
+```bash
+uv run --package speechnexus-node-controller python \
+  deploy/cluster/compute/render-approved-realtime-templates.py \
+  --release-dir "$CONTROLLER_RELEASE_DIR" --node-id "$controller_node_id" --lane asr --lane tts
+```
+
+控制器加载批准包后，用 [`speechnexus-manage-runtime-intent`](../../docs/operations/production-runtime-delivery.md#写入受管实时意图)
+从已评审的配方记录原 prepare。目标代次已登记后按通道处理端点。`realtime_pool` 为 `asr-realtime` 或 `tts-realtime`，
+`realtime_kind` 默认与池名相同。预览阶段使用 `realtime_pool=asr-realtime` 和 `realtime_kind=asr-preview-realtime`，
+独立渲染 `engine-asr-preview-realtime` Service。Service 的选择器固定该阶段目标描述符中的实例与代次。
+在同一命名空间装配第二个同类实例时，为 `--service-manifest` 传入该实例独有的 `--service-name`，并将该 Service 的 ClusterIP
+用于对应宿主的网关端点。
+`realtime_target_input` 是不含凭据的受控端点输入，含 `protocol`、`target`、`address`、`port` 和 `served_model`。
+向账本命令提供目标部署的只读 `SPEECHNEXUS_DATABASE_URL`，代次由原实例当前账本派生，节点、Gateway、池和绑定版本须与该行一致。
+
+```bash
+uv run --all-packages python deploy/cluster/render-endpoint.py --file "$realtime_target_input"
+python3 deploy/cluster/render-gateway-endpoint.py --kind "$realtime_kind" \
+  --service-manifest --file "$realtime_target_input"
+```
+
+应用渲染的 ClusterIP Service 后，核对 EndpointSlice 中的就绪后端是对应节点上的原实例和代次，端口与批准的监听端口一致。
+将 Service IP 和端口写入该通道的 `REALTIME_*_ENGINE_ADDRESS` 并渲染 `compute.env`。`realtime_compute_values` 指向该渲染文件。
+从该文件的 `ENGINE_ALLOWED_ADDRESSES` 向凭据生成命令提供 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES`。
+向同一命令从控制器密钥来源提供 `SPEECHNEXUS_CONTROLLER_ENGINE_AUTH_ROOT_KEY`，只将生成的代次凭据交给 Gateway。
+输出 `realtime_endpoint` 为对应通道的私有描述符，须使用尚未存在的文件路径。
+
+```bash
+python3 deploy/cluster/render-gateway-endpoint.py --kind "$realtime_kind" \
+  --values "$realtime_compute_values" --file "$realtime_target_input"
+uv run --all-packages python scripts/dev-env/provision-controlled-asr.py \
+  --pool "$realtime_pool" --input "$realtime_target_input" --output "$realtime_endpoint"
+uv run --all-packages python deploy/cluster/render-endpoint.py --check --file "$realtime_endpoint"
+python3 deploy/cluster/render-gateway-endpoint.py --check --kind "$realtime_kind" \
+  --values "$realtime_compute_values" --file "$realtime_endpoint"
+```
+
+按[发布步骤](#发布步骤可照抄)先运行 `config-init` 再重启 Gateway。切换代次前先关闭在途会话，按
+[原停止意图结算](../../docs/operations/production-runtime-delivery.md#结算原停止意图)核对原代次的租约清理和基线预算归还。
+端点账本校验确认路由身份。按[首次就绪](../../docs/operations/production-runtime-delivery.md#应用首次就绪收据)
+安装原代次收据，并按[实时实例定时续证](../../docs/operations/production-runtime-delivery.md#实时实例定时续证)部署续证 CronJob。
+实时准入仍使用目标代次的资格与容量证据，TTS 配方须绑定已获实时 PCM 资格的音色。
+
+### 实时会话关闭回收（显式启用）
+
+实时会话使用独立的 `realtime-session-cleanup` Deployment。进程每 5 秒扫描持久关闭账本和原执行期限，
+消费 Gateway 写入的停止证据，并在原配方的全部租约与 attempt quota 释放后结算会话。重启从同一账本恢复。
+通用 `lease-reconciler` CronJob 处理终态 Job 的未派发租约，实时回收单元使用 `sn_realtime_cleanup` 专用身份。
+
+协调库迁移成功并重放 Gateway 授权后，从部署私有配置向进程环境提供 `SN_ADMIN_DSN` 和
+`SPEECHNEXUS_REALTIME_CLEANUP_ROLE_PASSWORD`。首次启用执行以下命令。后续授权重放在同一入口追加
+`--grants-only`，使用既有角色且无需读取角色口令。`sn_realtime_cleanup` 的权限由
+`realtime_cleanup_grants` 生成，回收进程在启动时逐列核对有效权限。
+
+```bash
+uv run --all-packages python deploy/cluster/provision-roles.py --realtime-cleanup-only
+```
+
+由部署密钥来源提供 `SPEECHNEXUS_REALTIME_CLEANUP_DATABASE_URL`，用该角色及其同一口令连接
+集群内 `postgres:5432` 的正式协调库。`realtime_cleanup_env_file` 指向仓库外权限为 `0600` 的私有环境文件。
+`realtime_deployment_id` 取实际实时准入使用的部署标识。部署清单沿用 `versions.env` 的 `PYTHON_IMAGE`。
+
+```bash
+kubectl -n speechnexus create secret generic realtime-session-cleanup-env \
+  --from-env-file="$realtime_cleanup_env_file" --dry-run=client -o yaml \
+  | kubectl -n speechnexus apply -f -
+python3 deploy/cluster/app-plane/render-realtime-cleanup.py \
+  --deployment-id "$realtime_deployment_id" --credentials-secret realtime-session-cleanup-env \
+  | kubectl -n speechnexus apply -f -
+kubectl -n speechnexus rollout status deployment/realtime-session-cleanup
+kubectl -n speechnexus logs deployment/realtime-session-cleanup
+```
+
+`realtime_session_cleanup_pass` 表示进程已连接并扫描协调库。使用同一部署标识观察关闭或过期会话结算时，
+还需核对原租约与 `admission_attempts.quota_state`。Gateway 负责实时原生停止取证。跨 Gateway 部署用上节渲染入口安装回收身份、
+共享路由目录和 CA。回收读取原关闭记录，按原 Gateway 与宿主查询或提交中止，取证后才结算原租约。
+回退时可将该 Deployment 缩容为 0，日后恢复副本会继续原账本。
 
 ## 验收
 
@@ -427,7 +639,8 @@ kubectl -n speechnexus delete secret readiness-env private-config      # 可选�
 二级（完整应用面进集群）的回退是逐步反向的，含算力面 `compute.env` 与网关重建的反向命令，见
 [#1280](https://github.com/hrygo/SpeechNexus/issues/1280)；本切片不执行。
 
-数据面（协调库进集群，第 4 步之后）的回退是把读侧 DSN 改回隧道，集群内库与数据原地保留：
+以下命令只适用于迁移期间旧库仍存在的第 4 步。当前安装的旧协调库已删除，故障恢复应使用集群内协调库的恢复流程。
+在第 4 步回退时，把读侧 DSN 改回隧道，集群内库与数据原地保留：
 
 ```bash
 python3 deploy/cluster/app-plane/render-config.py --topology tunnel
@@ -600,23 +813,67 @@ curl -s http://127.0.0.1:8010/engine-reachability
 从同一个 `ENGINE_ADDRESS` 派生（`127.0.0.1,<ClusterIP>`），所以这里没有第二个需要手改的地方。
 （允许集合里仍保留 `127.0.0.1`：它是回退演练时把网关指回宿主回环的形态，不是当前路径。）
 
-端点里的 `target.instance_generation` **不由人手填**：它是账本事实
-（`runtime_instance_heads.current_generation`），控制器换代就变，写死会在下一次换代后全程
-`stale_instance_generation`，而只读侧仍报 `valid`（#1291）。换代或重建后按顺序做：
+端点 `target.instance_generation` 取自 `runtime_instance_heads.current_generation`。从同一批准配方与原 prepare
+核对节点、Gateway、池、实例和绑定版本。`file_asr_target_input` 是该目标的无凭据描述。使用协调库只读 DSN
+写回该输入的代次，再按目标和监听端口生成原 ClusterIP Service 的清单。
 
 ```bash
-# ① 从账本写回端点文件（只改这一个字段，地址/端口/绑定版本原样保留）
-SPEECHNEXUS_DATABASE_URL=... SPEECHNEXUS_DATABASE_SCHEMA=speech \
-  python3 deploy/cluster/render-endpoint.py \
-  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
-# ② 核对：文件与账本一致时退出 0，不一致时退出 1 并点名两个数字
-python3 deploy/cluster/render-endpoint.py \
-  --file .runtime/cluster/compute/gateway-file-asr-endpoint.json --check
+uv run --all-packages python deploy/cluster/render-endpoint.py --file "$file_asr_target_input"
+python3 deploy/cluster/render-gateway-endpoint.py --kind asr --service-manifest \
+  --service-name "$file_asr_service" --file "$file_asr_target_input"
 ```
 
-`--check` 是漂移检测：账本有行才算数，账本没有该实例的 head 行时脚本拒绝写任何代次（缺行不是
-"第 1 代"）。网关重启前后各跑一次即可；`readiness` 判据里的 `instance_generation` 与它读的是同一
-个账本字段。
+在同一 Service 上应用经过评审的选择器，保留现有 ClusterIP。核对 EndpointSlice 只向批准节点上对应代次的已就绪 Pod 路由。
+从实际 Service 读取地址和端口，通过 `ENGINE_ADDRESS` 渲染 `compute.env`。凭据生成命令从控制器的密钥来源读取
+`SPEECHNEXUS_CONTROLLER_ENGINE_AUTH_ROOT_KEY`，其 `SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES` 使用本次渲染的允许集合。
+`file_asr_endpoint` 是为新代次生成的私有描述路径，生成前该路径应未被占用。
+
+```bash
+python3 deploy/cluster/render-gateway-endpoint.py --kind asr --values "$compute_env" \
+  --file "$file_asr_target_input"
+uv run --all-packages python scripts/dev-env/provision-controlled-asr.py --pool asr-batch \
+  --input "$file_asr_target_input" --output "$file_asr_endpoint"
+uv run --all-packages python deploy/cluster/render-endpoint.py --file "$file_asr_endpoint" --check
+python3 deploy/cluster/render-gateway-endpoint.py --kind asr --values "$compute_env" \
+  --file "$file_asr_endpoint" --check
+```
+
+合法的账本 head 是端点代次写入的前置条件。漂移检查比较文件与账本。代次和地址核对通过后，将该描述交给
+`config-init`，按[发布步骤](#发布步骤可照抄)重启 Gateway，从正式入口验证原生鉴权和非空转写。
+
+### 引擎可达性演练与恢复
+
+在算力宿主使用指向目标集群的 kubeconfig，选用单槽 ASR 的空闲维护窗口。演练期间引擎 Service
+暂时没有匹配端点。演练给现有 selector 增加一个临时条件，清理只删除该条件，保留原有 selector、
+Service 和引擎 Pod。开始前确认 Service selector 和引擎 Pod 都未使用该临时键。
+
+先定义恢复命令。需要更换终端时，在指向同一集群的终端重新执行这一段即可重试恢复。
+
+```bash
+restore_hop=$(cat <<'SH'
+kubectl -n speechnexus --request-timeout=10s patch service engine-asr-1 --type=merge \
+  -p '{"spec":{"selector":{"speechnexus.io/engine-path-drill":null}}}'
+SH
+)
+```
+
+```bash
+kubectl -n speechnexus get service engine-asr-1 -o jsonpath='{.spec.selector}{"\n"}'
+kubectl -n speechnexus get pods -l speechnexus.io/engine-path-drill
+
+stop_hop=$(cat <<'SH'
+kubectl -n speechnexus --request-timeout=10s patch service engine-asr-1 --type=merge \
+  -p '{"spec":{"selector":{"speechnexus.io/engine-path-drill":"isolated"}}}'
+SH
+)
+python3 scripts/dev-env/check-engine-path.py --stop "$stop_hop" --start "$restore_hop"
+```
+
+脚本在尝试 `--stop` 后执行恢复，即使注入命令返回失败、未观察到不可达或 `/readyz` 返回异常。
+如果恢复失败或脚本被强制终止，执行 `sh -c "$restore_hop"`，再用
+`curl -fsS http://127.0.0.1:8010/engine-reachability` 确认 `observed_at_us` 推进且 `reachable=true`，
+并核对临时 selector 键已移除。脚本在注入与恢复后均等待新的网关采样。
+故障阶段和恢复阶段均通过才退出 0。这项检查覆盖可达性和控制面就绪。
 
 ## 作业派发
 
@@ -641,8 +898,17 @@ deploy/job-dispatch`，必要时 `scale --replicas=1`），不是把派发器搬
 
 ## 算力面控制器
 
-`deploy/cluster/compute/controller-deployment.yaml` 把控制器作为常驻 k3s 工作负载运行，
-取代 `compose.yaml` 里的 `controller` 服务。两者是同一组变量，区别只有三处，都是刻意的：
+`deploy/cluster/compute/render-controller.py` 渲染常驻 k3s 控制器，取代 `compose.yaml` 里的 `controller` 服务。每台算力宿主
+在该宿主的私有 `compose.env` 成对声明 `COMPUTE_NODE_ID` 和 `COMPUTE_GATEWAY_ID`，`init-env.py` 将两者写入 `compute.env`。
+Gateway、配置初始化和 binding 停用 worker 使用这组身份。兼容现有 MegaCube 的默认身份为 `node-megacube-1` 与 `gateway-megacube-1`。
+
+控制器的 `--node-id` 必须与该宿主 `compute.env` 的 `COMPUTE_NODE_ID` 一致。`--node-name` 使用该物理宿主在目标集群的
+Node `metadata.name`。Deployment 通过必需的节点亲和性匹配这个名称。控制器从 Downward API 读取 Pod 的 `spec.nodeName`，
+把引擎 Pod 调度到同一节点，并核对名称后采信就绪和停止证据。目标节点丢失时，该控制器仍属于原节点。
+
+`node-megacube-1` 沿用 `node-controller`、`controller-state` 及现有 ConfigMap、Secret 和 Service 名。其他节点的这些
+资源名追加 `-<host_node_id>`，每台控制器使用独立 PVC、已批准模板、组件 Secret 和 HTTPS 证书。所有控制器使用命名空间
+内的 `speechnexus-node-controller` ServiceAccount。逐宿主渲染适用 3–35 字符的 DNS 节点 ID。
 
 - `SPEECHNEXUS_CONTROLLER_RUNTIME=k8s`：驱动改为经 API server 建引擎 Pod
 - `hostNetwork: true` + `SPEECHNEXUS_CONTROLLER_HOST=127.0.0.1`：网关与桥都是以宿主
@@ -654,13 +920,20 @@ deploy/job-dispatch`，必要时 `scale --replicas=1`），不是把派发器搬
 `address already in use` 并进入 `CrashLoopBackOff`。回退反过来：`kubectl -n speechnexus scale
 deploy/node-controller --replicas=0`，再 `docker compose ... start controller`。
 
-**接管既有实例的边界**：控制器只对**自己创建过**的 Pod 能收干净。接管一个由别的控制器创建、
-没有 prepare 记录的 Pod 时，`stop` 删得掉 Pod 但拿不到退出码，返回 `stop_evidence_unverified` 并进入
-quarantine，此后该实例的新代 `prepare` 一律被 `gateway_drain_incomplete` 拒绝（#1261）。所以在
-compose → 集群切换时，已经在跑的实例要么先由旧控制器停干净，要么换 instance id，不要让新控制器接管。
+**既有实例的停止证据**
 
-清单里只有 `${CONTROLLER_IMAGE}`，与 `compose.yaml` 同一约定，插值来自 `versions.env`。
-`component token`、`approved-templates.json` 都由下面两步从既有来源生成，不写进清单：
+控制器校验 Pod 的实例、代次、模板和节点，先持久化 UID 与按 Pod 名过滤的列表快照 `resourceVersion`，
+再向 Kubernetes 提交带该 UID 前置条件的删除请求。轮询遗漏终止状态时，控制器从已记录的版本重读 Pod 删除事件，
+仅采信原 UID 的引擎退出码。原 Pod 从 API 消失后才确认资源释放。
+
+事件历史过期或删除事件未提供退出码时，停止记录的退出码为空。Gateway 的 `verified-stop` 恢复
+要求原实例身份、实际退出码和资源释放同时成立。这种情况下原未知执行继续隔离，按
+[协调账本恢复手册](../../docs/operations/reconciliation-recovery.md)处理。
+保存列表快照版本的停止检查点需要支持该格式的控制器读取。
+
+控制器镜像经 `init-env.py` 从 `versions.env` 投影，GPU 预算取自同一宿主渲染后的 `compute.env`。组件凭据由 Secret 提供，
+批准模板由 ConfigMap 提供。ASR 单独安装时，首次按下方命令创建 ConfigMap。已有安装升级时保留
+当前 ConfigMap，启用 CustomVoice 时按下一节更新。
 
 ```bash
 # 镜像必须先进入 k3s 的 containerd。二选一，都要求节点权限或一个内网 registry。
@@ -668,25 +941,19 @@ docker save speechnexus-node-controller:<sha> | sudo k3s ctr images import -
 #   或者：docker push <registry>/speechnexus-node-controller:<sha>，再把清单里的
 #   image 换成该地址
 
-# 顺序有约束：模板文件先于镜像升级会被旧控制器**整份拒绝**（文件模型是
-# extra="forbid"，它不认识新字段），控制器随后以 CrashLoop 收场。先换镜像、等 rollout
-# 成功，再 apply 模板；反过来只需重启一次 Pod，不会进循环。
-# 两个输入取自既有来源，不在清单里复制
+# 仅首次安装 ASR 时执行。控制器持有自己的节点组件凭据。
 kubectl -n speechnexus create configmap controller-approved-templates \
-  --from-file=approved-templates.json=deploy/cluster/compute/approved-templates.json \
-  --dry-run=client -o yaml | kubectl apply -f -
-kubectl -n speechnexus create secret generic controller-component-token \
-  --from-literal=token="$(grep '^COMPONENT_TOKEN=' .runtime/cluster/compute.env | cut -d= -f2-)" \
-  --dry-run=client -o yaml | kubectl apply -f -
+  --from-file=approved-templates.json=deploy/cluster/compute/approved-templates.json
+controller_component_token="$(openssl rand -hex 32)" &&
+  printf '%s' "$controller_component_token" |
+    kubectl -n speechnexus create secret generic controller-component-token --from-file=token=/dev/stdin
+unset controller_component_token
 
-CONTROLLER_IMAGE=$(grep '^CONTROLLER_IMAGE=' deploy/cluster/versions.env | cut -d= -f2) \
-CONTROLLER_ENGINE_GPU_MEMORY_MIB=$(grep '^SPEECHNEXUS_CONTROLLER_ENGINE_GPU_MEMORY_MIB=' \
-  .runtime/cluster/compute.env | cut -d= -f2) \
-CONTROLLER_ENGINE_GPU_TOTAL_MIB=$(grep '^SPEECHNEXUS_CONTROLLER_ENGINE_GPU_TOTAL_MIB=' \
-  .runtime/cluster/compute.env | cut -d= -f2) \
-CONTROLLER_ENGINE_GPU_MEMORY_UTILIZATION=$(grep '^SPEECHNEXUS_CONTROLLER_ENGINE_GPU_MEMORY_UTILIZATION=' \
-  .runtime/cluster/compute.env | cut -d= -f2) \
-  envsubst < deploy/cluster/compute/controller-deployment.yaml | kubectl apply -f -
+python3 deploy/cluster/init-env.py
+python3 deploy/cluster/compute/render-controller.py \
+  --node-id "$controller_node_id" --node-name "$controller_node_name" \
+  --compute-values .runtime/cluster/compute.env > "$controller_manifest"
+kubectl apply -f "$controller_manifest"
 ```
 
 `ENGINE_GPU_MEMORY_UTILIZATION` 是引擎在一张卡上的份额，必须显式给：留空时驱动不追加任何参数，
@@ -708,10 +975,132 @@ docker compose -p speechnexus-cluster-compute --env-file .runtime/cluster-comput
 回退就是反过来：起 compose 控制器、删掉这个 Deployment。意图存储是 SQLite 单文件，
 两侧不共享，切换时在途意图的归属只认最后写入的那一侧。
 
+### CustomVoice 凭据和预热文件
+
+先确认目标节点的镜像摘要、镜像入口与实测启动参数、只读模型目录及 GPU 预算。用
+`uv run python scripts/dev-env/verify-file-asr-artifacts.py --pin deploy/engines/file-tts-customvoice/artifact-pin.json --model-root "$SPEECHNEXUS_TTS_MODEL_ROOT"`
+校验模型目录。按[制品交接](../../docs/operations/file-tts-binding-handoff.md#部署还必须固定的事实)
+准备完整的 `approved-templates.json`，保留仍在使用的模板，并将 CustomVoice 的受保护预热请求配置为
+`/v1/audio/speech`。在部署目录外准备合成的 `customvoice-warmup.json`，固定实际服务模型和内置音色。
+模板中的 `body_path` 为 `/etc/speechnexus/customvoice-warmup.json`，`body_sha256` 使用发布文件的原始字节计算。
+
+先部署支持该模板和预热的控制器镜像。在维护窗口结束旧配置下的未决 prepare，再从同一份批准的发布目录
+更新模板和预热文件。`CONTROLLER_RELEASE_DIR` 指向仓库外的发布目录，`CONTROLLER_ENGINE_AUTH_ROOT_FILE`
+指向受保护的私有文件。根密钥文件必须含 64 个小写十六进制字符，末尾无换行。它只通过控制器的 Secret
+注入，执行网关使用独立交接的逐代派生凭据。
+
+```bash
+kubectl -n speechnexus create secret generic controller-engine-auth-root \
+  --from-file="root-key=${CONTROLLER_ENGINE_AUTH_ROOT_FILE:?}" \
+  --dry-run=client -o yaml | kubectl apply --server-side -f -
+kubectl -n speechnexus create configmap controller-approved-templates \
+  --from-file="approved-templates.json=${CONTROLLER_RELEASE_DIR:?}/approved-templates.json" \
+  --from-file="customvoice-warmup.json=${CONTROLLER_RELEASE_DIR:?}/customvoice-warmup.json" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl -n speechnexus rollout restart deployment/node-controller
+kubectl -n speechnexus rollout status deployment/node-controller
+```
+
+ASR 单独运行时不创建 `controller-engine-auth-root`。加载已批准的原生鉴权模板时，根密钥缺失或格式非法会拒绝
+启动。缺少预热文件、摘要不符、鉴权失败或耗尽期限时，该代次不能进入 `ready`。控制器使用当前引擎 Pod 的
+`status.podIP` 连接模板端口。验收时在正式控制器提交 prepare，以原意图 ID 查询
+受组件凭据保护的 `GET /internal/v1/nodes/{node_id}/instance-intents/{intent_id}/qualification-observation`，确认 `ready`
+和原生证据均与同一代次对应。还须在目标节点验证从控制器宿主网络到该 Pod 端口的实际可达性。
+网关接入和权威资格另按[文件 TTS 默认装配](../../docs/operations/file-tts-runtime.md)执行。
+
+恢复 ASR 单独运行时，先按原意图停止并确认 CustomVoice 代次释放，再用 ASR 批准模板更新同一个
+ConfigMap，移除 `controller-engine-auth-root` 并重启控制器。只包含无鉴权模板的控制器启动时要求该密钥缺省。
+
+### 受管意图的 HTTPS 投递与首次观察
+
+受管节点使用 [原意图投递 worker](../../docs/operations/production-runtime-delivery.md)，其接收回执保留在原投递账本。
+先用 `--mode service` 渲染并应用该宿主的 Service，取得对应 `runtime-delivery-controller` 的 ClusterIP。部署 PKI 签发
+该 IP 的 SAN 证书，将证书和私钥投影为该宿主 `controller-runtime-delivery-tls` Secret 的 `tls.crt`、`tls.key`。
+用 `--mode https` 和固定的 `--proxy-image` 渲染同一节点的完整装配。代理监听实际私网宿主地址的 `18443`，将 runtime intent
+的 HTTP 请求转给同 Pod 的控制器。宿主防火墙须将此端口限制在获准部署网络。
+轮换证书时重启代理并复核同一个 ClusterIP 的证书链与 IP SAN。
+
+```bash
+python3 deploy/cluster/compute/render-controller.py --mode service \
+  --node-id "$controller_node_id" --node-name "$controller_node_name" > "$controller_service_manifest"
+kubectl apply -f "$controller_service_manifest"
+
+# 签发并安装该 Service IP 的证书后渲染 Deployment。
+python3 deploy/cluster/compute/render-controller.py --mode https \
+  --node-id "$controller_node_id" --node-name "$controller_node_name" \
+  --compute-values .runtime/cluster/compute.env \
+  --proxy-image "$CONTROLLER_RUNTIME_DELIVERY_PROXY_IMAGE" > "$controller_manifest"
+kubectl apply -f "$controller_manifest"
+```
+
+Gateway 需要恢复原实例代次的停止证据时，控制器代理转发精确的 `verified-stop` GET。Gateway 的恢复配置固定该 Service 地址、
+`18443`、签发 CA 和原执行绑定，并使用目标控制器的独立组件凭据。证据由控制器的原意图账本产生。
+
+在算力宿主的私有目录放置 `gateway-recovery.json` 与 `node-ca.crt`，由 Gateway 的运行 UID 读取。
+配置中的 `node.tls_ca_file` 固定为容器内的 `/etc/speechnexus-recovery/node-ca.crt`。从原执行与受管代次账本
+取得该节点的绑定清单，按[恢复配置契约示例](../../docs/components/execution-gateway.md#默认进程的自动恢复配置与生命周期)生成配置。
+私有 `recovery.env` 通过 `GATEWAY_RECOVERY_PRIVATE_DIR` 指向宿主的绝对目录，并由部署密钥来源提供
+`SPEECHNEXUS_GATEWAY_RECOVERY_NODE_COMPONENT_TOKEN`。该凭据由目标控制器验证，与 Gateway 自身的组件凭据分别配发。
+
+```bash
+docker compose --env-file compute.env --env-file recovery.env \
+  -f compose.yaml -f compose.gateway-recovery.yaml config --quiet
+```
+
+将同一组恢复参数用于[发布步骤](#发布步骤可照抄)中的 Gateway 重建。已启用实时私网入口时同时保留实时 TLS overlay。
+用原 `submit_intent_id` 核对停止证据和执行终态。归还实例基线容量时再走原停止意图结算。
+
+按节点为应用面创建包含 `database-url`、`controller-token` 的独立 Secret，DB 连接使用已安装
+`runtime_delivery_grants` 的非 owner 角色。私有 CA 通过包含 `ca.crt` 的 ConfigMap 投影。使用
+`deploy/cluster/app-plane/render-runtime-delivery.py` 显式生成 worker Deployment，传入
+`--worker-node-id`、`--target-node-id`、`--database-schema`、`--credentials-secret`、
+`--controller-address`（上述 ClusterIP）、`--controller-port 18443`，私有 CA 用 `--ca-config-map`。
+真实验收以原 `(target_node_id,intent_id)` 核对已提交请求、投递回执、TLS 和节点认证。
+
+原 prepare 投递后按[首次就绪与续证手册](../../docs/operations/production-runtime-delivery.md#应用首次就绪收据)
+推进收据与预算，按[原停止意图结算](../../docs/operations/production-runtime-delivery.md#结算原停止意图)确认停止和资源释放。
+
+### 文件 TTS 装配与切换
+
+`deploy/cluster/versions.env` 的 `FILE_TTS_ENABLED` 默认关闭，只接受 `true` 或 `false`。关闭时集群维持
+ASR，应用和派发均为 `asr`。启用时，算力网关加载 CustomVoice，应用加载同步 TTS 配方，应用与派发均为
+`asr,tts`。关闭时，公开 API 继续读取已存在的 TTS Job，并接受已提交请求的同键重放。
+
+从同一份[正式制品交接](../../docs/operations/file-tts-binding-handoff.md)取得应用的 `speech-recipe.json`、
+算力网关的 `gateway-file-tts.json` 和带逐代凭据的 `gateway-file-tts-endpoint.json`。应用配方投到
+`.runtime/cluster/private/speech-recipe.json`，两个网关文件放在算力宿主机的私有目录。若对象配置使用私有 CA，
+该目录同时包含 `gateway-file-tts-ca.pem`，网关配置引用 `/etc/speechnexus/gateway-file-tts-ca.pem`。
+TTS 网关使用受限对象存储身份，两个凭据键 `SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY` 和
+`SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY` 来自 `.runtime/cluster/compose.env`。结果暂存使用与派发器一致的
+版本化 `speechnexus-results` 桶，ASR 与 TTS 共用[网关 worker 限制](../../docs/operations/file-tts-runtime.md#启用条件与责任)。
+
+从受控目标描述生成 `engine-tts` ClusterIP Service。命令只输出清单，选择器固定受管节点、实例、TTS 池和代次。
+同一命名空间追加另一个文件 TTS 实例时，使用该实例独有的 `--service-name`。
+按发布窗口应用清单后，核对 EndpointSlice 只指向当前代次的 TTS Pod。Service 可保留 ClusterIP，换代时将选择器、
+端点描述和逐代凭据随同一份已批准交接更新。
+
+```bash
+python3 deploy/cluster/render-gateway-endpoint.py --kind tts --service-manifest \
+  --file "${TTS_RELEASE_DIR:?}/gateway-file-tts-endpoint.json"
+kubectl -n speechnexus get service engine-tts -o jsonpath='{.spec.clusterIP}:{.spec.ports[0].port}'
+kubectl -n speechnexus get endpointslice -l kubernetes.io/service-name=engine-tts
+```
+
+在 `versions.env` 声明 `FILE_TTS_ENABLED=true`、现有 `ENGINE_ADDRESS`、上一步取得的不同
+`FILE_TTS_ENGINE_ADDRESS`，以及算力宿主机上 `FILE_TTS_PRIVATE_DIR` 的绝对路径。运行 `init-env.py` 后，
+生成的 `.runtime/cluster/compute.env` 包含两条受控引擎地址。用 `render-gateway-endpoint.py --kind tts --file …`
+设置 TTS 描述的网络跳点，并用相同命令加 `--check` 核对。网络渲染保留已批准的代次和原生凭据。发布前使用
+`scripts/dev-env/check-tts-assembly.py --private-dir …` 核对汇总在一起的三份同版私有文件。
+
+启用时按[发布清单](#发布步骤可照抄)先完成算力面 `config-init` 和网关切换，核验 TTS 跳点、控制器原生证据、
+权威 binding 就绪、声音资格及其有效期，再更新并重启 `job-dispatch`，最后更新并重启调用方的 `api`。应用配置渲染
+产物分为 `private-config.yaml`、`dispatch-env.yaml` 和 `api-env.yaml`，更新 Secret 后相应 Deployment 才能加载
+新环境变量。停用时先渲染关闭态并切换 `api`，让仍启用 TTS 的派发器结清已受理的 Job 和租约，随后切换派发器、
+网关和控制器。现有 ASR readiness CronJob 只证明 ASR。TTS 资格与续期须有目标代次自己的权威证据。
+
 ## 已知单点
 
-桥接 Pod 已不在本装配里，两台主机之间的链路只剩「算力面容器 → 集群 Service ClusterIP」这一条，没有
-中间进程。剩下的单点都在集群内：协调库与对象存储都是单副本 StatefulSet + `local-path` PVC，节点磁盘
+算力面容器直连集群 Service ClusterIP。当前装配的协调库与对象存储都是单副本 StatefulSet + `local-path` PVC，节点磁盘
 故障即丢库/丢对象；引擎是单 Pod、单实例。本拓扑用于功能验证，不是高可用形态。
 
 协调库本身是单副本 StatefulSet + `local-path` PVC：节点磁盘故障即丢库，备份策略不在本装配内。

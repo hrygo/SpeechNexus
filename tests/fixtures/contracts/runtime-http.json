@@ -1261,6 +1261,150 @@
       "status": 503
     },
     {
+      "id": "continuity-observation-query",
+      "kind": "request",
+      "operation": "getRuntimeContinuityObservation",
+      "valid": true,
+      "value": {
+        "path": {
+          "node_id": "host-test",
+          "intent_id": "runtime-new"
+        },
+        "headers": {
+          "X-Request-ID": "runtime-continuity-test"
+        }
+      }
+    },
+    {
+      "id": "continuity-observation-verified",
+      "kind": "response",
+      "operation": "getRuntimeContinuityObservation",
+      "valid": true,
+      "value": {
+        "headers": {
+          "X-Request-ID": "runtime-continuity-test",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "observation": {
+            "intent_id": "runtime-new",
+            "target_node_id": "host-test",
+            "pool_id": "tts-batch",
+            "gateway_id": "gateway-test",
+            "approved_template_id": "template-test",
+            "binding_revision_id": "binding-test",
+            "manifest_id": "manifest-test",
+            "config_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "instance_id": "instance-new",
+            "instance_generation": 1,
+            "action": "prepare",
+            "fencing_token": 7,
+            "reserved_memory": {
+              "architecture": "unified_memory",
+              "peak": {
+                "unified_memory_bytes": 20,
+                "device_memory_bytes": 0,
+                "host_memory_bytes": 0
+              },
+              "steady": {
+                "unified_memory_bytes": 10,
+                "device_memory_bytes": 0,
+                "host_memory_bytes": 0
+              }
+            },
+            "intent_state": "succeeded",
+            "observed_instance_state": "ready",
+            "created_at": "2026-10-24T00:00:00Z",
+            "updated_at": "2026-10-24T00:00:01Z",
+            "native_runtime_evidence": {
+              "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "template_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+              "controller_artifact_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+              "native_auth_kind": "vllm_api_key_v1",
+              "observed_at": "2026-10-24T00:00:01Z"
+            }
+          },
+          "proof_kind": "vllm_native_model_directory_v1",
+          "served_model": "Synthetic_Native-Alias.1",
+          "verified_at": "2026-10-24T00:00:02Z"
+        }
+      },
+      "status": 200
+    },
+    {
+      "id": "continuity-observation-ineligible",
+      "kind": "response",
+      "operation": "getRuntimeContinuityObservation",
+      "valid": true,
+      "value": {
+        "body": {
+          "error": {
+            "code": "intent_conflict",
+            "message": "Synthetic intent is not eligible for continuity verification",
+            "retryable": false
+          }
+        }
+      },
+      "status": 409
+    },
+    {
+      "id": "continuity-observation-unknown-field",
+      "kind": "response",
+      "operation": "getRuntimeContinuityObservation",
+      "valid": false,
+      "value": {
+        "headers": {
+          "X-Request-ID": "runtime-continuity-test",
+          "Cache-Control": "no-store"
+        },
+        "body": {
+          "observation": {
+            "intent_id": "runtime-new",
+            "target_node_id": "host-test",
+            "pool_id": "tts-batch",
+            "gateway_id": "gateway-test",
+            "approved_template_id": "template-test",
+            "binding_revision_id": "binding-test",
+            "manifest_id": "manifest-test",
+            "config_digest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "instance_id": "instance-new",
+            "instance_generation": 1,
+            "action": "prepare",
+            "fencing_token": 7,
+            "reserved_memory": {
+              "architecture": "unified_memory",
+              "peak": {
+                "unified_memory_bytes": 20,
+                "device_memory_bytes": 0,
+                "host_memory_bytes": 0
+              },
+              "steady": {
+                "unified_memory_bytes": 10,
+                "device_memory_bytes": 0,
+                "host_memory_bytes": 0
+              }
+            },
+            "intent_state": "succeeded",
+            "observed_instance_state": "ready",
+            "created_at": "2026-10-24T00:00:00Z",
+            "updated_at": "2026-10-24T00:00:01Z",
+            "native_runtime_evidence": {
+              "image_digest": "sha256:1111111111111111111111111111111111111111111111111111111111111111",
+              "template_digest": "sha256:2222222222222222222222222222222222222222222222222222222222222222",
+              "controller_artifact_digest": "sha256:3333333333333333333333333333333333333333333333333333333333333333",
+              "native_auth_kind": "vllm_api_key_v1",
+              "observed_at": "2026-10-24T00:00:01Z"
+            }
+          },
+          "proof_kind": "vllm_native_model_directory_v1",
+          "served_model": "Synthetic_Native-Alias.1",
+          "verified_at": "2026-10-24T00:00:02Z",
+          "runtime_container_id": "synthetic-container"
+        }
+      },
+      "status": 200
+    },
+    {
       "id": "verified-stop-query",
       "kind": "request",
       "operation": "getVerifiedInstanceStop",

@@ -83,6 +83,24 @@ class Chunks(httpx.AsyncByteStream):
         self.closed = True
 
 
+class WithheldTerminal(httpx.AsyncByteStream):
+    def __init__(self, first: bytes, terminal: bytes) -> None:
+        self.first = first
+        self.terminal = terminal
+        self.reading_terminal = asyncio.Event()
+        self.release_terminal = asyncio.Event()
+        self.closed = False
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        yield self.first
+        self.reading_terminal.set()
+        await self.release_terminal.wait()
+        yield self.terminal
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
 def client_for(
     stream: httpx.AsyncByteStream,
     requests: list[httpx.Request],
@@ -167,6 +185,130 @@ async def test_real_httpx_stream_handles_fragmented_utf8_and_verifies_terminal_u
     assert b'name="max_completion_tokens"\r\n\r\n1024' in body
     assert b'name="language"' not in body
     assert b"RIFF" in body and b'filename="audio.wav"' in body
+
+
+@pytest.mark.parametrize("terminal_outcome", ["complete", "malformed", "missing_done"])
+async def test_segment_preview_arrives_before_withheld_terminal_and_is_awaited(
+    terminal_outcome: str,
+) -> None:
+    first_text = " 合成"
+    transcript = first_text + " synthetic. "
+    first = event([{"delta": {"content": first_text}}])
+    assert len(first) < 4096
+    terminal = response_bytes(text=" synthetic. ")
+    if terminal_outcome == "malformed":
+        terminal = terminal.replace(b'"total_tokens": 27', b'"total_tokens": 28')
+    elif terminal_outcome == "missing_done":
+        terminal = terminal.removesuffix(b"data: [DONE]\n\n")
+    stream = WithheldTerminal(first, terminal)
+    requests: list[httpx.Request] = []
+    previews: list[str] = []
+    seen = asyncio.Event()
+    release_consumer = asyncio.Event()
+
+    async def on_preview(text: str) -> None:
+        previews.append(text)
+        seen.set()
+        await release_consumer.wait()
+
+    task = asyncio.create_task(
+        client_for(stream, requests).transcribe_segment(
+            AUDIO, POLICY, cancelled=lambda: False, on_preview=on_preview
+        )
+    )
+    try:
+        await asyncio.wait_for(seen.wait(), timeout=1)
+        assert previews == [first_text]
+        assert not stream.reading_terminal.is_set() and not task.done()
+        release_consumer.set()
+        await asyncio.wait_for(stream.reading_terminal.wait(), timeout=1)
+        assert not task.done()
+        stream.release_terminal.set()
+        if terminal_outcome == "complete":
+            result = await asyncio.wait_for(task, timeout=1)
+            assert result.text == transcript and result.completion_tokens == 7
+        else:
+            with pytest.raises(AsrCallError) as error:
+                await asyncio.wait_for(task, timeout=1)
+            assert error.value.code == AsrFailure.RESPONSE_INVALID
+            assert error.value.request_may_have_run
+        assert previews == [first_text, transcript]
+        assert stream.closed and len(requests) == 1
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+
+
+async def test_segment_refuses_to_preview_an_unmatched_sse_event() -> None:
+    invalid = event([{"delta": {"content": "wrong request"}}], id="unmatched-request")
+    stream = Chunks(invalid + response_bytes(), size=4096)
+    previews: list[str] = []
+
+    async def on_preview(text: str) -> None:
+        previews.append(text)
+
+    with pytest.raises(AsrCallError) as error:
+        await client_for(stream, []).transcribe_segment(
+            AUDIO, POLICY, cancelled=lambda: False, on_preview=on_preview
+        )
+    assert error.value.code == AsrFailure.RESPONSE_INVALID
+    assert error.value.request_may_have_run and stream.closed
+    assert previews == []
+
+
+@pytest.mark.parametrize("split", [False, True], ids=["coalesced", "fragmented"])
+async def test_segment_rejects_corrupt_bytes_after_done_even_when_fragmented(split: bool) -> None:
+    terminal = response_bytes()
+    body = terminal + b"data: invalid trailing event\n\n"
+    stream = Chunks(body, size=len(terminal) if split else len(body))
+
+    async def on_preview(_text: str) -> None:
+        pass
+
+    with pytest.raises(AsrCallError) as error:
+        await client_for(stream, []).transcribe_segment(
+            AUDIO, POLICY, cancelled=lambda: False, on_preview=on_preview
+        )
+    assert error.value.code == AsrFailure.RESPONSE_INVALID
+    assert error.value.request_may_have_run and stream.closed
+
+
+@pytest.mark.parametrize("failure", [AsrFailure.CANCELLED, AsrFailure.DEADLINE_EXCEEDED])
+async def test_segment_interrupts_the_preview_consumer_and_closes_the_stream(
+    failure: AsrFailure,
+) -> None:
+    stream = WithheldTerminal(event([{"delta": {"content": "synthetic"}}]), response_bytes())
+    cancel = asyncio.Event()
+    consumer_started = asyncio.Event()
+    consumer_stopped = asyncio.Event()
+
+    async def on_preview(_text: str) -> None:
+        consumer_started.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            consumer_stopped.set()
+
+    task = asyncio.create_task(
+        client_for(stream, []).transcribe_segment(
+            AUDIO,
+            POLICY if failure is AsrFailure.CANCELLED else replace(POLICY, timeout_seconds=0.25),
+            cancelled=cancel.is_set,
+            on_preview=on_preview,
+        )
+    )
+    try:
+        await asyncio.wait_for(consumer_started.wait(), timeout=1)
+        if failure is AsrFailure.CANCELLED:
+            cancel.set()
+        with pytest.raises(AsrCallError) as error:
+            await asyncio.wait_for(task, timeout=1)
+        assert error.value.code == failure and error.value.request_may_have_run
+        assert consumer_stopped.is_set() and stream.closed
+        assert not stream.reading_terminal.is_set()
+    finally:
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
 
 
 async def test_native_language_duration_and_timestamp_evidence_are_carried() -> None:
@@ -337,12 +479,14 @@ async def test_token_limit_terminal_is_truncation_and_never_published_as_complet
     assert error.value.completion_tokens == 1 and error.value.request_may_have_run
 
 
-@pytest.mark.parametrize("kind", ["tokens", "line", "text", "events", "total"])
+@pytest.mark.parametrize("kind", ["tokens", "line", "event", "text", "events", "total"])
 async def test_output_caps_stop_consumption_and_close_the_stream(kind: str) -> None:
     if kind == "tokens":
         body = response_bytes(tokens=1025)
     elif kind == "line":
         body = b"data: " + b"x" * 65537
+    elif kind == "event":
+        body = (b"data: " + b" " * 32768 + b"\n") * 2 + b"\n"
     elif kind == "text":
         body = event([{"delta": {"content": "x" * 40000}}]) * 2
     elif kind == "events":
@@ -376,6 +520,50 @@ async def test_cancel_before_send_makes_no_request() -> None:
         await client_for(Chunks(b""), requests).transcribe(AUDIO, POLICY, cancelled=lambda: True)
     assert error.value.code == AsrFailure.CANCELLED
     assert not error.value.request_may_have_run and not requests
+
+
+@pytest.mark.parametrize("segment", [False, True], ids=["batch", "segment"])
+async def test_cancel_set_as_native_terminal_tail_arrives_refuses_success(
+    monkeypatch: pytest.MonkeyPatch, segment: bool
+) -> None:
+    cancel = asyncio.Event()
+    poll_waiting = asyncio.Event()
+    sleep = asyncio.sleep
+
+    async def hold_cancellation_poll(delay: float) -> None:
+        if delay == 0.025:
+            poll_waiting.set()
+            await asyncio.Event().wait()
+        await sleep(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", hold_cancellation_poll)
+
+    class CancelOnTerminal(Chunks):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield event([{"delta": {"content": "synthetic"}}])
+            await poll_waiting.wait()
+            cancel.set()
+            yield self.data
+
+    stream = CancelOnTerminal(response_bytes(text=""))
+    requests: list[httpx.Request] = []
+    recognizer = client_for(stream, requests)
+    policy = replace(POLICY, timeout_seconds=1)
+    previews: list[str] = []
+
+    async def on_preview(text: str) -> None:
+        previews.append(text)
+
+    with pytest.raises(AsrCallError) as error:
+        if segment:
+            await recognizer.transcribe_segment(
+                AUDIO, policy, cancelled=cancel.is_set, on_preview=on_preview
+            )
+        else:
+            await recognizer.transcribe(AUDIO, policy, cancelled=cancel.is_set)
+    assert error.value.code == AsrFailure.CANCELLED and error.value.request_may_have_run
+    assert stream.closed and len(requests) == 1
+    assert previews == (["synthetic"] if segment else [])
 
 
 async def test_inflight_cancel_closes_transport_but_preserves_possible_engine_execution() -> None:

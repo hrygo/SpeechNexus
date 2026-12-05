@@ -25,6 +25,12 @@ def parse(
 
 
 @overload
+def parse(
+    name: Literal["RuntimeContinuityObservationResponse"], value: Any
+) -> models.RuntimeContinuityObservationResponse: ...
+
+
+@overload
 def parse(name: Literal["NodeReconcileRequest"], value: Any) -> models.NodeReconcileRequest: ...
 
 

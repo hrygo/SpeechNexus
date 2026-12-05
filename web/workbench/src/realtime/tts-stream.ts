@@ -1,6 +1,10 @@
-import { parse, type Contracts } from "@speechnexus/contracts/realtime-events";
+import {
+  ContractValidationError,
+  parse,
+  type Contracts,
+} from "@speechnexus/contracts/realtime-events";
 import type { RealtimeSession } from "./realtime-client";
-import { freeze } from "./asr-stream";
+import { fingerprint, freeze } from "./asr-stream";
 
 type Event = Contracts["RealtimeEvent"];
 type Ready = Extract<Event, { type: "nexus.session.ready" }>;
@@ -37,6 +41,30 @@ export function ttsCheck(value: boolean): asserts value {
   if (!value) throw Error("TTS protocol boundary");
 }
 const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
+export function textCreditCost(text: string): number | null {
+  // Unicode mode matches an isolated surrogate here, but not a valid surrogate pair.
+  return /[\uD800-\uDFFF]/u.test(text) ? null : Array.from(text).length;
+}
+export function canAppendTtsText(
+  text: string,
+  u: TtsUtterance | null | undefined,
+): u is TtsUtterance {
+  const cost = textCreditCost(text);
+  if (u?.phase !== "accepting" || u.sent !== u.accepted || !cost || cost > u.credit) return false;
+  try {
+    parse("RealtimeEvent", {
+      type: "nexus.tts.append_text",
+      event_id: "draft",
+      utterance_id: u.id,
+      text_seq: u.sent + 1,
+      text,
+    });
+    return true;
+  } catch (error) {
+    if (error instanceof ContractValidationError) return false;
+    throw error;
+  }
+}
 const safe = (n: number) => ttsCheck(Number.isSafeInteger(n) && n >= 0);
 function canonical(value: unknown): string {
   if (Array.isArray(value)) return "[" + value.map(canonical).join(",") + "]";
@@ -57,11 +85,6 @@ function ref(
   b: { id: string; revision: string } | null | undefined,
 ) {
   return a?.id === b?.id && a?.revision === b?.revision;
-}
-async function hash(value: string) {
-  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)))]
-    .map((v) => v.toString(16).padStart(2, "0"))
-    .join("");
 }
 const TYPES = new Set([
   "nexus.tts.start",
@@ -87,9 +110,18 @@ export class TtsStream {
   #commandBytes = 0;
   #utterances = new Set<string>();
   #operations = new Set<string>();
-  constructor(private readonly expected: RealtimeSession) {}
+  constructor(
+    private readonly expected: RealtimeSession,
+    private readonly duplex = false,
+  ) {}
   getSnapshot = () => this.#s;
+  markCancelRequested() {
+    const u = this.#s.utterance;
+    if (u && u.phase !== "terminal" && u.phase !== "cancelling")
+      this.#s = freeze({ ...this.#s, utterance: { ...u, phase: "cancelling" } });
+  }
   disconnect() {
+    if (this.duplex && this.#s.phase === "closed") return;
     this.#s = freeze({ ...this.#s, phase: "disconnected", gap: true });
   }
   drain() {
@@ -113,6 +145,7 @@ export class TtsStream {
     const u = next.utterance;
     if (e.type === "nexus.tts.start") {
       ttsCheck(next.phase === "active");
+      if (this.duplex) ttsCheck(!u);
       ttsCheck(
         !u ||
           (u.phase === "terminal" &&
@@ -141,16 +174,19 @@ export class TtsStream {
       ttsCheck(
         !!u && u.id === e.utterance_id && u.phase !== "terminal" && u.phase !== "cancelling",
       );
-      if (e.type === "nexus.tts.cancel") u.phase = "cancelling";
-      else {
+      if (e.type === "nexus.tts.cancel") {
+        u.phase = "cancelling";
+      } else {
         ttsCheck(!!u.operationId && u.phase === "accepting");
         if (e.type === "nexus.tts.append_text") {
           ttsCheck(next.phase === "active");
-          ttsCheck(u.sent === u.accepted && e.text_seq === u.sent + 1 && bytes(e.text) <= u.credit);
+          const cost = textCreditCost(e.text);
+          ttsCheck(cost !== null && cost <= u.credit);
+          ttsCheck(u.sent === u.accepted && e.text_seq === u.sent + 1);
           ttsCheck(bytes(u.text) + bytes(e.text) <= 1024 * 1024);
           u.sent = e.text_seq;
           u.text += e.text;
-          u.credit -= bytes(e.text);
+          u.credit -= cost;
         } else if (e.type === "nexus.tts.commit_text") {
           ttsCheck(e.through_text_seq <= u.accepted && e.through_text_seq > u.committed);
           u.committed = e.through_text_seq;
@@ -183,7 +219,7 @@ export class TtsStream {
     safe(e.stream_epoch);
     safe(e.seq);
     ttsCheck(e.stream_epoch > 0);
-    const body = await hash(canonical(e)),
+    const body = await fingerprint(e),
       old = this.#events.get(e.event_id);
     if (old !== undefined) {
       ttsCheck(old === body);
@@ -200,9 +236,9 @@ export class TtsStream {
       ttsCheck(
         ref(c.profile, expected.profile) &&
           ref(c.models.tts, expected.models.tts) &&
-          !c.models.asr &&
           !!c.parameters.tts &&
-          !c.parameters.asr &&
+          Boolean(c.models.asr) === this.duplex &&
+          Boolean(c.parameters.asr) === this.duplex &&
           ref(c.voice, expected.voice) &&
           c.policy_revision === expected.policy_revision,
       );
@@ -289,15 +325,24 @@ export class TtsStream {
           u.chunk = e.chunk_seq;
         }
       } else if (e.type === "nexus.operation.done") {
-        ttsCheck(e.kind === "tts" && !!u && e.operation_id === u.operationId && u.done === null);
+        ttsCheck(e.kind === "tts" && typeof e.operation_id === "string");
+        if (u?.operationId === null && this.duplex && e.status !== "succeeded")
+          u.operationId = e.operation_id;
+        ttsCheck(
+          u
+            ? e.operation_id === u.operationId && u.done === null
+            : this.duplex && e.status !== "succeeded",
+        );
         if (e.status === "succeeded")
           ttsCheck(
-            u.phase === "finishing" &&
+            u?.phase === "finishing" &&
               !!e.receipt &&
               ["complete", "not_required"].includes(e.cleanup_state),
           );
-        u.done = e;
-        u.phase = "terminal";
+        if (u) {
+          u.done = e;
+          u.phase = "terminal";
+        }
       } else ttsCheck(false);
     }
     next.seq = e.seq;

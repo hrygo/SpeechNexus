@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Node-private stop checkpoint record v2",
+  "title": "Node-private stop checkpoint record",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -13,7 +13,7 @@
     "deletion_requested_at"
   ],
   "properties": {
-    "format_version": { "const": 2, "type": "integer" },
+    "format_version": { "enum": [2, 3], "type": "integer" },
     "request": {
       "allOf": [
         {
@@ -26,8 +26,18 @@
     "exit_code": { "type": ["integer", "null"] },
     "exited_at": { "type": ["string", "null"], "format": "date-time" },
     "released_at": { "type": ["string", "null"], "format": "date-time" },
-    "deletion_requested_at": { "type": ["string", "null"], "format": "date-time" }
+    "deletion_requested_at": { "type": ["string", "null"], "format": "date-time" },
+    "pod_watch_resource_version": {
+      "type": "string",
+      "description": "Exact Pod list snapshot revision pinned before requesting deletion.",
+      "minLength": 1,
+      "maxLength": 128,
+      "not": { "anyOf": [{ "const": "0" }, { "pattern": "\\s" }] }
+    }
   },
+  "if": { "properties": { "format_version": { "const": 3 } } },
+  "then": { "required": ["pod_watch_resource_version"] },
+  "else": { "not": { "required": ["pod_watch_resource_version"] } },
   "oneOf": [
     {
       "properties": {

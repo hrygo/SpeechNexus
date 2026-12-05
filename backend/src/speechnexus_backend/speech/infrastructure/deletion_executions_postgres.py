@@ -66,9 +66,13 @@ from speechnexus_backend.speech.infrastructure.deletion_ledger_schema import (
 from speechnexus_backend.speech.infrastructure.deletion_plans_postgres import (
     lock_workspace,
     plan_from_row,
+    require_realtime_deletion_scope,
     snapshot_target,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
+    REALTIME_TTS_SNAPSHOT_KEY,
+)
 from speechnexus_portable_sql.clock import ClockReader, now_us
 from speechnexus_portable_sql.transaction import is_savepoint_control
 from speechnexus_portable_sql.vendor import Jsonb, PoolClosed, PoolTimeout, TooManyRequests, psycopg
@@ -88,6 +92,7 @@ _LEDGER_ROW_COLUMNS = (
 # the deployment allows, because a live claim is what stops a second purge; an
 # expired claim is the crash-recovery boundary the next same-key request crosses.
 PURGE_CLAIM_LEASE_SECONDS = 120
+_REALTIME_TTS_DELETION_ID_PREFIX = "dl-rt-"
 
 # The route checks only its own authority. It is not a process startup condition:
 # a writer that never serves deletion must still boot, and one that is missing
@@ -125,10 +130,8 @@ _PRIVILEGES: tuple[tuple[str, str, str | None], ...] = (
     *(("DELETE", table, None) for table in JOB_INTENT_DELETE_TABLES),
 )
 
-# The read surface projects this one row; it needs no cache, plan or content table
-# and no write privilege. Probing the executor's full surface here would answer 503
-# for a deployment that granted the read exactly what it needs, and would let the
-# read inherit write authority it never uses.
+# All reads start with the ledger. Realtime receipts additionally check deployment
+# scope against the immutable plan. Neither read path needs write privilege.
 _READ_PRIVILEGES: tuple[tuple[str, str, str | None], ...] = (("SELECT", DELETION_LEDGER, None),)
 
 
@@ -418,6 +421,20 @@ class _Transaction:
         )
         return rows[0] if rows else None
 
+    def require_record_scope(self, record: _LedgerRow, deployment_id: str | None) -> None:
+        # The prefix selects the extra scope check. Older receipts remain readable
+        # with only ledger SELECT, while realtime uses the authoritative plan.
+        if not record.row["id"].startswith(_REALTIME_TTS_DELETION_ID_PREFIX):
+            return
+        if deployment_id is None:
+            raise DeletionTargetNotFoundError
+        plan = self.plan_row(record.row["plan_id"])
+        if plan is None or REALTIME_TTS_SNAPSHOT_KEY not in plan["content_snapshot"]:
+            raise _unavailable()
+        require_realtime_deletion_scope(
+            plan["content_snapshot"], deployment_id=deployment_id, workspace_id=self._workspace_id
+        )
+
     def ledger_by_key(self, key_digest: str, *, lock: bool = False) -> _LedgerRow | None:
         rows = self.rows(
             _SELECT_LEDGER_BY_KEY_LOCKED if lock else _SELECT_LEDGER_BY_KEY,
@@ -443,9 +460,12 @@ class _Transaction:
 class _DeletionExecution:
     """One accept/complete pair over the Job writer's pool."""
 
-    def __init__(self, transaction: _Transaction, workspace_id: str) -> None:
+    def __init__(
+        self, transaction: _Transaction, workspace_id: str, *, deployment_id: str | None = None
+    ) -> None:
         self._tx = transaction
         self._workspace_id = workspace_id
+        self._deployment_id = deployment_id
 
     # -- acceptance ---------------------------------------------------------
     def accept(
@@ -462,19 +482,32 @@ class _DeletionExecution:
         if existing is not None:
             # The accepted intent is replayed before any current-state check: the
             # same key returns the stored record even after the target moved.
+            self._tx.require_record_scope(existing, self._deployment_id)
             if existing.row["intent_digest"] != intent_digest:
                 raise DeletionIdempotencyConflictError
             return self._resume(existing)
         plan_row = self._tx.plan_row(request.plan_id)
         if plan_row is None:
             raise DeletionTargetNotFoundError
+        require_realtime_deletion_scope(
+            plan_row["content_snapshot"],
+            deployment_id=self._deployment_id,
+            workspace_id=self._workspace_id,
+        )
         plan = plan_from_row(plan_row)
         # The plan's identity, window and confirmed scope are refusals. Its
         # dependency verdict is not: an ineligible plan is accepted as a *blocked*
         # Deletion, so the reason is durable and the status is never `unknown`.
         confirm_scope(plan, request, now=self._tx.now())
         if not plan.eligible:
-            return self._blocked(plan, request, key_digest, intent_digest, request_id)
+            return self._blocked(
+                plan,
+                request,
+                key_digest,
+                intent_digest,
+                request_id,
+                realtime_tts=REALTIME_TTS_SNAPSHOT_KEY in plan_row["content_snapshot"],
+            )
         if plan.target.kind == "voice_revision":
             # Admission takes FOR UPDATE on the same draft row before it reads the
             # revision it is about to pin into a Job intent. Taking the same row
@@ -487,12 +520,19 @@ class _DeletionExecution:
                 "SELECT 1 FROM speech_voice_drafts WHERE draft_id = ? FOR UPDATE",
                 (plan.target.resource_id,),
             )
-        snapshot = snapshot_target(self._tx, self._workspace_id, plan.target, exclusive=True)
+        snapshot = snapshot_target(
+            self._tx,
+            self._workspace_id,
+            plan.target,
+            deployment_id=self._deployment_id,
+            exclusive=True,
+        )
         # Re-read the key now that the target lock is held: a concurrent request
         # with the same key may have committed while this transaction waited, and
         # its accepted deletion -- not the moved target -- is the answer.
         late = self._tx.ledger_by_key(key_digest)
         if late is not None:
+            self._tx.require_record_scope(late, self._deployment_id)
             if late.row["intent_digest"] != intent_digest:
                 raise DeletionIdempotencyConflictError
             return self._resume(late)
@@ -511,6 +551,8 @@ class _DeletionExecution:
         if plan.target.kind == "asset":
             return self._accept_asset(plan, request, key_digest, intent_digest, purge_available)
         if plan.target.kind == "operation_content":
+            if REALTIME_TTS_SNAPSHOT_KEY in snapshot.content_snapshot:
+                return self._accept_realtime_tts_content(plan, request, key_digest, intent_digest)
             return self._accept_operation_content(
                 plan, request, plan_row["target_digest"], key_digest, intent_digest
             )
@@ -534,6 +576,8 @@ class _DeletionExecution:
         key_digest: str,
         intent_digest: str,
         request_id: str,
+        *,
+        realtime_tts: bool,
     ) -> AcceptedDeletion:
         """Record why an ineligible plan cannot remove its target.
 
@@ -568,6 +612,7 @@ class _DeletionExecution:
             intent_digest,
             status="blocked",
             content_ledger_id=None,
+            realtime_tts=realtime_tts,
             error=failure,
         )
 
@@ -732,6 +777,43 @@ class _DeletionExecution:
             deletion_id=deletion_id,
         )
 
+    def _accept_realtime_tts_content(
+        self,
+        plan: DeletionPlan,
+        request: DeletionRequest,
+        key_digest: str,
+        intent_digest: str,
+    ) -> AcceptedDeletion:
+        # The uncommitted ledger proves the exact confirmed plan to the Gateway
+        # transaction. The ledger and all content tombstones commit together.
+        accepted = self._record(
+            plan,
+            request,
+            key_digest,
+            intent_digest,
+            status="succeeded",
+            content_ledger_id=None,
+            realtime_tts=True,
+        )
+        try:
+            rows = self._tx.rows(
+                "SELECT speech_redact_realtime_tts_units(?) AS outcome", (accepted.record.id,)
+            )
+        except psycopg.errors.UndefinedFunction, psycopg.errors.InsufficientPrivilege:
+            raise DeletionLedgerConfigurationError(
+                "realtime TTS deletion is not provisioned"
+            ) from None
+        if len(rows) != 1:
+            raise _unavailable()
+        outcome = rows[0]["outcome"]
+        if outcome == "changed":
+            raise DeletionPlanChangedError
+        if outcome == "blocked":
+            raise DeletionDependencyConflictError
+        if outcome not in ("committed", "replayed"):
+            raise _unavailable()
+        return accepted
+
     # -- resume and completion ---------------------------------------------
     def _resume(self, existing: _LedgerRow) -> AcceptedDeletion:
         record = existing.record()
@@ -875,10 +957,12 @@ class _DeletionExecution:
         pending: VerifiedObject | None = None,
         pending_artifact: tuple[str, str] | None = None,
         deletion_id: str | None = None,
+        realtime_tts: bool = False,
         error: DeletionFailure | None = None,
     ) -> AcceptedDeletion:
         now = self._tx.now()
-        ledger_id = deletion_id or ("dl-" + uuid.uuid4().hex)
+        prefix = _REALTIME_TTS_DELETION_ID_PREFIX if realtime_tts else "dl-"
+        ledger_id = deletion_id or (prefix + uuid.uuid4().hex)
         completed_at = now if status == "succeeded" else None
         # 列与占位符写死;列顺序由 test_deletion_ledger_insert_matches_the_schema_constant
         # 对着 DELETION_LEDGER_INSERT_COLUMNS 与 DDL 核对。
@@ -929,11 +1013,14 @@ def _positive(value: Any) -> int:
 class PostgresDeletionExecutions:
     """Bounded accept/complete transactions over the public Job writer identity."""
 
-    def __init__(self, pool: SpeechPool, *, timeout_seconds: float = 3) -> None:
+    def __init__(
+        self, pool: SpeechPool, *, timeout_seconds: float = 3, deployment_id: str | None = None
+    ) -> None:
         if type(timeout_seconds) not in (int, float) or not 0 < timeout_seconds <= 30:
             raise ValueError("Deletion transactions require bounded deadlines")
         self._pool = pool
         self._timeout = timeout_seconds
+        self._deployment_id = deployment_id
 
     def missing_privileges(self) -> tuple[str, ...]:
         with self._pool.connection(timeout=self._timeout) as connection:
@@ -943,7 +1030,7 @@ class PostgresDeletionExecutions:
             return transaction.missing_privileges()
 
     def read(self, deletion_id: str, *, workspace_id: str) -> DeletionRecord | None:
-        """Project one ledger row under a read-only transaction.
+        """Project the ledger and check realtime deployment scope under a read-only transaction.
 
         The transaction is declared ``READ ONLY`` on purpose: the read may not
         claim a purge, advance a status or write a row, so a future edit that
@@ -968,7 +1055,15 @@ class PostgresDeletionExecutions:
                 if not rows:
                     return None
                 try:
-                    return _LedgerRow(rows[0]).record()
+                    row = _LedgerRow(rows[0])
+                    transaction.require_record_scope(row, self._deployment_id)
+                    return row.record()
+                except DeletionTargetNotFoundError:
+                    return None
+                except psycopg.errors.InsufficientPrivilege:
+                    raise DeletionLedgerConfigurationError(
+                        "realtime TTS deletion scope is not provisioned"
+                    ) from None
                 except KeyError, TypeError, ValueError:
                     # A ledger row this projection cannot state is not a 500: it
                     # is storage this deployment cannot answer from.
@@ -998,7 +1093,9 @@ class PostgresDeletionExecutions:
                     connection, time.monotonic() + self._timeout, workspace_id
                 )
                 self._require_privileges(transaction)
-                return _DeletionExecution(transaction, workspace_id).accept(
+                return _DeletionExecution(
+                    transaction, workspace_id, deployment_id=self._deployment_id
+                ).accept(
                     request,
                     key_digest=key_digest,
                     intent_digest=intent_digest,
@@ -1139,9 +1236,12 @@ class PostgresDeletionExecutions:
                 transaction = _Transaction(
                     connection, time.monotonic() + self._timeout, workspace_id
                 )
-                execution = _DeletionExecution(transaction, workspace_id)
+                execution = _DeletionExecution(
+                    transaction, workspace_id, deployment_id=self._deployment_id
+                )
                 existing = transaction.ledger_by_key(key_digest)
                 if existing is not None:
+                    transaction.require_record_scope(existing, self._deployment_id)
                     if existing.row["intent_digest"] != intent_digest:
                         raise DeletionIdempotencyConflictError
                     return execution._resume(existing)

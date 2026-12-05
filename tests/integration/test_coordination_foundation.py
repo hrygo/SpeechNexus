@@ -65,6 +65,9 @@ from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema imp
     gateway_cancellation_fence_grants,
 )
 from speechnexus_backend.speech.infrastructure.job_schema import job_runtime_grants
+from speechnexus_backend.speech.infrastructure.readiness_renewal_schema import (
+    READINESS_RENEWAL_DDL,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     READINESS_VOID_DDL,
     READINESS_VOID_TABLE,
@@ -112,7 +115,12 @@ class Foundation:
             connection.close()
 
 
-def seed(database: JobDatabase) -> None:
+def seed(
+    database: JobDatabase,
+    *,
+    binding_revision_id: str = "binding-test",
+    attempt_binding_revision_id: str | None = None,
+) -> None:
     """Synthetic relational rows only; not evidence of complete recipe admission."""
     database.query(
         "INSERT INTO resource_pools (pool_id, service_class, pool_state) "
@@ -132,9 +140,9 @@ def seed(database: JobDatabase) -> None:
         "INSERT INTO engine_instances (instance_id, instance_generation, host_node_id, pool_id, "
         "gateway_id, binding_revision_id, manifest_id, approved_template_id, management_mode, "
         "loading_policy, config_digest, instance_state, max_slots, held_slots) VALUES "
-        "('instance-test', 1, 'host-test', 'tts-realtime', 'gateway-test', 'binding-test', "
+        "('instance-test', 1, 'host-test', 'tts-realtime', 'gateway-test', %s, "
         "'manifest-test', 'template-test', 'managed', 'on_demand', %s, 'ready', 2, 1)",
-        (DIGEST,),
+        (binding_revision_id, DIGEST),
     )
     database.query(
         "INSERT INTO runtime_instance_heads "
@@ -152,8 +160,8 @@ def seed(database: JobDatabase) -> None:
         "(operation_id, attempt_id, workspace_id, binding_revision_id, "
         "manifest_id, recipe_digest, policy_revision_id, service_class, request_digest, "
         "required_stage_ids) VALUES ('operation-test', 'attempt-test', 'workspace-test', "
-        "'binding-test', 'manifest-test', %s, 'policy-test', 'realtime', %s, %s)",
-        (DIGEST, DIGEST, '["stage-main"]'),
+        "%s, 'manifest-test', %s, 'policy-test', 'realtime', %s, %s)",
+        (attempt_binding_revision_id or binding_revision_id, DIGEST, DIGEST, '["stage-main"]'),
     )
     database.query(
         "INSERT INTO admission_leases (lease_id, operation_id, attempt_id, stage_id, host_node_id, "
@@ -239,6 +247,7 @@ def foundation(database: JobDatabase) -> Iterator[Foundation]:
             *EXECUTION_RESULT_DDL,
             *GENERATION_ADOPTION_DDL,
             *READINESS_VOID_DDL,
+            READINESS_RENEWAL_DDL,
             RELEASE_GUARD_DDL,
         ):
             ddl = ddl.replace('COLLATE "C"', "COLLATE utf8mb4_0900_bin")

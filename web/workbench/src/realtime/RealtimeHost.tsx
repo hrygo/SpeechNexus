@@ -3,6 +3,7 @@ import { parse } from "@speechnexus/contracts/realtime";
 import { RealtimeClient } from "./realtime-client";
 import { RealtimeJournal, type RealtimeStorage } from "./realtime-journal";
 import { RealtimeController, type RealtimeSnapshot } from "./realtime-session";
+import { canAppendTtsText } from "./tts-stream";
 import InputDevicePicker from "./InputDevicePicker";
 import { useRealtimeFocus } from "./useRealtimeFocus";
 import "./realtime.css";
@@ -16,6 +17,8 @@ const problems: Record<NonNullable<RealtimeSnapshot["problem"]>, string> = {
   capture: "麦克风采集已中断或不可用。已停止本次输入，已确认正文仍可复制。",
   capture_cleanup:
     "本地采集资源释放未确认，已阻断新会话与采集。请关闭此浏览器标签页；服务端清理状态仍需单独读取。",
+  playback: "本地配音播放不可用或已中断。",
+  playback_cleanup: "本地播放资源释放未确认。请关闭此标签页，再创建新会话。",
 };
 const microphoneNames: Record<RealtimeSnapshot["microphone"], string> = {
   idle: "已停止",
@@ -23,6 +26,13 @@ const microphoneNames: Record<RealtimeSnapshot["microphone"], string> = {
   running: "采集中",
   stopping: "正在停止，等待本地资源释放",
   failed: "本地资源释放未确认",
+};
+const playbackNames: Record<RealtimeSnapshot["playback"], string> = {
+  idle: "已停止",
+  starting: "正在开启",
+  running: "已开启",
+  stopping: "正在释放",
+  failed: "释放未确认",
 };
 const cleanupNames = {
   not_required: "无需清理",
@@ -64,6 +74,15 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
     [model, setModel] = useState(r.request?.models.asr?.id ?? ""),
     [modelRevision, setModelRevision] = useState(r.request?.models.asr?.revision ?? "");
   const [invalid, setInvalid] = useState(false);
+  const [duplex, setDuplex] = useState(Boolean(r.request?.models.tts));
+  const [ttsModel, setTtsModel] = useState(r.request?.models.tts?.id ?? "");
+  const [ttsRevision, setTtsRevision] = useState(r.request?.models.tts?.revision ?? "");
+  const [voice, setVoice] = useState(r.request?.voice?.id ?? "");
+  const [voiceRevision, setVoiceRevision] = useState(r.request?.voice?.revision ?? "");
+  const [voiceDraft, setVoiceDraft] = useState<{
+    text: string;
+    pending?: { utterance: string; seq: number };
+  }>({ text: "" });
   const { root, heading } = useRealtimeFocus(active);
   const lifecycle = useRef({ generation: 0 });
   useEffect(() => {
@@ -92,6 +111,7 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
     !locked &&
     !s.connecting &&
     s.microphone === "idle" &&
+    s.playback === "idle" &&
     (!r.session ||
       (!!s.current &&
         ["closed", "failed", "expired"].includes(s.current.status) &&
@@ -102,7 +122,24 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
     s.stream?.phase === "active" &&
     r.session?.status !== "draining" &&
     s.microphone === "idle";
+  const canSendAudioBufferCommand =
+    !locked &&
+    !s.sendingAudioBufferCommand &&
+    s.stream?.phase === "active" &&
+    s.stream.uncommitted > 0;
   const draft = r.captions.map((c) => c.text).join("\n");
+  const utterance = s.tts?.utterance;
+  const acceptedDraft =
+    voiceDraft.pending &&
+    utterance?.id === voiceDraft.pending.utterance &&
+    utterance.accepted >= voiceDraft.pending.seq;
+  const utteranceText = acceptedDraft ? "" : voiceDraft.text;
+  const canSendTts =
+    !locked &&
+    !s.sendingTts &&
+    !s.ttsDone &&
+    s.tts?.phase === "active" &&
+    r.session?.status !== "draining";
   return (
     <section ref={root} className="realtime-asr" aria-label="实时字幕工作台" aria-busy={s.busy}>
       <header>
@@ -114,9 +151,7 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
       <p>
         当前部署共享；会话编号不能充当身份。本标签页保留最终正文草稿，不代表已保存为会议或语音制品。
       </p>
-      <p>
-        离开此功能、隐藏页面或断线会停止采集。续接必须创建新会话并保留缺口；不会自动重放旧音频。
-      </p>
+      <p>离开此功能、隐藏页面或断线会停止媒体。续接必须创建新会话，已保留的缺口仍会显示。</p>
       {s.problem && <p role="alert">{problems[s.problem]}</p>}
       {invalid && <p role="alert">请填写部署实际发布的预设、模型编号及正整数版本。</p>}
       {s.busy && <p role="status">正在提交原请求，请稍候…</p>}
@@ -151,13 +186,19 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
         onSubmit={(e) => {
           e.preventDefault();
           try {
+            const pcm = { encoding: "pcm_s16le", sample_rate_hz: 24000, channels: 1 };
             const body = parse("RealtimeSessionCreateRequest", {
               profile: { id: profile, revision: profileRevision },
-              models: { asr: { id: model, revision: modelRevision } },
-              modalities: ["asr"],
-              audio: { input: { encoding: "pcm_s16le", sample_rate_hz: 24000, channels: 1 } },
+              models: {
+                asr: { id: model, revision: modelRevision },
+                ...(duplex ? { tts: { id: ttsModel, revision: ttsRevision } } : {}),
+              },
+              modalities: duplex ? ["asr", "tts"] : ["asr"],
+              audio: { input: pcm, ...(duplex ? { output: pcm } : {}) },
+              ...(duplex ? { voice: { id: voice, revision: voiceRevision } } : {}),
             });
             setInvalid(false);
+            if (acceptedDraft) setVoiceDraft({ text: "" });
             void controller.create(body);
           } catch {
             setInvalid(true);
@@ -206,6 +247,52 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
               />
             </label>
           </div>
+          <label>
+            <input type="checkbox" checked={duplex} onChange={(e) => setDuplex(e.target.checked)} />
+            同时实时配音
+          </label>
+          {duplex && (
+            <div className="realtime-fields">
+              <label>
+                实时配音模型编号
+                <input
+                  required
+                  maxLength={128}
+                  value={ttsModel}
+                  onChange={(e) => setTtsModel(e.target.value)}
+                />
+              </label>
+              <label>
+                配音模型版本
+                <input
+                  required
+                  maxLength={19}
+                  inputMode="numeric"
+                  value={ttsRevision}
+                  onChange={(e) => setTtsRevision(e.target.value)}
+                />
+              </label>
+              <label>
+                发布声音编号
+                <input
+                  required
+                  maxLength={128}
+                  value={voice}
+                  onChange={(e) => setVoice(e.target.value)}
+                />
+              </label>
+              <label>
+                声音版本
+                <input
+                  required
+                  maxLength={19}
+                  inputMode="numeric"
+                  value={voiceRevision}
+                  onChange={(e) => setVoiceRevision(e.target.value)}
+                />
+              </label>
+            </div>
+          )}
           <button type="submit">创建实时会话</button>
         </fieldset>
       </form>
@@ -277,9 +364,7 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
             </button>
             <button
               type="button"
-              disabled={
-                locked || s.committing || s.stream?.phase !== "active" || !s.stream.uncommitted
-              }
+              disabled={!canSendAudioBufferCommand}
               onClick={() => {
                 void controller.commit();
               }}
@@ -288,12 +373,23 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
             </button>
             <button
               type="button"
+              disabled={!canSendAudioBufferCommand}
+              onClick={() => {
+                void controller.clearAudioBuffer();
+              }}
+            >
+              清空当前音频缓冲
+            </button>
+            <button
+              type="button"
               disabled={locked || s.stream?.phase !== "active"}
               onClick={() => {
                 void controller.close("drain");
               }}
             >
-              停止采集并排空
+              {r.session.effective_configuration.models.tts
+                ? "排空并关闭双工会话"
+                : "停止采集并排空"}
             </button>
             <button
               type="button"
@@ -302,7 +398,7 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
                 void controller.close("abort");
               }}
             >
-              停止采集并中止
+              {r.session.effective_configuration.models.tts ? "中止双工会话" : "停止采集并中止"}
             </button>
           </div>
           {s.stream && (
@@ -316,9 +412,92 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
               {s.current.terminal_operations.map((op) => (
                 <li key={op.operation_id}>
                   {op.operation_id} · {op.status} · {cleanupNames[op.cleanup_state]}
+                  {op.receipt_id && <> · 执行回执编号：{op.receipt_id}</>}
                 </li>
               ))}
             </ul>
+          )}
+        </section>
+      )}
+      {r.session?.effective_configuration.models.tts && (
+        <section aria-label="当前会话配音">
+          <h3>当前会话配音</h3>
+          <p>本地播放 {playbackNames[s.playback]}</p>
+          <label>
+            配音文本
+            <textarea
+              rows={4}
+              maxLength={4000}
+              value={utteranceText}
+              onChange={(e) => setVoiceDraft({ text: e.target.value })}
+            />
+          </label>
+          <div className="realtime-actions">
+            <button
+              type="button"
+              disabled={!canSendTts || !!utterance || s.playback !== "idle"}
+              onClick={() => void controller.startTts()}
+            >
+              开启实时配音
+            </button>
+            <button
+              type="button"
+              disabled={!canSendTts || !canAppendTtsText(utteranceText, utterance)}
+              onClick={() => {
+                if (!canAppendTtsText(utteranceText, utterance)) return;
+                setVoiceDraft({
+                  text: utteranceText,
+                  pending: { utterance: utterance.id, seq: utterance.sent + 1 },
+                });
+                void controller.appendTts(utteranceText);
+              }}
+            >
+              发送配音文本
+            </button>
+            <button
+              type="button"
+              disabled={
+                !canSendTts ||
+                utterance?.phase !== "accepting" ||
+                !utterance.accepted ||
+                utterance.sent !== utterance.accepted
+              }
+              onClick={() => void controller.finishTts()}
+            >
+              结束配音输入
+            </button>
+            <button
+              type="button"
+              disabled={s.playback !== "running" && s.playback !== "starting"}
+              onClick={() => void controller.stopPlayback()}
+            >
+              停止本地播放
+            </button>
+            <button
+              type="button"
+              disabled={
+                !canSendTts ||
+                !utterance?.operationId ||
+                utterance.phase === "cancelling" ||
+                utterance.phase === "terminal"
+              }
+              onClick={() => void controller.cancelTts()}
+            >
+              取消本次配音
+            </button>
+          </div>
+          {utterance?.phase === "cancelling" && <p role="status">配音取消待确认，字幕可继续。</p>}
+          {utterance && (
+            <p>
+              已确认 {utterance.accepted} 段文本，剩余 {utterance.credit} 字符额度，已收到{" "}
+              {utterance.received} 音频采样点。
+            </p>
+          )}
+          {s.ttsDone && (
+            <p>
+              {s.ttsDone.operation_id} · {s.ttsDone.status} ·{" "}
+              {cleanupNames[s.ttsDone.cleanup_state]}
+            </p>
           )}
         </section>
       )}
@@ -373,9 +552,10 @@ function ActiveHost({ controller, active }: { controller: RealtimeController; ac
       </section>
       <section aria-label="最终正文草稿">
         <h3>最终正文草稿</h3>
-        {r.session && r.captions.some((c) => c.sessionId !== r.session?.id) && (
-          <p role="status">已开始新的会话边界，之前的输入或连接缺口仍未补齐。</p>
-        )}
+        {r.session &&
+          (s.hasPreviousGap || r.captions.some((c) => c.sessionId !== r.session?.id)) && (
+            <p role="status">已开始新的会话边界，之前的输入或连接缺口仍未补齐。</p>
+          )}
         {r.captions.length > 0 && (
           <ul aria-label="字幕会话边界">
             {[...new Set(r.captions.map((c) => c.sessionId))].map((id) => (

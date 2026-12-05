@@ -204,10 +204,10 @@ def test_targets_commit_and_recover_original_identity_after_restart(sandbox: San
         def query(self, sql: str, params: tuple[object, ...] = ()) -> Any:
             return sandbox.admin.execute(sql, params)
 
-    seed(cast(JobDatabase, SeedDatabase()))
-    sandbox.admin.execute(
-        "UPDATE admission_attempts SET binding_revision_id='binding-rev-2' "
-        "WHERE operation_id='operation-test'"
+    seed(
+        cast(JobDatabase, SeedDatabase()),
+        binding_revision_id="binding-rev-2",
+        attempt_binding_revision_id="binding-rev-1",
     )
     sandbox.lifecycle.retire(_command())
     event_row = sandbox.admin.execute(
@@ -302,11 +302,7 @@ async def test_real_store_coordinator_recovers_using_versioned_abort(sandbox: Sa
         def query(self, sql: str, params: tuple[object, ...] = ()) -> Any:
             return sandbox.admin.execute(sql, params)
 
-    seed(cast(JobDatabase, SeedDatabase()))
-    sandbox.admin.execute(
-        "UPDATE admission_attempts SET binding_revision_id='binding-rev-2' "
-        "WHERE operation_id='operation-test'"
-    )
+    seed(cast(JobDatabase, SeedDatabase()), binding_revision_id="binding-rev-2")
     sandbox.lifecycle.retire(_command())
     role = sandbox.role + "_cancel"
     sandbox.admin.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD 'synthetic_cancel_test'")

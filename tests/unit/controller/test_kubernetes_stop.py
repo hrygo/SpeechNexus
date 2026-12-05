@@ -19,10 +19,13 @@ slice exists to catch:
 from __future__ import annotations
 
 import copy
+import json
+from contextlib import closing
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from tests.fake.controller import (
     FIXED_NOW,
@@ -623,6 +626,62 @@ def test_a_restarted_controller_finishes_the_adopted_stop_it_had_already_request
         assert released.stage == "released"
     finally:
         reopened.close()
+
+
+@pytest.mark.parametrize(
+    ("watch_result", "exit_code"),
+    [("original", 143), ("replacement", None), ("expired", None)],
+)
+def test_restart_recovers_native_exit_from_the_pinned_pod_watch(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    watch_result: str,
+    exit_code: int | None,
+) -> None:
+    cluster = FakeKubernetesCluster()
+    cluster.pod_list_resource_version = "9411"
+    database = tmp_path / "intents.sqlite3"
+    with closing(SqliteIntentStore(database)) as store:
+        _record_stop_intent(store)
+        pod = _adopted_pod(cluster)
+        pod["metadata"]["resourceVersion"] = "9147"
+        runtime, _clock = _runtime(tmp_path, cluster, checkpoints=store)
+        cluster.pods_after_delete = None
+        stopping = runtime.stop(STOP, TEMPLATE)
+        assert stopping.observed_instance_state is ObservedInstanceState.STOPPING
+
+    terminal = cluster.pods.pop(POD_NAME)
+    terminal["metadata"]["resourceVersion"] = "9420"
+    cluster.pod_list_resource_version = "9433"
+    mark_terminated(terminal, 143)
+    if watch_result == "replacement":
+        terminal["metadata"]["uid"] = REPLACEMENT_POD_UID
+    event = (
+        {"type": "ERROR", "object": {"code": 410}}
+        if watch_result == "expired"
+        else {"type": "DELETED", "object": terminal}
+    )
+    original_handler = cluster.handler
+    watches: list[httpx.Request] = []
+
+    def watch_history(request: httpx.Request) -> httpx.Response:
+        if request.url.params.get("watch") != "true":
+            return original_handler(request)
+        watches.append(request)
+        return httpx.Response(200, content=json.dumps(event) + "\n")
+
+    monkeypatch.setattr(cluster, "handler", watch_history)
+    with closing(SqliteIntentStore(database)) as store:
+        runtime, _clock = _runtime(tmp_path, cluster, checkpoints=store)
+        observed = runtime.recover_stop(STOP, TEMPLATE)
+        assert observed is not None and observed.stop_evidence is not None
+        assert observed.stop_evidence.exit_code == exit_code
+        assert observed.stop_evidence.runtime_container_id == POD_UID
+        assert len(cluster.deletes) == 1
+        assert len(watches) == 1
+        assert watches[0].url.path == f"/api/v1/namespaces/{NAMESPACE}/pods"
+        assert watches[0].url.params["fieldSelector"] == f"metadata.name={POD_NAME}"
+        assert watches[0].url.params["resourceVersion"] == "9411"
 
 
 def test_the_drain_gate_opens_after_an_adopted_pod_stop(tmp_path: Path) -> None:

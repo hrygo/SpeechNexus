@@ -13,10 +13,13 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
-from typing import Protocol
+from typing import TYPE_CHECKING, ClassVar, Protocol, Self
 
 from speechnexus_gateway.domain.canonical import command_digest
 from speechnexus_gateway.domain.languages import ENGINE_LANGUAGES
+
+if TYPE_CHECKING:
+    from speechnexus_gateway.domain.submission import SubmissionIdentity
 
 TTS_RECIPE_VERSION = "file-tts-1"
 _IDENTIFIER = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
@@ -115,6 +118,19 @@ class TtsExecutionTarget:
     instance_generation: int
     binding_revision_id: str
 
+    _pool_id: ClassVar[str] = "tts-batch"
+
+    @classmethod
+    def from_admission(cls, identity: SubmissionIdentity) -> Self:
+        return cls(
+            identity.host_node_id,
+            identity.gateway_id,
+            identity.pool_id,
+            identity.instance_id,
+            identity.instance_generation,
+            identity.binding_revision_id,
+        )
+
     def __post_init__(self) -> None:
         if (
             any(
@@ -126,11 +142,18 @@ class TtsExecutionTarget:
                     self.binding_revision_id,
                 )
             )
-            or self.pool_id != "tts-batch"
+            or self.pool_id != self._pool_id
             or type(self.instance_generation) is not int
             or not 1 <= self.instance_generation <= 2**63 - 1
         ):
-            raise ValueError("invalid configured file TTS execution target")
+            raise ValueError("invalid configured TTS execution target")
+
+
+@dataclass(frozen=True, slots=True)
+class RealtimeTtsExecutionTarget(TtsExecutionTarget):
+    """The admitted target for a realtime TTS stage in its own execution pool."""
+
+    _pool_id: ClassVar[str] = "tts-realtime"
 
 
 @dataclass(frozen=True, slots=True)

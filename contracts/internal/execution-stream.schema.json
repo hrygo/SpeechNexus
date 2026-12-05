@@ -4,7 +4,24 @@
   "title": "ExecutionStreamControlEvent",
   "description": "Internal WebSocket control event between the realtime gateway and execution gateway. JSON control frames carry identity, credits, watermarks, backpressure, and terminal evidence. PCM payloads travel in the fixed binary frame described by x-speechnexus-binary-frame; they are never base64-encoded in this protocol.",
   "x-speechnexus-transport-security": {
-    "description": "The WebSocket handshake requires a component credential and TLS on the internal management network. Credentials are carried only in an approved handshake header or client certificate, never in stream.open, query parameters, logs, or PCM frames."
+    "description": "The WebSocket handshake requires a component credential and TLS on the internal management network. Credentials are carried only in an approved handshake header or client certificate, never in stream.open, query parameters, logs, or PCM frames.",
+    "realtime_asr_gateway": {
+      "path": "/internal/v1/executions/realtime/stream",
+      "scheme": "wss",
+      "authorization": "Authorization: Bearer <component credential>",
+      "initial_event": "stream.open",
+      "open_timeout_ms": 5000,
+      "admitted_stage_roles": ["asr_review", "asr_preview"],
+      "upgrade_denial": "HTTP 403 for rejected TLS or component credential before WebSocket upgrade.",
+      "description": "The gateway validates the negotiated input and stage role against the original admission before claiming the stream. Only a ready processor can produce stream.opened. The review stage processes a committed range and can finalize it. The preview stage recognizes growing prefixes of accepted PCM and publishes only provisional replacements. Socket close conveys no operation or cleanup result.",
+      "close": {
+        "1000": "Peer requested transport close.",
+        "1002": "Missing or invalid initial stream.open, or input sent before stream.opened.",
+        "1008": "Refused execution authority.",
+        "1011": "Processor initialization failed, a segment needs outcome reconciliation, or the stream deadline elapsed.",
+        "1013": "A ready stream processor is not configured."
+      }
+    }
   },
   "type": "object",
   "oneOf": [
@@ -46,6 +63,21 @@
     },
     {
       "$ref": "#/$defs/StreamTextAck"
+    },
+    {
+      "$ref": "#/$defs/StreamAsrCommit"
+    },
+    {
+      "$ref": "#/$defs/StreamAsrPreviewReset"
+    },
+    {
+      "$ref": "#/$defs/StreamAsrPreview"
+    },
+    {
+      "$ref": "#/$defs/StreamAsrFinal"
+    },
+    {
+      "$ref": "#/$defs/StreamAsrFailed"
     }
   ],
   "x-speechnexus-binary-frame": {
@@ -316,7 +348,8 @@
             },
             "input_credit_samples": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "In realtime ASR this is a proposed absolute input sample end. Only stream.opened grants credit."
             },
             "max_message_bytes": {
               "type": "integer",
@@ -438,7 +471,8 @@
             },
             "input_credit_samples": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "In realtime ASR this is the authoritative initial absolute input sample end."
             },
             "output_credit_samples": {
               "type": "integer",
@@ -546,7 +580,8 @@
             },
             "credit_samples": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "description": "In realtime ASR, the absolute exclusive end of allowed input on the wire sample clock, including already accepted samples."
             }
           }
         }
@@ -1170,6 +1205,191 @@
           }
         }
       ]
+    },
+    "AsrStageEnvelope": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/BaseEnvelope"
+        },
+        {
+          "type": "object",
+          "required": [
+            "operation_id",
+            "attempt_id",
+            "segment_seq"
+          ],
+          "properties": {
+            "segment_seq": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "stream_epoch": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            }
+          }
+        }
+      ]
+    },
+    "AsrSegmentEnvelope": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrStageEnvelope"
+        },
+        {
+          "type": "object",
+          "required": ["sample_span"],
+          "properties": {
+            "sample_span": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "start",
+                "end"
+              ],
+              "properties": {
+                "start": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                }
+              },
+              "description": "Nonempty half-open interval on the negotiated wire sample clock. Producers and consumers enforce start < end."
+            }
+          }
+        }
+      ]
+    },
+    "AsrTranscriptRevision": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 4294967295
+    },
+    "AsrTranscriptText": {
+      "type": "string",
+      "maxLength": 65536,
+      "description": "Whole replacement transcript. The negotiated UTF-8 message size cap also applies. Only final may contain empty text."
+    },
+    "StreamAsrCommit": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrSegmentEnvelope"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "stream.asr.commit"
+            }
+          }
+        }
+      ]
+    },
+    "StreamAsrPreviewReset": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrStageEnvelope"
+        },
+        {
+          "type": "object",
+          "required": ["through_sample"],
+          "properties": {
+            "type": {
+              "const": "stream.asr.preview.reset"
+            },
+            "through_sample": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          }
+        }
+      ]
+    },
+    "StreamAsrPreview": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrSegmentEnvelope"
+        },
+        {
+          "type": "object",
+          "required": [
+            "revision",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "stream.asr.preview"
+            },
+            "revision": {
+              "$ref": "#/$defs/AsrTranscriptRevision"
+            },
+            "text": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/AsrTranscriptText"
+                },
+                {
+                  "minLength": 1
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    "StreamAsrFinal": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrSegmentEnvelope"
+        },
+        {
+          "type": "object",
+          "required": [
+            "revision",
+            "text"
+          ],
+          "properties": {
+            "type": {
+              "const": "stream.asr.final"
+            },
+            "revision": {
+              "$ref": "#/$defs/AsrTranscriptRevision"
+            },
+            "text": {
+              "$ref": "#/$defs/AsrTranscriptText"
+            }
+          }
+        }
+      ]
+    },
+    "StreamAsrFailed": {
+      "allOf": [
+        {
+          "$ref": "#/$defs/AsrSegmentEnvelope"
+        },
+        {
+          "type": "object",
+          "required": [
+            "error"
+          ],
+          "properties": {
+            "type": {
+              "const": "stream.asr.failed"
+            },
+            "error": {
+              "$ref": "#/$defs/StreamError"
+            }
+          }
+        }
+      ]
     }
   },
   "examples": [
@@ -1246,6 +1466,87 @@
       "output_watermark": 24000,
       "receipt_ref": "rcpt_demo",
       "error": null
+    },
+    {
+      "schema_version": "1.1.0",
+      "stream_id": "stream_demo",
+      "stream_epoch": 1,
+      "seq": 2,
+      "sent_at": "2026-10-22T09:00:02Z",
+      "operation_id": "op_demo",
+      "attempt_id": "attempt_demo",
+      "segment_seq": 0,
+      "sample_span": {
+        "start": 0,
+        "end": 24000
+      },
+      "type": "stream.asr.commit"
+    },
+    {
+      "schema_version": "1.1.0",
+      "type": "stream.asr.preview.reset",
+      "stream_id": "stream_demo",
+      "stream_epoch": 1,
+      "seq": 2,
+      "sent_at": "2026-10-22T09:00:02Z",
+      "operation_id": "op_demo",
+      "attempt_id": "attempt_demo",
+      "segment_seq": 0,
+      "through_sample": 24000
+    },
+    {
+      "schema_version": "1.1.0",
+      "stream_id": "stream_demo",
+      "stream_epoch": 1,
+      "seq": 2,
+      "sent_at": "2026-10-22T09:00:02Z",
+      "operation_id": "op_demo",
+      "attempt_id": "attempt_demo",
+      "segment_seq": 0,
+      "sample_span": {
+        "start": 0,
+        "end": 24000
+      },
+      "type": "stream.asr.preview",
+      "revision": 1,
+      "text": "A provisional phrase"
+    },
+    {
+      "schema_version": "1.1.0",
+      "stream_id": "stream_demo",
+      "stream_epoch": 1,
+      "seq": 3,
+      "sent_at": "2026-10-22T09:00:02Z",
+      "operation_id": "op_demo",
+      "attempt_id": "attempt_demo",
+      "segment_seq": 0,
+      "sample_span": {
+        "start": 0,
+        "end": 24000
+      },
+      "type": "stream.asr.final",
+      "revision": 2,
+      "text": "The final phrase."
+    },
+    {
+      "schema_version": "1.1.0",
+      "stream_id": "stream_demo",
+      "stream_epoch": 1,
+      "seq": 3,
+      "sent_at": "2026-10-22T09:00:02Z",
+      "operation_id": "op_demo",
+      "attempt_id": "attempt_demo",
+      "segment_seq": 0,
+      "sample_span": {
+        "start": 0,
+        "end": 24000
+      },
+      "type": "stream.asr.failed",
+      "error": {
+        "code": "adapter_failure",
+        "message": "Segment result could not be verified",
+        "retryable": false
+      }
     }
   ],
   "unevaluatedProperties": false,
@@ -1260,6 +1561,22 @@
       "Finish final_codepoint equals accepted offset and commits its remaining suffix once. Finished ack is required; subsequent new append/commit/finish is text_finished. Exact retries still return their original ack.",
       "Ack satisfies committed <= accepted <= credit. Latest accepted text_seq/offsets/credit never decrease; an original ack replay for an older text_seq must not replace later high-water state. -1 means no accepted text event yet. Credit exceeding max_message_bytes is not permission to send an oversized frame.",
       "Cancel/disconnect does not imply termination or release. New epoch resumes no unacknowledged text; query the original execution, abort or reconcile before creating a replacement. stream.closed follows verified execution and cleanup facts."
+    ]
+  },
+  "x-speechnexus-asr-segments": {
+    "invariants": [
+      "Segment events are enabled only after stream.opened for an admitted command with kind=asr, task_kind=asr_realtime and PCM input and matching operation, attempt, stream and epoch. No change applies to other command kinds.",
+      "Before stream.opened, the gateway rejects an ASR PCM epoch outside the positive SNX1 uint32 range. Input PCM starts at chunk zero and sample zero, advances contiguously, contains at least one sample per chunk, and fits the negotiated max_message_bytes including the header.",
+      "For realtime ASR, open proposes an input credit but does not authorize sending. The execution gateway grants the initial absolute input sample end in opened and may lower the proposal to the admitted limit and available buffer capacity.",
+      "For realtime ASR, accepted_through_sample <= credit_samples on each input ack. Both positions are nondecreasing within the epoch. A grant cannot extend beyond admitted samples or the available buffering window. A PCM chunk end beyond the granted position is rejected before changing the accepted sample position.",
+      "On asr_review the realtime gateway sends commit. Segment sequences start at zero, increase by one, and permit one segment awaiting final or failed per stream.",
+      "A committed range is nonempty, starts at or after the prior range end, and ends at or before the acknowledged PCM input watermark. It must still be buffered and fit the admitted segment limit. A duplicate or invalid commit cannot trigger another adapter call.",
+      "On asr_review the execution gateway sends preview, final and failed, echoing the committed segment_seq and sample_span. Preview revisions are strictly increasing full replacements starting at one. Final revision is greater than every preview, or one when there was no preview.",
+      "On asr_preview the execution gateway recognizes a growing prefix after receiving at least the admitted preview_interval_ms of new samples. At most one native request is in flight and newer input coalesces into the next prefix. Preview revisions start at one per segment_seq and increase. Each sample_span covers the recognized prefix from the current open segment start. No final or failed segment result is sent on this stage.",
+      "On asr_preview the realtime gateway waits for acknowledgement of all sent PCM before sending preview.reset to close or clear the open segment. The command names the current segment_seq and exact accepted through_sample, including zero for an empty segment. The execution gateway discards all of that segment's buffered audio, advances segment_seq from zero by one, and acknowledges the unchanged input watermark with updated credit. It emits no later replacement for the old segment. A prefix already selected for processing keeps its own termination and cleanup obligation.",
+      "Only asr_review accepts commit. Only asr_preview accepts preview.reset. A wrong role, stale reset sequence, or mismatched sample end is rejected without changing the input buffer.",
+      "Final requires verified completion by the admitted recipe stage authorized to finalize the committed segment and can contain empty text. Failed terminates the segment without a transcript. Preview text is provisional, is not append-only and cannot substitute for final.",
+      "A segment has at most one terminal result. After cancellation, disconnection, or a stale epoch, an intercepted answer can be used for cleanup evidence only. No segment event attests operation termination, resource release, or usage settlement."
     ]
   }
 }

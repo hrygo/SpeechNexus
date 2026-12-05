@@ -51,9 +51,13 @@ def checkpoints() -> tuple[StopCheckpoint, ...]:
     return target, requested, exited, exited_without_code, released, released_without_code
 
 
-def test_every_private_checkpoint_stage_round_trips_against_the_machine_contract() -> None:
+@pytest.mark.parametrize("watch_resource_version", (None, "9411"))
+def test_every_private_checkpoint_stage_round_trips_against_the_machine_contract(
+    watch_resource_version: str | None,
+) -> None:
     Draft202012Validator.check_schema(_SCHEMA)
     for checkpoint in checkpoints():
+        checkpoint = replace(checkpoint, pod_watch_resource_version=watch_resource_version)
         payload = stop_checkpoint_payload(checkpoint)
         _VALIDATOR.validate(payload)
         assert parse_stop_checkpoint(payload) == checkpoint
@@ -91,6 +95,10 @@ def test_a_version_1_record_stays_readable_after_the_upgrade() -> None:
         {"format_version": True},
         {"format_version": 1},
         {"format_version": 3},
+        {"format_version": 2, "pod_watch_resource_version": "9411"},
+        {"format_version": 3, "pod_watch_resource_version": None},
+        {"format_version": 3, "pod_watch_resource_version": "0"},
+        {"format_version": 3, "pod_watch_resource_version": "9411\n"},
         {"extra": "unrecognized"},
         {"deletion_requested_at": True},
         {"deletion_requested_at": "not-a-date"},

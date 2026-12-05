@@ -7,6 +7,10 @@ creation is guarded against existing roles on purpose, so `--grants-only` is the
 upgrade path. It refuses to create anything and refuses to run when a role is
 missing, so a replay can neither add an identity nor quietly widen the surface: it
 re-executes the same declared statements (`create` and `replay` call one function).
+
+The scoped flags provision or replay optional runtime roles. The PCM evidence
+replay targets the existing qualification writer and voice publisher together.
+Provision after applying the speech migrations.
 """
 
 import argparse
@@ -35,6 +39,7 @@ from speechnexus_backend.speech.infrastructure.binding_publication_evidence_sche
     binding_admin_reader_grants,
 )
 from speechnexus_backend.speech.infrastructure.builtin_voice_grants import (
+    builtin_publisher_grants,
     operator_attestation_writer_grants,
     qualification_reader_grants,
 )
@@ -62,18 +67,164 @@ from speechnexus_backend.speech.infrastructure.publication_lifecycle_schema impo
 from speechnexus_backend.speech.infrastructure.publication_schema import (
     model_catalog_reader_grants,
 )
+from speechnexus_backend.speech.infrastructure.qualification_admission_grants import (
+    managed_realtime_pcm_approval_grants,
+    realtime_qualification_observer_grants,
+    realtime_qualification_probe_grants,
+)
 from speechnexus_backend.speech.infrastructure.qualified_speech_facts_postgres import (
     speech_synthesis_reader_grants,
 )
 from speechnexus_backend.speech.infrastructure.quarantine_release_schema import (
     quarantine_release_grants,
 )
+from speechnexus_backend.speech.infrastructure.readiness_renewal_grants import (
+    readiness_renewal_writer_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_cleanup_schema import (
+    realtime_cleanup_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_session_fence_schema import (
+    gateway_realtime_asr_segment_grants,
+    gateway_realtime_fence_grants,
+    gateway_realtime_pcm_profile_grants,
+    gateway_realtime_stream_claim_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_session_grants import (
+    realtime_session_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_tts_profile_schema import (
+    realtime_tts_profile_grants,
+    realtime_tts_qualification_profile_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_tts_text_schema import (
+    gateway_realtime_tts_text_grants,
+)
+from speechnexus_backend.speech.infrastructure.realtime_tts_unit_schema import (
+    gateway_realtime_tts_unit_grants,
+)
+from speechnexus_backend.speech.infrastructure.runtime_observation_sql import (
+    managed_runtime_prepare_grants,
+    managed_runtime_stop_grants,
+)
+from speechnexus_backend.speech.infrastructure.runtime_sql import managed_runtime_intent_grants
 from speechnexus_backend.speech.infrastructure.settlement_worker_verifier import (
     settlement_worker_grants,
 )
 from speechnexus_backend.speech.infrastructure.workspace_schema import workspace_writer_grants
 
 schema = "speech"
+_arguments = argparse.ArgumentParser(description=__doc__)
+_arguments.add_argument(
+    "--grants-only",
+    action="store_true",
+    help="apply the declared grants to existing roles; never create or drop a role",
+)
+_scoped_roles = {
+    "--realtime-cleanup-only": (
+        "sn_realtime_cleanup",
+        "SPEECHNEXUS_REALTIME_CLEANUP_ROLE_PASSWORD",
+        realtime_cleanup_grants,
+    ),
+    "--realtime-session-only": (
+        "sn_realtime_session",
+        "SPEECHNEXUS_REALTIME_SESSION_ROLE_PASSWORD",
+        realtime_session_grants,
+    ),
+    "--realtime-qualification-probe-only": (
+        "sn_realtime_qualification_probe",
+        "SPEECHNEXUS_REALTIME_QUALIFICATION_PROBE_ROLE_PASSWORD",
+        realtime_qualification_probe_grants,
+    ),
+    "--realtime-qualification-observer-only": (
+        "sn_realtime_qualification_observer",
+        "SPEECHNEXUS_REALTIME_QUALIFICATION_OBSERVER_ROLE_PASSWORD",
+        realtime_qualification_observer_grants,
+    ),
+    "--managed-runtime-intent-only": (
+        "sn_managed_runtime_intent",
+        "SPEECHNEXUS_MANAGED_INTENT_ROLE_PASSWORD",
+        managed_runtime_intent_grants,
+    ),
+    "--managed-runtime-stop-only": (
+        "sn_managed_runtime_stop",
+        "SPEECHNEXUS_MANAGED_STOP_ROLE_PASSWORD",
+        managed_runtime_stop_grants,
+    ),
+    "--managed-runtime-prepare-only": (
+        "sn_managed_runtime_prepare",
+        "SPEECHNEXUS_MANAGED_PREPARE_ROLE_PASSWORD",
+        managed_runtime_prepare_grants,
+    ),
+    "--managed-readiness-renewal-only": (
+        "sn_managed_readiness_renewal",
+        "SPEECHNEXUS_MANAGED_RENEWAL_ROLE_PASSWORD",
+        readiness_renewal_writer_grants,
+    ),
+}
+_scope = _arguments.add_mutually_exclusive_group()
+_PCM_EVIDENCE_REPLAY = "--realtime-pcm-evidence-grants-only"
+_scope.add_argument(
+    _PCM_EVIDENCE_REPLAY,
+    dest="scope",
+    action="store_const",
+    const=_PCM_EVIDENCE_REPLAY,
+    help="replay PCM evidence grants for the existing qualification writer and voice publisher",
+)
+for _flag, _role_spec in _scoped_roles.items():
+    _scope.add_argument(
+        _flag,
+        dest="scope",
+        action="store_const",
+        const=_flag,
+        help=f"scope provisioning to {_role_spec[0]}",
+    )
+_options = _arguments.parse_args()
+
+if _options.scope == _PCM_EVIDENCE_REPLAY:
+    evidence_roles = (
+        ("sn_qualification_writer", managed_realtime_pcm_approval_grants),
+        ("sn_builtin_voice_publisher", builtin_publisher_grants),
+    )
+    with psycopg.connect(os.environ["SN_ADMIN_DSN"]) as conn:
+        missing = [
+            role
+            for role, _ in evidence_roles
+            if conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone() is None
+        ]
+        if missing:
+            raise SystemExit("missing roles: " + ", ".join(missing))
+        for role, grants in evidence_roles:
+            for statement in grants(schema, role):
+                conn.execute(statement)
+    print("realtime PCM evidence grants replayed")
+    raise SystemExit(0)
+
+if _options.scope:
+    flag = _options.scope
+    role, password_key, grants = _scoped_roles[flag]
+    password = None if _options.grants_only else os.environ.get(password_key)
+    if not _options.grants_only and (password is None or not password.strip()):
+        raise SystemExit(f"{password_key} is required to create {role}")
+    # PostgreSQL commits the fresh role and its declared grants together. An
+    # incomplete migration or grant failure leaves no partially installed role.
+    with psycopg.connect(os.environ["SN_ADMIN_DSN"]) as conn:
+        exists = conn.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone()
+        if _options.grants_only and exists is None:
+            raise SystemExit(f"missing role: {role}; run {flag} first")
+        if not _options.grants_only:
+            if exists is not None:
+                raise SystemExit(f"role {role} already exists; inspect ownership before proceeding")
+            conn.execute(
+                sql.SQL(
+                    "CREATE ROLE {} LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD {}"
+                ).format(sql.Identifier(role), sql.Literal(password))
+            )
+        for statement in grants(schema, role):
+            conn.execute(statement)
+    print(f"realtime role ready: {role}")
+    raise SystemExit(0)
+
 roles = {
     "sn_api": os.environ["SPEECHNEXUS_API_ROLE_PASSWORD"],
     "sn_gateway": os.environ["SPEECHNEXUS_GATEWAY_ROLE_PASSWORD"],
@@ -119,13 +270,6 @@ roles = {
     # whatever the writer wrote without any privilege boundary in between.
     "sn_qualification_reader": os.environ["SPEECHNEXUS_QUALIFICATION_READER_ROLE_PASSWORD"],
 }
-_arguments = argparse.ArgumentParser(description=__doc__)
-_arguments.add_argument(
-    "--grants-only",
-    action="store_true",
-    help="apply the declared grants to existing roles; never create or drop a role",
-)
-_options = _arguments.parse_args()
 
 with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as conn:
     if _options.grants_only:
@@ -258,6 +402,14 @@ with psycopg.connect(os.environ["SN_ADMIN_DSN"], autocommit=True) as conn:
     for statement in (
         *gateway_abort_grants(schema, "sn_gateway"),
         *gateway_binding_barrier_grants(schema, "sn_gateway"),
+        *gateway_realtime_fence_grants(schema, "sn_gateway"),
+        *gateway_realtime_pcm_profile_grants(schema, "sn_gateway"),
+        *gateway_realtime_stream_claim_grants(schema, "sn_gateway"),
+        *gateway_realtime_asr_segment_grants(schema, "sn_gateway"),
+        *realtime_tts_profile_grants(schema, "sn_gateway"),
+        *realtime_tts_qualification_profile_grants(schema, "sn_gateway"),
+        *gateway_realtime_tts_text_grants(schema, "sn_gateway"),
+        *gateway_realtime_tts_unit_grants(schema, "sn_gateway"),
     ):
         conn.execute(statement)
     for statement in workspace_writer_grants(schema, "sn_workspace_writer"):

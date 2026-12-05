@@ -1,0 +1,6 @@
+ARG VLLM_OMNI_BASE=scratch
+FROM ${VLLM_OMNI_BASE}
+
+COPY runtime-pin.json apply-realtime-correlation.py /opt/speechnexus/engine-overlay/
+COPY --from=realtime-tts-contracts realtime_tts_engine.openapi.json /opt/speechnexus/engine-overlay/
+RUN python3 /opt/speechnexus/engine-overlay/apply-realtime-correlation.py

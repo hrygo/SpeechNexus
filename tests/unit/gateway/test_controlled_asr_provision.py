@@ -11,7 +11,18 @@ from typing import Any
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
 
-from speechnexus_gateway.infrastructure.vllm_asr import load_controlled_asr_endpoint
+from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget, TtsExecutionTarget
+from speechnexus_gateway.infrastructure.vllm_asr import (
+    VllmAsrEndpoint,
+    load_controlled_asr_endpoint,
+)
+from speechnexus_gateway.infrastructure.vllm_tts import (
+    VllmTtsEndpoint,
+    load_controlled_realtime_tts_endpoint,
+    load_controlled_tts_endpoint,
+)
+from speechnexus_gateway.realtime_asr_runtime import load_realtime_asr_configuration
+from speechnexus_gateway.settings import Settings
 from tests.unit.gateway.test_controlled_asr_target import descriptor, write
 from tests.unit.gateway.test_controlled_asr_target import setup as setup
 
@@ -59,6 +70,69 @@ def test_operator_provisioning_creates_a_private_consumer_descriptor_and_refuses
     assert retry.returncode == 1
     assert destination.read_bytes() == previous
     assert retry.stderr.strip() == "controlled_asr_provision_failed"
+
+
+@pytest.mark.parametrize("pool", ["asr-realtime", "tts-realtime", "tts-batch"])
+def test_engine_provisioning_rotates_the_target_key_and_loads_in_its_gateway(
+    tmp_path: Path, setup: Any, pool: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    request, _, _ = setup
+    document = descriptor(request)
+    del document["bearer_token"]
+    target = document["target"]
+    target["pool_id"] = pool
+    address = "10.43.25.109"
+    document["address"] = address
+    monkeypatch.setenv("SPEECHNEXUS_ENGINE_ALLOWED_ADDRESSES", address)
+    environment = {**os.environ, "SPEECHNEXUS_CONTROLLER_ENGINE_AUTH_ROOT_KEY": "00" * 32}
+    credentials = []
+    for generation in (11, 12):
+        target["instance_generation"] = generation
+        source = write(tmp_path / f"intent-{generation}.json", document)
+        output = tmp_path / f"endpoint-{generation}.json"
+        command = [
+            sys.executable,
+            str(ROOT / "scripts/dev-env/provision-controlled-asr.py"),
+            "--pool",
+            pool,
+            "--input",
+            str(source),
+            "--output",
+            str(output),
+        ]
+        result = subprocess.run(command, capture_output=True, text=True, env=environment)
+        assert result.returncode == 0, result.stderr
+        assert output.stat().st_mode & 0o777 == 0o600
+        endpoint: (
+            VllmAsrEndpoint
+            | VllmTtsEndpoint[RealtimeTtsExecutionTarget]
+            | VllmTtsEndpoint[TtsExecutionTarget]
+            | None
+        )
+        if pool == "asr-realtime":
+            endpoint = load_realtime_asr_configuration(
+                Settings.model_construct(
+                    node_id=target["host_node_id"],
+                    gateway_id=target["gateway_id"],
+                    realtime_asr_endpoint_file=output,
+                )
+            )
+        elif pool == "tts-realtime":
+            endpoint = load_controlled_realtime_tts_endpoint(output)
+        else:
+            endpoint = load_controlled_tts_endpoint(output)
+        assert endpoint is not None and endpoint.execution_target is not None
+        assert endpoint.execution_target.instance_generation == generation
+        assert endpoint.execution_target.pool_id == pool
+        assert endpoint.bearer_token and endpoint.bearer_token not in result.stdout + result.stderr
+        credentials.append(endpoint.bearer_token)
+        other = "tts-realtime" if pool == "asr-realtime" else "asr-realtime"
+        unknown = tmp_path / f"unexpected-{generation}.json"
+        command[3] = other
+        command[-1] = str(unknown)
+        rejected = subprocess.run(command, capture_output=True, text=True, env=environment)
+        assert rejected.returncode == 1 and not unknown.exists()
+    assert credentials[0] != credentials[1]
 
 
 @pytest.mark.parametrize(

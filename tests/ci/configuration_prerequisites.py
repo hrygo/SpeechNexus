@@ -100,6 +100,20 @@ CONTROLLER_PAIRS = "tests/unit/controller/test_composition_prerequisites.py"
 WORKBENCH_PAIRS = "tests/unit/backend/test_workbench_prerequisites.py"
 JOB_PG = "tests/integration/test_job_database_pair_pg.py"
 GATE = "tests/unit/test_job_startup_gate.py"
+REALTIME_RUNTIME = "backend/src/speechnexus_backend/realtime_session_runtime.py"
+REALTIME_ROUTES = "backend/src/speechnexus_backend/speech/infrastructure/realtime_gateway_routes.py"
+REALTIME_DSN = "SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL"
+GATEWAY_ROUTES = "SPEECHNEXUS_REALTIME_GATEWAY_ROUTES"
+ASR_SDK_DEFAULTS = "SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS"
+REALTIME_SETTINGS = (
+    REALTIME_DSN,
+    "SPEECHNEXUS_REALTIME_DEPLOYMENT_ID",
+    "SPEECHNEXUS_REALTIME_ASR_RECIPE_FILE",
+    "SPEECHNEXUS_REALTIME_TTS_RECIPE_FILE",
+    "SPEECHNEXUS_REALTIME_DUPLEX_RECIPE_FILE",
+    "SPEECHNEXUS_REALTIME_GATEWAY_BASE_URL",
+    "SPEECHNEXUS_REALTIME_GATEWAY_CA_FILE",
+)
 
 JOB_WRITER = "SPEECHNEXUS_JOB_WRITER_DATABASE_URL"
 JOB_ADMISSION = "SPEECHNEXUS_JOB_ADMISSION_DATABASE_URL"
@@ -145,6 +159,7 @@ API_ROLE_IDENTITIES = (
     "SPEECHNEXUS_BINDING_ADMIN_READER_DATABASE_URL",
     "SPEECHNEXUS_BINDING_LIFECYCLE_DATABASE_URL",
     "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL",
+    REALTIME_DSN,
 )
 
 # The judgment that each identity-bearing runtime refuses under a non-API role.
@@ -180,6 +195,7 @@ API_ROLE_PROBES = (
         "backend/src/speechnexus_backend/quarantine_release_runtime.py",
         ("QuarantineReleaseRuntime.__init__",),
     ),
+    (REALTIME_RUNTIME, ("require_realtime_api_role",)),
 )
 
 RETIRED_INSPECTOR_KEYS = (
@@ -354,6 +370,44 @@ ROWS: tuple[Row, ...] = (
         message_keys=(PROFILE_WRITER, PROFILE_EVIDENCE),
     ),
     Row(
+        keys=REALTIME_SETTINGS,
+        prerequisite="实时能力显式启用后，配置专用会话身份、清理范围、配方和 HTTPS Gateway",
+        behaviour=NAMED,
+        display="点名拒绝（仅显式启用实时能力时）",
+        disposition="拒绝缺失的前置配置或不可用的 CA 文件",
+        evidence=f"{UNIT_PAIRS}::test_enabled_realtime_asr_refuses_an_incomplete_deployment",
+        probes=probe(
+            (
+                REALTIME_RUNTIME,
+                ("_DSN_VARIABLE", "RealtimeSessionRuntime.__init__"),
+            ),
+            (APP, ("_realtime_gateway_connection",)),
+            (REALTIME_ROUTES, ("REALTIME_GATEWAY_CA_FILE_KEY", "realtime_gateway_tls")),
+        ),
+        message_keys=REALTIME_SETTINGS,
+    ),
+    Row(
+        keys=(GATEWAY_ROUTES,),
+        prerequisite="启用实时会话并为全部审核落点配置独立 HTTPS 源和组件凭据",
+        behaviour=NAMED,
+        disposition="拒绝缺少审核落点、无效的目录或同时配置单网关地址",
+        evidence=f"{UNIT_PAIRS}::test_realtime_gateway_directory_requires_the_approved_placements",
+        probes=probe(
+            (APP, ("_realtime_gateway_connection",)),
+            (REALTIME_ROUTES, ("GATEWAY_ROUTES_KEY", "parse_realtime_gateway_routes")),
+        ),
+        message_keys=(GATEWAY_ROUTES,),
+    ),
+    Row(
+        keys=(ASR_SDK_DEFAULTS,),
+        prerequisite="API 角色启用实时 ASR 并配置公开模型名、固定预设与绑定引用",
+        behaviour=NAMED,
+        disposition="拒绝缺失前置条件或无效的固定引用",
+        evidence=f"{UNIT_PAIRS}::test_realtime_sdk_defaults_require_the_asr_api_and_fixed_references",
+        probes=probe((REALTIME_RUNTIME, ("realtime_asr_sdk_defaults",))),
+        message_keys=(ASR_SDK_DEFAULTS,),
+    ),
+    Row(
         keys=(OBJECT_ACCESS, OBJECT_SECRET),
         prerequisite="两者必须成对出现",
         behaviour=NAMED,
@@ -493,6 +547,14 @@ ROWS: tuple[Row, ...] = (
         ),
     ),
     Row(
+        keys=("SPEECHNEXUS_JOB_DISPATCH_KINDS",),
+        prerequisite=f"API 已装配公开 Job 运行时（{JOB_WRITER} 非空）",
+        behaviour=DOCUMENTED,
+        disposition="无需：文档声明作用域（只限制新 Job 的准入）",
+        names_keys=False,
+        evidence=f"{DOC}::集群部署向 API 和派发 worker 注入同一份类型清单",
+    ),
+    Row(
         keys=(GATEWAY_QUERY,),
         prerequisite=f"{GATEWAY_TOKEN}（执行控制启用）",
         behaviour=NAMED,
@@ -500,6 +562,19 @@ ROWS: tuple[Row, ...] = (
         evidence=f"{GATEWAY_PAIRS}::test_a_query_dsn_without_execution_control_names_both_keys",
         probes=probe((GATEWAY_SETTINGS, ("Settings.validate_control_configuration",))),
         message_keys=(GATEWAY_QUERY, GATEWAY_TOKEN),
+    ),
+    Row(
+        keys=(
+            "SPEECHNEXUS_GATEWAY_REALTIME_ASR_ENDPOINT_FILE",
+            "SPEECHNEXUS_GATEWAY_REALTIME_ASR_PREVIEW_ENDPOINT_FILE",
+            "SPEECHNEXUS_GATEWAY_REALTIME_TTS_CONFIG_FILE",
+        ),
+        prerequisite="启用自有执行控制，配置绝对路径下由 Gateway 运行用户独占的实时配置文件",
+        behaviour=NAMED,
+        disposition="无需：启动校验拒绝控制与路径前提缺失",
+        evidence=f"{GATEWAY_PAIRS}::test_realtime_config_requires_owned_control_and_absolute_path",
+        names_keys=False,
+        probes=probe((GATEWAY_SETTINGS, ("Settings.validate_control_configuration",))),
     ),
     Row(
         keys=(
@@ -535,6 +610,17 @@ ROWS: tuple[Row, ...] = (
         evidence=(f"{CONTROLLER_SETTINGS_PAIRS}::test_selecting_kubernetes_requires_its_identity"),
         probes=probe((CONTROLLER, ("Settings.validate_kubernetes_driver_identity",))),
         message_keys=CONTROLLER_KUBERNETES_IDENTITY,
+    ),
+    Row(
+        keys=("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME",),
+        prerequisite="SPEECHNEXUS_CONTROLLER_RUNTIME=k8s（节点名由 Pod 的 spec.nodeName 注入）",
+        behaviour=NAMED,
+        disposition="驱动选择期拒绝 Docker 驱动下的节点名",
+        evidence=(
+            f"{CONTROLLER_SETTINGS_PAIRS}::test_kubernetes_node_name_cannot_be_configured_for_docker"
+        ),
+        probes=probe((CONTROLLER, ("Settings.validate_kubernetes_driver_identity",))),
+        message_keys=("SPEECHNEXUS_CONTROLLER_KUBERNETES_NODE_NAME",),
     ),
     Row(
         keys=(

@@ -40,10 +40,12 @@ from speechnexus_backend.speech.domain.transcription import TranscriptionPlan
 from speechnexus_backend.speech.infrastructure.admission_codec import (
     business_command_from_value,
 )
-from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
-from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
-    latest_void_at_us_expression,
+from speechnexus_backend.speech.infrastructure.effective_readiness import (
+    READINESS_PROJECTION_INSTANCE_QUERY,
+    effective_readiness_document,
 )
+from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_backend.speech.infrastructure.runtime_codec import decode_record
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import (
     readiness_from_document,
 )
@@ -116,27 +118,12 @@ class PostgresTranscriptionAdmissionFacts:
                     "WHERE h.instance_id = ?",
                     (recipe.instance_id,),
                 ).fetchone()
-                # The readiness evidence for this generation: the prepare intent
-                # that succeeded for it, plus the receipt it signed. ``action`` and
-                # ``intent_state`` are part of the evidence -- a prepare that never
-                # succeeded is not a prepare (#1295).
-                receipt = connection.execute(
-                    "SELECT r.readiness_document, "
-                    + latest_void_at_us_expression(
-                        instance_column="r.instance_id",
-                        generation_column="r.instance_generation",
-                    )
-                    + " AS readiness_voided_at_us "
-                    "FROM runtime_instance_heads AS h "
-                    "JOIN runtime_instance_intents AS r "
-                    "ON r.instance_id = h.instance_id "
-                    "AND r.instance_generation = h.current_generation "
-                    "AND r.intent_id = h.current_prepare_intent_id "
-                    "AND r.target_node_id = ? "
-                    "WHERE h.instance_id = ? AND r.action = 'prepare' "
-                    "AND r.intent_state = 'succeeded'",
-                    (binding.target_node_id, recipe.instance_id),
-                ).fetchone()
+                receipt = None
+                if instance is not None:
+                    receipt = connection.execute(
+                        READINESS_PROJECTION_INSTANCE_QUERY,
+                        (recipe.instance_id, instance["instance_generation"]),
+                    ).fetchone()
                 clock = now_us(cast(ClockReader, connection))
         except Exception:
             raise TranscriptionUnavailableError(
@@ -160,7 +147,7 @@ class PostgresTranscriptionAdmissionFacts:
             raise TranscriptionUnavailableError(
                 "Transcription admission facts disagree with the private recipe"
             )
-        readiness = _binding_readiness(receipt, instance, now_us_value=int(clock))
+        readiness = _binding_readiness(receipt, now_us_value=int(clock))
         if readiness.blocks_admission:
             # The reason names the object and the fact, so an operator reading the
             # public refusal can tell a voided receipt from an unproven prepare
@@ -193,26 +180,22 @@ class PostgresTranscriptionAdmissionFacts:
 
 def _binding_readiness(
     receipt: dict[str, object] | None,
-    instance: dict[str, object],
     *,
     now_us_value: int,
 ) -> BindingReadiness:
-    """Map the stored receipt and void onto the domain's readiness inputs.
-
-    ``engine_ready`` is the receipt's own outcome: the renewal that wrote it ran the
-    prepare and signed the health probe, so the receipt *is* the prepare+probe
-    evidence -- there is no operator-set flag to consult (see the domain module).
-    Quality stays ``unverified`` here on purpose: this deployment has no
-    qualification-run producer yet, and #1295 chose "flag, do not block" for that
-    case. Once a producer records runs, only this adapter changes; the decision and
-    its guard test stay where they are.
-    """
-    document = None if receipt is None else receipt.get("readiness_document")
+    """Apply the current generation's effective readiness receipt and void."""
     decoded = None
-    if isinstance(document, str):
+    if receipt is not None and receipt["prepare_state"] == "succeeded":
         try:
-            decoded = readiness_from_document(document)
-        except ValueError:
+            request = None
+            plan = None
+            if receipt["renewal_seq"] is not None:
+                prepared, plan, _ = decode_record(cast(str, receipt["request_document"]))
+                request = prepared.request
+            document, _ = effective_readiness_document(receipt, request, plan, now_us=now_us_value)
+            if document is not None:
+                decoded = readiness_from_document(document)
+        except ValueError, TypeError, KeyError, RecursionError:
             decoded = None
     voided_at_us = None if receipt is None else receipt.get("readiness_voided_at_us")
     engine = EngineFacts(

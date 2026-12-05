@@ -35,8 +35,7 @@ async def test_lost_abort_intent_commit_response_queries_original_before_send(
         def query(self, sql: str, params: tuple[object, ...] = ()) -> Any:
             return sandbox.admin.execute(sql, params)
 
-    seed(cast(JobDatabase, SeedDatabase()))
-    sandbox.admin.execute("UPDATE admission_attempts SET binding_revision_id='binding-rev-2'")
+    seed(cast(JobDatabase, SeedDatabase()), binding_revision_id="binding-rev-2")
     sandbox.lifecycle.retire(_command())
     role = sandbox.schema + "_retry"
     sandbox.admin.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD 'synthetic_retry_test'")

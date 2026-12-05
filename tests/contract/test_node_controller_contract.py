@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
+from speechnexus_contracts.runtime_http import validate_response
 
 from speechnexus_node_controller.app import create_app
 from speechnexus_node_controller.application.readiness import ReadinessService
@@ -15,6 +17,8 @@ from speechnexus_node_controller.application.runtime_control import NodeRuntimeC
 from speechnexus_node_controller.domain.intents import (
     POOL_IDS,
     MemoryArchitecture,
+    NativeRuntimeEvidence,
+    NativeRuntimeIdentity,
     ObservedInstanceState,
     RuntimeActionKind,
     RuntimeControlErrorCode,
@@ -22,16 +26,21 @@ from speechnexus_node_controller.domain.intents import (
     RuntimeInstanceIntentRequest,
     RuntimeIntentState,
 )
+from speechnexus_node_controller.domain.native_evidence import template_digest
 from speechnexus_node_controller.domain.payloads import (
     intent_response_payload,
     request_payload,
 )
-from speechnexus_node_controller.domain.templates import ApprovedTemplateRegistry
+from speechnexus_node_controller.domain.templates import (
+    ApprovedRuntimeTemplate,
+    ApprovedTemplateRegistry,
+)
 from speechnexus_node_controller.interfaces.http.errors import _STATUS_BY_CODE
 from speechnexus_node_controller.interfaces.http.schemas import (
     NodeReconcileRequestPayload,
     NodeReconcileResponse,
     ObservedNodeInstanceFactPayload,
+    RuntimeContinuityObservationResponse,
     RuntimeControlErrorDetail,
     RuntimeControlErrorResponse,
     RuntimeInstanceHeadResponse,
@@ -173,9 +182,14 @@ _INTENTS_PATH = f"/internal/v1/nodes/{SAMPLE_NODE_ID}/instance-intents"
 _RECONCILE_PATH = f"/internal/v1/nodes/{SAMPLE_NODE_ID}/reconcile"
 
 
-def _controller_app(tmp_path: Path, *, runtime: ScriptedNodeRuntime | None = None) -> FastAPI:
+def _controller_app(
+    tmp_path: Path,
+    *,
+    runtime: ScriptedNodeRuntime | None = None,
+    service: NodeRuntimeControlService | None = None,
+) -> FastAPI:
     """Build the served app with doubles, so the test never touches a daemon."""
-    service = NodeRuntimeControlService(
+    service = service or NodeRuntimeControlService(
         node_id=SAMPLE_NODE_ID,
         templates=ApprovedTemplateRegistry((build_template(),)),
         store=InMemoryIntentStore(),
@@ -232,6 +246,7 @@ def test_the_boundary_models_own_exactly_the_frozen_fields(tmp_path: Path) -> No
         ("RuntimeControlErrorResponse", RuntimeControlErrorResponse),
         ("RuntimeStopEvidence", RuntimeStopEvidencePayload),
         ("RuntimeInstanceHeadResponse", RuntimeInstanceHeadResponse),
+        ("RuntimeContinuityObservationResponse", RuntimeContinuityObservationResponse),
     ):
         expected = _SCHEMAS[name]
         assert set(model.model_fields) == set(expected["properties"]), name
@@ -239,6 +254,14 @@ def test_the_boundary_models_own_exactly_the_frozen_fields(tmp_path: Path) -> No
             field for field, definition in model.model_fields.items() if definition.is_required()
         } == set(expected["required"]), name
     assert document["components"]["schemas"]
+    gateway = _resolved_yaml(_CONTRACTS / "internal" / "execution-control.openapi.yaml")
+    expected_alias = gateway["components"]["schemas"]["NativeReadinessObservation"]["properties"][
+        "served_model"
+    ]
+    served_alias = document["components"]["schemas"]["RuntimeContinuityObservationResponse"][
+        "properties"
+    ]["served_model"]
+    assert served_alias["pattern"] == expected_alias["pattern"]
 
 
 def test_the_error_detail_requires_exactly_the_frozen_fields() -> None:
@@ -326,6 +349,100 @@ async def test_an_unavailable_node_runtime_answers_with_a_valid_retryable_error(
     assert response.status_code == 503
     error_validator.validate(response.json())
     assert response.json()["error"]["retryable"] is True
+
+
+async def test_legacy_ready_intent_cannot_supply_native_continuity(tmp_path: Path) -> None:
+    async with AsyncClient(
+        transport=ASGITransport(app=_controller_app(tmp_path)), base_url="http://test"
+    ) as client:
+        recorded = await client.post(
+            _INTENTS_PATH, json=request_payload(build_request()), headers=_HEADERS
+        )
+        assert recorded.status_code == 200
+        path = f"{_INTENTS_PATH}/intent-1/continuity-observation"
+        assert (await client.get(path)).status_code == 401
+        refused = await client.get(path, headers=_HEADERS)
+        assert refused.status_code == 409
+        assert refused.json()["error"]["code"] == "intent_conflict"
+        _component_validator(_DOCUMENT, "RuntimeControlErrorResponse").validate(refused.json())
+        original = await client.get(
+            f"{_INTENTS_PATH}/intent-1/qualification-observation", headers=_HEADERS
+        )
+        assert original.status_code == 200
+        unchanged = recorded.json()
+        unchanged.pop("idempotent_replay")
+        assert unchanged == original.json()
+
+
+async def test_native_continuity_route_returns_the_adapter_alias_with_original_observation(
+    tmp_path: Path,
+) -> None:
+    request = build_request(pool_id="tts-batch")
+    template = build_template(pools=frozenset({"tts-batch"}), variant_slot="synthetic-tts")
+    identity = NativeRuntimeIdentity(
+        "synthetic-sandbox", "synthetic-container", FIXED_NOW.isoformat()
+    )
+    native_evidence = NativeRuntimeEvidence(
+        image_digest=template.image_digest,
+        template_digest=template_digest(template),
+        controller_artifact_digest="sha256:" + "3" * 64,
+        native_auth_kind="vllm_api_key_v1",
+        observed_at=FIXED_NOW,
+    )
+    store = InMemoryIntentStore()
+    store.add(
+        RuntimeInstanceIntent(
+            request=request,
+            created_at=FIXED_NOW,
+            updated_at=FIXED_NOW,
+            intent_state=RuntimeIntentState.SUCCEEDED,
+            observed_instance_state=ObservedInstanceState.READY,
+            native_runtime_evidence=native_evidence,
+            native_runtime_identity=identity,
+        )
+    )
+
+    class NativeProbe(ScriptedNodeRuntime):
+        served_model: str | None = "Synthetic_Native-Alias.1"
+
+        def probe_native_continuity(
+            self,
+            original: RuntimeInstanceIntentRequest,
+            approved: ApprovedRuntimeTemplate,
+            expected: NativeRuntimeIdentity,
+        ) -> str | None:
+            assert (original, approved, expected) == (request, template, identity)
+            return self.served_model
+
+    runtime = NativeProbe()
+    service = NodeRuntimeControlService(
+        node_id=SAMPLE_NODE_ID,
+        templates=ApprovedTemplateRegistry((template,)),
+        store=store,
+        runtime=runtime,
+        now=lambda: FIXED_NOW + timedelta(seconds=1),
+    )
+    app = _controller_app(tmp_path, service=service)
+    path = f"{_INTENTS_PATH}/{request.intent_id}"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        original = await client.get(f"{path}/qualification-observation", headers=_HEADERS)
+        response = await client.get(f"{path}/continuity-observation", headers=_HEADERS)
+        assert original.status_code == response.status_code == 200
+        assert response.headers["cache-control"] == "no-store"
+        proof = response.json()
+        validate_response(
+            "getRuntimeContinuityObservation",
+            response.status_code,
+            {"headers": dict(response.headers), "body": proof},
+        )
+        assert proof["observation"] == original.json()
+        assert proof["served_model"] == runtime.served_model
+        assert "served_model" not in original.json()
+
+        runtime.served_model = None
+        unavailable = await client.get(f"{path}/continuity-observation", headers=_HEADERS)
+        assert unavailable.status_code == 503
+        assert unavailable.json()["error"]["code"] == "runtime_controller_unavailable"
 
 
 def _reconcile_body() -> dict[str, Any]:

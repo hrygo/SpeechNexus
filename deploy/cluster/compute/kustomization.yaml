@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: speechnexus
+# Render this directory only when adding the private runtime-delivery HTTPS listener.
+resources:
+  - controller-deployment.yaml
+  - controller-https/service.yaml
+patches:
+  - path: controller-https/deployment-patch.yaml
+configMapGenerator:
+  - name: controller-runtime-delivery-proxy
+    files:
+      - controller-https/nginx.conf.template
+      - controller-https/start.sh

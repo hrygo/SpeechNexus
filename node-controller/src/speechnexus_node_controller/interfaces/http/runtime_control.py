@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path
+from fastapi import APIRouter, Depends, Path, Response
 from starlette.concurrency import run_in_threadpool
 
 from speechnexus_node_controller.application.runtime_control import (
@@ -25,11 +25,13 @@ from speechnexus_node_controller.domain.payloads import intent_response_payload
 from speechnexus_node_controller.interfaces.http.schemas import (
     NodeReconcileRequestPayload,
     NodeReconcileResponse,
+    RuntimeContinuityObservationResponse,
     RuntimeControlErrorResponse,
     RuntimeInstanceHeadResponse,
     RuntimeInstanceIntentRequestPayload,
     RuntimeInstanceIntentResponse,
     RuntimeQualificationObservationResponse,
+    VerifiedNativeQualificationObservation,
 )
 from speechnexus_node_controller.interfaces.http.security import ComponentCredential
 
@@ -144,6 +146,46 @@ def create_runtime_control_router(
             raise RuntimeIntentNotFoundError("No recorded runtime intent exists")
         return RuntimeQualificationObservationResponse.model_validate(
             intent_response_payload(intent, include_native=True)
+        )
+
+    @router.get(
+        "/internal/v1/nodes/{node_id}/instance-intents/{intent_id}/continuity-observation",
+        operation_id="getRuntimeContinuityObservation",
+        summary="Verify live continuity of the managed speech process that originally became ready",
+        response_model=RuntimeContinuityObservationResponse,
+        response_model_exclude_unset=True,
+        dependencies=[Depends(credential)],
+        responses={
+            200: {
+                "headers": {
+                    **_REQUEST_ID_RESPONSE_HEADER,
+                    "Cache-Control": {"schema": {"type": "string", "const": "no-store"}},
+                }
+            },
+            401: _error_response("The component credential is missing or invalid."),
+            404: _error_response("No recorded runtime intent exists."),
+            409: _error_response(
+                "The target node or the current lifecycle head rejects the intent."
+            ),
+            422: _error_response("The identity is invalid."),
+            503: _error_response("Live continuity could not be verified."),
+        },
+    )
+    async def get_runtime_continuity_observation(
+        node_id: str, intent_id: str, response: Response
+    ) -> RuntimeContinuityObservationResponse:
+        require_own_node(node_id)
+        intent, verified_at, served_model = await run_in_threadpool(
+            service.get_continuity_observation, intent_id
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return RuntimeContinuityObservationResponse(
+            observation=VerifiedNativeQualificationObservation.model_validate(
+                intent_response_payload(intent, include_native=True)
+            ),
+            proof_kind="vllm_native_model_directory_v1",
+            served_model=served_model,
+            verified_at=verified_at,
         )
 
     @router.get(

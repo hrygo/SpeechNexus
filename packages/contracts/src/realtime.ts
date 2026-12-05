@@ -6,7 +6,10 @@ import type { components } from "./speech.generated";
 export type { components } from "./speech.generated";
 export type Contracts = Pick<
   components["schemas"],
-  "RealtimeSessionCreateRequest" | "RealtimeSession" | "PcmDescriptor"
+  | "RealtimeSessionCreateRequest"
+  | "RealtimeSessionCancelRequest"
+  | "RealtimeSession"
+  | "PcmDescriptor"
 >;
 const parseValue = createProfileParser(validators);
 export function parse<K extends keyof Contracts>(name: K, value: unknown): Contracts[K] {

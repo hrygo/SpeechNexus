@@ -294,6 +294,12 @@ pool→submit→abort 锁序提交原始取消，再等待发送锁、取得一�
 数据库接收时间；改变 reason 或 wait_timeout 的重放冲突。合法删除后的既有回执
 可在验证墓碑、终态及已释放租约后只读重放；缺失原文不能作为创建新取消的依据。
 
+私网 TLS 上的实时恢复使用 `GET /internal/v1/executions/realtime/{submit_intent_id}/recovery`
+和 `POST /internal/v1/executions/realtime/{submit_intent_id}/abort-intents`。恢复查询要求版本化 recovery 媒体类型，
+作用域由原 Gateway、宿主、实时 ASR 池或 TTS 准入连接共同核验。文件执行和其他落点返回 404。
+中止入口沿用同一持久回执，实时清理由 Gateway 核验原阶段停止，回收进程按停止与资源释放事实结算。
+旧版本缺少专用路由时，原执行仍待协调。 [内部执行契约](../../contracts/internal/execution-control.openapi.yaml)
+
 `gateway_abort_intents` 保存每条原取消的首次接收和最近一次外发尝试：`dispatched_at_us`
 固定首次尝试时间，`dispatch_attempt_id`、`dispatch_started_at_us`、
 `dispatch_deadline_at_us`、`dispatch_outcome`（`acknowledged` / `unconfirmed` /
@@ -635,6 +641,80 @@ readiness失败，不新增运营DTO。循环存活不证明来源可用、实�
 `SubmitExecutionResponse.stop_evidence_kind` 通常可选，但上述中止重放必须携带；
 旧严格消费者会拒绝这一状态组合，生产者和消费者必须同步升级生成绑定与正负例。
 公开语音契约不变，也不改写已有执行记录。
+
+### 实时 ASR 准备和开流
+
+Backend 从原准入恢复 preview 和 review 的阶段租约、角色、资源版本和有效 ASR 参数，生成每阶段固定提交 ID 与
+完整命令。实时 ASR v1 的命令固定使用 `temperature=0`、`prompt=null`、JSON 响应和空时间戳粒度。
+组件认证入口 `POST /internal/v1/executions/realtime/prepare` 复用原提交事务，核对当前 Gateway owner、
+租约和连接流身份。成功响应包含原提交回执。响应未知时按原 ID 查询；精确重放沿用同一记录。
+
+认领时按原提交重新核验 fencing、流 epoch、关闭和 abort 收据，追加一次认领。Gateway 从原准入投影读取 PCM 描述、
+样本额度、段上限、时限和阶段角色。投影以原准入摘要和原 Job 摘要为准，列级授权只包含供流处理使用的标量。
+
+内部入口 `/internal/v1/executions/realtime/stream` 使用 WSS 和组件 Bearer，在原租约绑定的处理器就绪后返回 `stream.opened`。
+ASR review 和 preview 各用自己的流与 SNX1 连续样本时钟。两种流都在接收和出字前复核认领、关闭、abort、代次和租约。
+结果未知时关闭流，原身份继续持有待协调的执行和预算。发布时随迁移重放 Gateway 的列级授权。
+
+`SPEECHNEXUS_GATEWAY_REALTIME_ASR_ENDPOINT_FILE` 装配 review，`SPEECHNEXUS_GATEWAY_REALTIME_ASR_PREVIEW_ENDPOINT_FILE`
+装配 preview。两者使用由 Gateway 运行用户拥有的绝对私有路径，包含控制器分配给对应 `asr-realtime` 实例代次的端点和凭据。
+识别器检查已准入的宿主、Gateway、池、实例、代次与绑定版本，并验证每个原生响应的请求身份。
+单声道 PCM 在有界内存中转为 16 kHz WAV。
+
+- Review 读取已 commit 的精确 PCM 区间，按序返回该段的预览修订和唯一结果。
+- Preview 从开放段产生前缀修订。首窗和后续增长按原准入的 `preview_interval_ms` 计算，每次最多执行一个前缀请求。
+  `stream.asr.preview.reset` 校验当前段序号与已接受水位，推进段序号、释放开放前缀并保持绝对样本位置。
+  迟到的旧段文本在输出前丢弃，原生终态仍计入原请求。段最终结果由 review 发布。
+
+实时受管实例的首次就绪与续证携带原意图中的 `instance_id` 查询私有网关。同池端点按配置实例精确匹配，
+网关对缺失或歧义目标返回 `503`。只有一个端点的池支持省略实例 ID。
+
+每个阶段的首段在原提交持锁时记录执行状态。每段在同一 PostgreSQL 权威追加原样本区间、PCM 摘要、有效参数与原生
+请求 ID 后才外发。入口锁覆盖提交段意图到原生 HTTP 响应头的有界握手，之后释放入口锁并读取响应流。
+同一段只有一次外发许可，上一段缺匹配终态时保留待协调状态。段账本保留摘要、关联身份和终态元数据，实时 PCM
+和转写留在内存。
+
+收到 `stream.close` 后，内网传输立即停止接收输入和发布结果。`drain` 让已经接收的段在原期限内读完原生响应。
+Gateway 的关闭巡检从持久的会话关闭或中止回执恢复阶段，在原准入、租约和提交锁内验证完整的原生请求账本。
+全部请求都有匹配终态时，追加一条阶段停止证据。已准备且从未外发的阶段写入 `failed/not_required`。
+缺失或错配的原生答复保留占用。已隔离租约沿用可信整实例停止证据。
+
+Backend 的实时回收进程按原租约释放预算。配方的全部阶段和 attempt quota 释放后，会话记录进入 `closed`。
+
+[内部执行控制契约](../../contracts/internal/execution-control.openapi.yaml) ·
+[内部流契约](../../contracts/internal/execution-stream.schema.json) ·
+[集群角色与授权](../../deploy/cluster/README.md#部序)
+
+### 实时 TTS 准备和开流
+
+实时 TTS 通过同一个 prepare 与 WSS 入口运行。Backend 原准入的 `tts_talker` 阶段使用
+`input_kind=text`、空 PCM 输入和 24 kHz 单声道 PCM16LE 输出。Gateway 核对原提交、流 epoch、
+租约与 fencing 后认领，按准入限制发放初始字符额度与输出样本额度。
+
+`SPEECHNEXUS_GATEWAY_REALTIME_TTS_CONFIG_FILE` 指向由 Gateway 用户拥有的绝对私有文件。
+文件使用 `protocol=realtime_tts_v1`，固定 `controlled_endpoint_file`、`tts_policy` 与
+`builtin_voice_binding`。端点文件使用 `vllm_api_key_v1`，目标属于 `tts-realtime`，包含同一部署的
+宿主、Gateway、实例、代次和绑定。安装的合成策略使用 CustomVoice、24 kHz PCM 与固定速度 1.0；
+映射的 native speaker 须与策略一致。组件认证 GET
+`/internal/v1/tts-configuration-evidence?pool_id=tts-realtime` 返回该 lane 的配置证据，
+调用方应核对期望的绑定、Gateway、实例与代次。省略 `pool_id` 选择文件 TTS。
+
+每个 append、commit 和 finish 的命令摘要与原 ACK 水位在原提交权限下持久写入，再回 ACK。
+文本使用 Unicode 码点，旧命令精确重放返回原水位，冲突或跳号拒绝。ACK 回执表保存摘要和水位。
+实际合成只消费冻结的文本后缀，每个单元沿用原发送许可及独立的 native 完成事实。
+
+生成样本先进入原输出区间账本，随后按协商的消息上限分为连续 SNX1 PCM 帧。接收方通过
+`stream.output.ack` 提供已消费的排他样本位置和绝对额度。所有已排程单元完成且对端确认最后一个
+帧后，Gateway 先记录原 finish 序号和对端累计确认的样本位置，再以 WebSocket 1000 结束媒体传输。
+
+Gateway 原生适配器可向同一受管实例代次读取[原单元退役状态](../../contracts/internal/realtime-tts-engine.openapi.yaml)。
+请求沿用发送时的受控端点和代次凭据。响应须回显原单元、通过私有契约校验且禁止缓存。
+Gateway 在事务外读取，随后在原准入和提交锁内核对单元许可与实例代次。只持久追加确认退役的事实；
+查询失败、错代次和仍在途均保留原占用。已确认的单元可在进程重启后继续参与核对。
+
+持久关闭阻止发放新许可。Gateway 在原锁序内核对全部许可，只有每个原单元均已退役才记录阶段停止证据。
+`drain` 成功还要求原 finish、对端确认的 PCM 水位与全部 native done 样本相符。已中止的阶段凭完整退役事实关闭为
+`aborted`。Backend 以原租约核对停止证据并独立归还预算。仍缺单元退役证据时，已验证的整实例停止可通过原恢复路径结算。
 
 ## 9. `record_execution_observation`
 

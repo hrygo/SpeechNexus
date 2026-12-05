@@ -190,7 +190,10 @@ class BindingReadinessGateTests(unittest.TestCase):
             language="auto",
             timeout_seconds=30,
         )
-        pool = _Pool([QUOTA, POOL_ROW, instance_row(), receipt])
+        projected_receipts = [
+            {"prepare_state": "succeeded", "renewal_seq": None, **row} for row in receipt
+        ]
+        pool = _Pool([QUOTA, POOL_ROW, instance_row(), projected_receipts])
         facts = PostgresTranscriptionAdmissionFacts(cast(Any, pool), timeout_seconds=3)
         return facts.read(plan, recipe())
 

@@ -4,8 +4,7 @@ schema 只有一个定义点这件事在这里还做不到:声明确实写在两
 
 1. ``speech/infrastructure/*_schema.py`` 模块导出的 ``*_DDL`` 常量,是产品 bootstrap 与
    「按 DDL 建表」验证库用的那一段文本;
-2. ``speech/infrastructure/migrations/versions/*.py`` 里内联的 ``CREATE TABLE`` —— 7 个历史
-   revision 共 16 条,其中 15 张表没有任何 ``*_DDL`` 声明(该清单与形状冲突见 #1217/#1327)。
+2. ``speech/infrastructure/migrations/versions/*.py`` 里内联并直接写出表名的 ``CREATE TABLE``。
 
 所以本模块派生的不是「某个模块的名字列表」,而是这两个来源的并集。扫**求值后的** DDL 文本而
 不是模块源码:表名有常量拼接与 ``{schema}`` 模板,源码正则看不见(上一轮就是这么把 15 张数成
@@ -31,14 +30,16 @@ import speechnexus_backend.speech.infrastructure as _infrastructure
 #: 迁移框架自己的表。不是产品 schema:它只存 revision 号,没有任何产品写入者或读者。
 FRAMEWORK_OBJECTS = frozenset({"alembic_version"})
 
-_CREATES_OBJECT = re.compile(r"CREATE\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW)", re.IGNORECASE)
+_CREATE_KIND = r"\bCREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|VIEW|MATERIALIZED\s+VIEW)\b"
+_CREATES_OBJECT = re.compile(_CREATE_KIND, re.IGNORECASE)
 _CREATED_OBJECT = re.compile(
-    r"CREATE\s+(?:TABLE|VIEW|MATERIALIZED\s+VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?\"?([a-z][a-z0-9_]*)\"?",
+    _CREATE_KIND + r'\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z][a-z0-9_]*)"?',
     re.IGNORECASE,
 )
 #: 迁移里内联建表。只匹配 ``CREATE TABLE``(视图在迁移里由 ``*_DDL`` 或后续 revision 建)。
 _MIGRATION_TABLE = re.compile(
-    r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([a-z][a-z0-9_]*)", re.IGNORECASE
+    r'\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z][a-z0-9_]*)"?\s*\(',
+    re.IGNORECASE,
 )
 #: ``GRANT SELECT ... ON "schema"."table"``;列级授权用同一个 ``ON`` 段,所以按 ``ON`` 后面的
 #: 限定名取表,不关心权限列表怎么括号嵌套。

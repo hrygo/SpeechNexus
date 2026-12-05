@@ -12,7 +12,9 @@ import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Any, cast
 
+from tests.ci.test_compute_file_tts_assembly import assert_existing_host_path
 from tests.ci.test_init_env_engine_address import ROOT, VALUES, VERSIONS, _module
 
 ASR_CONFIG_KEY = "SPEECHNEXUS_GATEWAY_REALTIME_ASR_ENDPOINT_FILE"
@@ -129,26 +131,30 @@ class ComputeRealtimeRenderTests(unittest.TestCase):
         )
         if compose_version.returncode:
             self.skipTest("Docker Compose CLI is unavailable")
-        result = subprocess.run(
-            [
-                docker,
-                "compose",
-                "--env-file",
-                os.devnull,
-                "-f",
-                COMPOSE,
-                "config",
-                "--format",
-                "json",
-            ],
-            env={"PATH": f"{Path(docker).parent}{os.pathsep}{os.defpath}", **enabled},
-            capture_output=True,
-            text=True,
-            check=False,
-            timeout=15,
-        )
-        self.assertEqual(result.returncode, 0, result.stderr)
-        services = json.loads(result.stdout)["services"]
+
+        def render(compose: Path) -> dict[str, Any]:
+            result = subprocess.run(
+                [
+                    docker,
+                    "compose",
+                    "--env-file",
+                    os.devnull,
+                    "-f",
+                    compose,
+                    "config",
+                    "--format",
+                    "json",
+                ],
+                env={"PATH": f"{Path(docker).parent}{os.pathsep}{os.defpath}", **enabled},
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return cast(dict[str, Any], json.loads(result.stdout)["services"])
+
+        services = render(COMPOSE)
         initializer, gateway = services["config-init"], services["gateway"]
         for unit in (initializer, gateway):
             self.assertEqual(
@@ -177,9 +183,11 @@ class ComputeRealtimeRenderTests(unittest.TestCase):
         ):
             self.assertEqual(initializer["environment"].get(key), enabled[key])
         mounts = {volume["target"]: volume for volume in initializer["volumes"]}
-        self.assertEqual(mounts["/src/realtime"]["source"], PRIVATE_DIRECTORY)
-        self.assertTrue(mounts["/src/realtime"]["read_only"])
-        self.assertFalse(mounts["/src/realtime"]["bind"]["create_host_path"])
+        private_mount = mounts["/src/realtime"]
+        self.assertEqual(private_mount["type"], "bind")
+        self.assertEqual(private_mount["source"], PRIVATE_DIRECTORY)
+        self.assertTrue(private_mount["read_only"])
+        assert_existing_host_path(self, private_mount, render)
         self.assertTrue(mounts["/scripts/stage_realtime.py"]["read_only"])
         self.assertIn(
             "python /scripts/stage_realtime.py /src/realtime /out", initializer["command"][0]

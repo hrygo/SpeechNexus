@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, cast
 
@@ -24,6 +25,35 @@ CONFIG_KEY = "SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE"
 ACCESS_KEY = "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY"
 SECRET_KEY = "SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY"
 ALLOWLIST = "ENGINE_ALLOWED_ADDRESSES"
+
+
+def assert_existing_host_path(
+    test: unittest.TestCase,
+    mount: dict[str, Any],
+    render: Callable[[Path], dict[str, Any]],
+) -> None:
+    """Compare both bind options as projected by the same Compose release."""
+    volumes = [
+        {
+            "type": "bind",
+            "source": mount["source"],
+            "target": target,
+            "bind": {"create_host_path": create},
+        }
+        for target, create in (("/create", True), ("/require", False))
+    ]
+    with tempfile.TemporaryDirectory() as directory:
+        probe = Path(directory) / "bind-probe.json"
+        service = {"image": "example.invalid/speechnexus:test", "volumes": volumes}
+        probe.write_text(json.dumps({"services": {"probe": service}}))
+        rendered = render(probe)["probe"]["volumes"]
+    choices = {entry["target"]: entry.get("bind", {}).get("create_host_path") for entry in rendered}
+    test.assertIsNot(choices["/create"], choices["/require"])
+    test.assertIs(
+        mount.get("bind", {}).get("create_host_path"),
+        choices["/require"],
+        f"{mount['target']} must refuse a missing host path",
+    )
 
 
 @unittest.skipUnless(shutil.which("docker"), "Docker Compose CLI is required to render the unit")
@@ -99,30 +129,6 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return cast(dict[str, Any], json.loads(result.stdout)["services"])
-
-    def assert_host_path_creation_disabled(self, mount: dict[str, Any]) -> None:
-        # Compose releases differ on which boolean value disappears from JSON.
-        # Render both values with this CLI before interpreting the release mount.
-        probe = self.work / "bind-probe.json"
-        volumes = [
-            {
-                "type": "bind",
-                "source": str(self.private),
-                "target": target,
-                "bind": {"create_host_path": create},
-            }
-            for target, create in (("/create", True), ("/require", False))
-        ]
-        service = {"image": self.base["PYTHON_IMAGE"], "volumes": volumes}
-        probe.write_text(json.dumps({"services": {"probe": service}}))
-        rendered = self.render({}, compose=probe)["probe"]["volumes"]
-        choices = {entry["target"]: entry["bind"].get("create_host_path") for entry in rendered}
-        self.assertIsNot(choices["/create"], choices["/require"])
-        self.assertIs(
-            mount["bind"].get("create_host_path"),
-            choices["/require"],
-            f"{mount['target']} must refuse a missing host path",
-        )
 
     def run_initializer(self, service: dict[str, Any]) -> subprocess.CompletedProcess[str]:
         """Recreate the declared mount targets and use the real install with a host UID shim."""
@@ -206,7 +212,7 @@ class ComputeFileTtsAssemblyTests(unittest.TestCase):
         )
         self.assertEqual(Path(bind["source"]), self.private)
         self.assertTrue(bind["read_only"])
-        self.assert_host_path_creation_disabled(bind)
+        assert_existing_host_path(self, bind, lambda probe: self.render({}, compose=probe))
         result = self.run_initializer(services["config-init"])
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(

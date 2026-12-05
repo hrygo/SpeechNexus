@@ -272,6 +272,63 @@ class ImageParityCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "problem")
         self.assertIn("speechnexus-cluster-compute-gateway-1", result.problems[0])
 
+    def test_named_release_pin_checks_deployment_and_owned_pod(self) -> None:
+        document = _healthy_host_facts()
+        image = "speechnexus-python:file-ref"
+        pins = {"application": {"Deployment/api": {"api": image}}}
+        document["versions_env"] += "WORKLOAD_IMAGE_PINS=" + json.dumps(pins) + "\n"
+        pod = document["app_pods"]["items"][0]
+        pod["metadata"]["ownerReferences"] = [{"uid": "rs", "controller": True}]
+        pod["spec"]["containers"][0]["image"] = image
+        deployment: dict[str, Any] = {
+            "kind": "Deployment",
+            "metadata": {"uid": "deployment", "name": "api"},
+            "spec": {"template": {"spec": {"containers": [{"name": "api", "image": image}]}}},
+        }
+        replicaset = {
+            "kind": "ReplicaSet",
+            "metadata": {
+                "uid": "rs",
+                "name": "api-replicaset",
+                "ownerReferences": [{"uid": "deployment", "controller": True}],
+            },
+            "spec": {},
+        }
+        document["app_workloads"] = {"items": [deployment, replicaset]}
+
+        def check() -> runtime_check.CheckResult:
+            return runtime_check.check_image_parity(
+                runtime_check.HostFacts.from_document(document), repo_root=ROOT
+            )
+
+        self.assertEqual(check().status, "ok")
+        pod["spec"]["containers"][0]["image"] = "speechnexus-python:72986f61-r1"
+        self.assertIn("api-abc", " ".join(check().problems))
+        pod["spec"]["containers"][0]["image"] = image
+        deployment["spec"]["template"]["spec"]["containers"][0]["image"] = "other:wrong"
+        self.assertIn("Deployment/api", " ".join(check().problems))
+        document["app_workloads"] = {"items": [replicaset]}
+        self.assertIn("declares None", " ".join(check().problems))
+
+    def test_named_compute_pin_requires_the_actual_container(self) -> None:
+        document = _healthy_host_facts()
+        name = "speechnexus-cluster-compute-gateway-1"
+        image = "speechnexus-python:gateway-ref"
+        document["versions_env"] += (
+            "WORKLOAD_IMAGE_PINS=" + json.dumps({"compute": {name: image}}) + "\n"
+        )
+        document["compute_containers"][0] = {"Names": name, "Image": image}
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        self.assertEqual(result.status, "ok")
+        document["compute_containers"][0]["Names"] = "unrelated-gateway"
+        result = runtime_check.check_image_parity(
+            runtime_check.HostFacts.from_document(document), repo_root=ROOT
+        )
+        self.assertEqual(result.status, "problem")
+        self.assertIn(f"compute container {name!r} runs None", " ".join(result.problems))
+
     def test_a_web_pod_on_a_tag_nothing_declared_is_named(self) -> None:
         document = _healthy_host_facts()
         document["versions_env"] += "WORKBENCH_WEB_IMAGE=speechnexus-workbench-web:4e8bb0d0\n"

@@ -332,7 +332,7 @@ def test_declared_coordination_schema_is_exactly_what_the_migrations_build(
     """声明集合与迁移建出的真库必须双向相等,授权面从声明面派生。
 
     声明集合来自它仅有的两个真实来源(`tests/support/coordination_declarations.py`):
-    `*_schema.py` 的 `*_DDL` 求值文本,以及 7 个历史迁移里内联的 `CREATE TABLE`。这条用例不再
+    `*_schema.py` 的 `*_DDL` 求值文本,以及迁移里直接写出表名的 `CREATE TABLE`。这条用例不再
     手写任何表名集合 —— 上一版有 11 个手写集合与 17 项连续减法,每加一张表就漏一次(#1217)。
 
     方向:
@@ -347,7 +347,7 @@ def test_declared_coordination_schema_is_exactly_what_the_migrations_build(
     `声明减库` 方向不可判(缺的表不是「漏建」,是夹具本来就没建),因此那条判据在 MySQL 上
     比 PG 弱,不要当成等价。
 
-    诚实边界:15 张迁移独有表的声明点仍然是迁移文本本身,所以「声明了但没建」对它们不可判;
+    诚实边界:迁移独有表的声明点仍然是迁移文本本身,所以「声明了但没建」对它们不可判;
     把声明收进模块(单一定义点)是 #1327 的事,本用例只把漂移关掉。
     """
 

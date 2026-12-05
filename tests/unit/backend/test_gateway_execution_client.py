@@ -614,24 +614,46 @@ def tts_readiness_evidence() -> TtsReadinessObservation:
     }
 
 
-@pytest.mark.parametrize("malformed", [False, True])
-async def test_tts_readiness_observation_is_authenticated_and_validated(malformed: bool) -> None:
+@pytest.mark.parametrize(
+    ("kind", "rejection"),
+    [
+        ("asr", None),
+        ("asr", "wrong_pool"),
+        ("asr", "cacheable"),
+        ("asr", "wrong_request"),
+        ("tts", None),
+        ("tts", "wrong_pool"),
+    ],
+)
+async def test_file_readiness_observation_is_authenticated_and_validated(
+    kind: str, rejection: str | None
+) -> None:
     evidence = dict(tts_readiness_evidence())
-    if malformed:
-        evidence["proof_kind"] = "wrong"
+    evidence["pool_id"] = "asr-realtime" if rejection == "wrong_pool" else f"{kind}-batch"
 
     def handler(sent: httpx.Request) -> httpx.Response:
         assert sent.method == "GET"
-        assert sent.url.path == "/internal/v1/tts-readiness-observation"
+        assert sent.url.path == f"/internal/v1/{kind}-readiness-observation"
         assert sent.headers["authorization"] == f"Bearer {TOKEN}"
-        return httpx.Response(200, json=evidence, headers={"Cache-Control": "no-store"})
+        cache_control = "max-age=60" if rejection == "cacheable" else "no-store"
+        request_id = (
+            "another-request" if rejection == "wrong_request" else sent.headers["x-request-id"]
+        )
+        return httpx.Response(
+            200, json=evidence, headers={"Cache-Control": cache_control, "X-Request-ID": request_id}
+        )
 
     async with client(handler) as gateway:
-        if malformed:
-            with pytest.raises(GatewayResponseError):
-                await gateway.query_tts_readiness_observation()
+        query = (
+            gateway.query_asr_readiness_observation
+            if kind == "asr"
+            else gateway.query_tts_readiness_observation
+        )
+        if rejection is None:
+            assert await query() == evidence
         else:
-            assert await gateway.query_tts_readiness_observation() == evidence
+            with pytest.raises(GatewayResponseError):
+                await query()
 
 
 async def test_tts_readiness_observation_accepts_a_verified_private_ca(tmp_path: Path) -> None:

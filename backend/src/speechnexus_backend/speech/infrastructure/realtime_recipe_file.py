@@ -12,6 +12,7 @@ from speechnexus_backend.speech.application.binding_release_evidence import (
     VerifiedBindingRelease,
 )
 from speechnexus_backend.speech.domain.admission import ApprovedAdmissionRecipe, ApprovedStage
+from speechnexus_backend.speech.domain.asr_capacity_renewal import AsrCapacityRenewal
 from speechnexus_backend.speech.domain.realtime_sessions import RealtimeStageRole
 from speechnexus_backend.speech.domain.runtime_intents import digest
 from speechnexus_backend.speech.infrastructure.realtime_admission_recipe import (
@@ -25,6 +26,7 @@ from speechnexus_backend.speech.infrastructure.transcription_recipe import (
     _Private,
     _RuntimePlan,
     _verify_digest,
+    load_asr_capacity_renewal,
     nonfinite,
     private_file,
     unique_pairs,
@@ -65,7 +67,12 @@ class _Recipe(_Private):
     host_node_id: str
     stages: list[_QualifiedStage] = Field(min_length=1, max_length=2)
 
-    def domain(self, *, tts: RealtimeTtsRecipePins | None = None) -> ApprovedRealtimeRecipe:
+    def domain(
+        self,
+        *,
+        tts: RealtimeTtsRecipePins | None = None,
+        capacity_renewal: AsrCapacityRenewal | None = None,
+    ) -> ApprovedRealtimeRecipe:
         stages = tuple(
             ApprovedStage(stage.stage_id, stage.minimum_slots, stage.runtime_plan.domain())
             for stage in self.stages
@@ -133,6 +140,7 @@ class _Recipe(_Private):
                 for stage in self.stages
             ),
             tts=tts,
+            capacity_renewal=capacity_renewal,
         )
 
 
@@ -214,6 +222,7 @@ def _load_recipe(path: Path, model: type[_Recipe], variable: str) -> ApprovedRea
             if isinstance(recipe, _TtsRecipe)
             else None
         )
-        return recipe.domain(tts=pins)
+        renewal = load_asr_capacity_renewal(path) if isinstance(recipe, _AsrRecipe) else None
+        return recipe.domain(tts=pins, capacity_renewal=renewal)
     except OSError, ValueError, TypeError, OverflowError, RecursionError:
         raise ValueError(f"{variable} must name a valid owner-only reviewed recipe") from None

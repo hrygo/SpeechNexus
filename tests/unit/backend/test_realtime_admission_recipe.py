@@ -17,6 +17,7 @@ from speechnexus_backend.speech.domain.admission import (
     ApprovedAdmissionRecipe,
     ApprovedStage,
 )
+from speechnexus_backend.speech.domain.asr_capacity_renewal import AsrCapacityRenewal
 from speechnexus_backend.speech.domain.capacity import PhysicalResources
 from speechnexus_backend.speech.domain.owners import OwnerAuthority
 from speechnexus_backend.speech.domain.realtime_sessions import RealtimeSession, SessionPlan
@@ -168,6 +169,7 @@ def test_complete_recipe_freezes_connection_command_and_stage_allocations(
         original["connection_id"],
         original["stream_epoch"],
     ) == ("asr_realtime", "deployment", "workspace", "session", "connection", 1)
+
     assert {k: original[k] for k in realtime_connection_command(session, "connection")} == (
         realtime_connection_command(session, "connection")
     )
@@ -190,6 +192,83 @@ def test_complete_recipe_freezes_connection_command_and_stage_allocations(
         max_command_bytes=_BYTES,
     )
     assert prepare_admission(reordered, max_command_bytes=_BYTES) == prepared_command
+
+
+@pytest.mark.parametrize(
+    ("generation", "fencing_token", "offset", "accepted"),
+    [(19, 9, 0, True), (20, 9, 0, False), (19, 10, 0, False), (19, 9, 1, False)],
+)
+def test_capacity_renewal_for_expired_asr_pins_generation_fence_and_cutoff(
+    context: _Context, generation: int, fencing_token: int, offset: int, accepted: bool
+) -> None:
+    session, base, facts = context
+    old_expiry = _NOW + timedelta(minutes=2)
+    renewal_expiry = to_epoch_us(old_expiry + timedelta(seconds=1))
+    now = old_expiry + timedelta(seconds=offset)
+    runtime = base.approved.stages[0].runtime_plan
+    renewal = AsrCapacityRenewal(
+        renewal_id="renewal-asr",
+        renewal_digest="sha256:" + "a" * 64,
+        base_recipe_digest=base.approved.recipe_digest,
+        basis_report_digest=base.release.report_digest,
+        binding=runtime.binding,
+        topology_digest=runtime.topology_digest,
+        instance_id="instance-review",
+        instance_generation=19,
+        fencing_token=9,
+        pod_uid="d2dcc609-f4e1-4f7d-9875-39f585a9af37",
+        image_digest=_DIGEST,
+        template_digest=_DIGEST,
+        native_evidence_digest=_DIGEST,
+        memory_limit_bytes=1,
+        cpu_limit_millicores=1,
+        verified_at_us=to_epoch_us(_NOW),
+        expires_at_us=renewal_expiry,
+    )
+    approved = replace(
+        base,
+        stage_pins=tuple(replace(pin, instance_id="instance-review") for pin in base.stage_pins),
+        capacity_renewal=renewal,
+    )
+    session = replace(session, expires_at=now + timedelta(seconds=30))
+    facts = replace(
+        facts,
+        instances=(RealtimeInstanceFact("instance-review", generation, 13),),
+        authorities=(OwnerAuthority("asr-realtime", "owner", fencing_token),),
+        now_us=to_epoch_us(now),
+    )
+    connection_id = "connection"
+    without_renewal = replace(approved, capacity_renewal=None)
+    with pytest.raises(AdmissionRejectedError, match="policy_or_resource_disabled"):
+        prepare_realtime_admission(
+            session=session,
+            connection_id=connection_id,
+            approved=without_renewal,
+            live=facts,
+            max_command_bytes=_BYTES,
+        )
+    if accepted:
+        granted = prepare_realtime_admission(
+            session=session,
+            connection_id=connection_id,
+            approved=approved,
+            live=facts,
+            max_command_bytes=_BYTES,
+        )
+        assert granted.request.deadline_at_us == renewal_expiry
+        assert granted.request.recipe_digest == renewal.renewal_digest
+        assert granted.request.binding_revision_id == base.approved.binding_revision_id
+        assert granted.approved_recipe.stages == base.approved.stages
+        assert session.plan.command["qualification_report_digest"] == base.release.report_digest
+    else:
+        with pytest.raises(AdmissionRejectedError, match="policy_or_resource_disabled"):
+            prepare_realtime_admission(
+                session=session,
+                connection_id=connection_id,
+                approved=approved,
+                live=facts,
+                max_command_bytes=_BYTES,
+            )
 
 
 @pytest.mark.parametrize(

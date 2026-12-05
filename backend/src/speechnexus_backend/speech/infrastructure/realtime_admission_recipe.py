@@ -16,6 +16,7 @@ from speechnexus_backend.speech.domain.admission import (
     ApprovedDuplexAdmissionRecipe,
     StageAllocation,
 )
+from speechnexus_backend.speech.domain.asr_capacity_renewal import AsrCapacityRenewal
 from speechnexus_backend.speech.domain.configuration import revision_number
 from speechnexus_backend.speech.domain.jobs import CreateJob
 from speechnexus_backend.speech.domain.owners import (
@@ -85,6 +86,7 @@ class ApprovedRealtimeRecipe:
     approved: ApprovedAdmissionRecipe
     stage_pins: tuple[RealtimeStagePin, ...]
     tts: RealtimeTtsRecipePins | None = None
+    capacity_renewal: AsrCapacityRenewal | None = None
 
     @property
     def task_kind(self) -> RealtimeTaskKind:
@@ -131,6 +133,17 @@ class ApprovedRealtimeRecipe:
                 or stage.minimum_slots > runtime.realtime_reserved_slots
             ):
                 raise ValueError("Realtime requires the exact qualified resident runtime")
+        if self.capacity_renewal is not None:
+            renewal = self.capacity_renewal
+            renewal.require_basis(recipe, {pin.instance_id for pin in self.stage_pins})
+            if (
+                self.tts is not None
+                or release.expires_at is None
+                or not to_epoch_us(release.qualified_at)
+                <= renewal.verified_at_us
+                < to_epoch_us(release.expires_at)
+            ):
+                raise ValueError("ASR capacity renewal does not continue the reviewed time window")
 
 
 def realtime_pool(task_kind: RealtimeTaskKind) -> str:
@@ -468,11 +481,26 @@ def prepare_realtime_admission(
     ):
         raise AdmissionRejectedError("policy_or_resource_disabled")
 
-    components = (
-        (approved.asr, approved.tts)
-        if isinstance(approved, ApprovedRealtimeDuplexRecipe)
-        else (approved,)
-    )
+    identity = realtime_admission_identity(session, connection_id)
+    if isinstance(approved, ApprovedRealtimeDuplexRecipe):
+        primary, companion = approved.asr, approved.tts
+    else:
+        primary, companion = approved, None
+    components = (primary, companion) if companion is not None else (primary,)
+    stages: tuple[StageAllocation, ...] = ()
+    extended_asr = False
+    if primary.capacity_renewal is not None:
+        stages = _allocations(approved, live, identity)
+        renewed_asr = primary.capacity_renewal.for_admission(
+            primary.approved, now_us=live.now_us, stages=stages, authorities=live.authorities
+        )
+        extended_asr = renewed_asr is not primary.approved
+        if extended_asr:
+            recipe = (
+                ApprovedDuplexAdmissionRecipe(renewed_asr, companion.approved)
+                if companion is not None
+                else renewed_asr
+            )
     qualified_at = max(to_epoch_us(component.release.qualified_at) for component in components)
     qualification_expiry = min(
         [recipe.admission_expires_at_us]
@@ -480,6 +508,7 @@ def prepare_realtime_admission(
             to_epoch_us(component.release.expires_at)
             for component in components
             if component.release.expires_at is not None
+            and (component is not primary or not extended_asr)
         ]
     )
     if any(component.tts is not None for component in components):
@@ -491,8 +520,8 @@ def prepare_realtime_admission(
     maximum_duration_ms = integer(session.plan.limits["max_session_duration_ms"], minimum=1)
     deadline = min(live.now_us + maximum_duration_ms * 1000, qualification_expiry)
 
-    identity = realtime_admission_identity(session, connection_id)
-    stages = _allocations(approved, live, identity)
+    if not stages:
+        stages = _allocations(approved, live, identity)
     stage_roles = {pin.stage_id: pin.stage_role for pin in approved.stage_pins}
     business = business_command_from_value(
         {

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import io
+import json
 import os
 import tempfile
 import unittest
@@ -122,6 +123,56 @@ class ImageInventoryTests(unittest.TestCase):
         qualified = "docker.io/library/" + REFERENCE
         observations = {qualified: {"containerd": CONTAINERD_DIGEST, "docker": DOCKER_DIGEST}}
         self.assertEqual(_checker().verify(INVENTORY, TEMPLATES, observations), [])
+
+    def test_one_matching_pod_cannot_hide_another_image_id_under_the_same_tag(self) -> None:
+        observations = {
+            REFERENCE: {"containerd": [CONTAINERD_DIGEST], "docker": DOCKER_DIGEST},
+            "docker.io/library/" + REFERENCE: {"containerd": [DOCKER_DIGEST]},
+        }
+        problems = _checker().verify(INVENTORY, TEMPLATES, observations)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(DOCKER_DIGEST, problems[0])
+        self.assertIn(CONTAINERD_DIGEST, problems[0])
+
+    def test_live_runtime_ids_use_running_containers_and_active_pod_init_images(self) -> None:
+        inventory = {
+            "images": [
+                dict(INVENTORY["images"][0], digest_kind="containerd_pod_image_id"),
+                dict(INVENTORY["images"][1], digest_kind="docker_image_id"),
+            ],
+        }
+        document = {
+            "items": [
+                {
+                    "spec": {"initContainers": [{"name": "init", "image": REFERENCE}]},
+                    "status": {
+                        "phase": "Running",
+                        "initContainerStatuses": [
+                            {
+                                "name": "init",
+                                "imageID": f"docker.io/alias@{CONTAINERD_DIGEST}",
+                            }
+                        ],
+                    },
+                }
+            ],
+        }
+        checker = _checker()
+        with mock.patch.object(
+            checker,
+            "_run",
+            side_effect=[
+                "target",
+                json.dumps(document),
+                "one",
+                f"{REFERENCE} {DOCKER_DIGEST}",
+            ],
+        ) as run:
+            observations = checker.live_observations(
+                inventory, "speechnexus", expected_context="target"
+            )
+        self.assertFalse(any("image" in call.args[0] for call in run.call_args_list))
+        self.assertEqual(checker.verify(inventory, TEMPLATES, observations), [])
 
     def test_a_template_without_a_containerd_approval_is_refused(self) -> None:
         inventory = {"images": [INVENTORY["images"][1]]}

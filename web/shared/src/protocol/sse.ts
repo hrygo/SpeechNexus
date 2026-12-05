@@ -1,5 +1,9 @@
 /** Private framing only. JobEvent validation remains owned by the A00 boundary package. */
-export async function* readSse(source: ReadableStream<Uint8Array>, signal?: AbortSignal) {
+export async function* readSse(
+  source: ReadableStream<Uint8Array>,
+  signal?: AbortSignal,
+  onChunk?: () => void,
+) {
   const reader = source.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let buffer = "";
@@ -16,6 +20,7 @@ export async function* readSse(source: ReadableStream<Uint8Array>, signal?: Abor
     while (true) {
       const { value, done } = await reader.read();
       signal?.throwIfAborted();
+      if (value?.byteLength) onChunk?.();
       buffer += decoder.decode(value, { stream: !done });
       while (true) {
         const boundary = buffer.search(/[\r\n]/);

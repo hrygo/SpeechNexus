@@ -12,6 +12,7 @@ from speechnexus_backend.speech.application.job_cancellation import Cancellation
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.application.voice_drafts import VoiceDrafts
 from speechnexus_backend.speech.application.voice_publications import VoicePublications
+from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 from speechnexus_backend.speech.domain.job_prerequisites import ADMISSION_DSN
 from speechnexus_backend.speech.infrastructure.artifacts_minio import MinioArtifactRemoval
 from speechnexus_backend.speech.infrastructure.assets_minio import MinioAssetObjects
@@ -348,6 +349,8 @@ class JobRuntime:
         if settings.job_writer_database_url is None or settings.process_role != "api":
             raise ValueError("Configure an explicit API public Job writer identity")
         self._settings = settings
+        kinds = settings.job_dispatch_kinds
+        self._dispatch_kinds = None if kinds is None else parse_dispatch_kinds(kinds)
         self._pool: SpeechPool | None = None
         self._admission_pool: SpeechPool | None = None
         self._publisher_pool: SpeechPool | None = None
@@ -444,7 +447,7 @@ class JobRuntime:
                         timeout_seconds=self._settings.job_transaction_timeout_seconds,
                     ).release_sync
                 )
-                self.jobs = PublicJobs(adapter, adapter)
+                self.jobs = PublicJobs(adapter, adapter, dispatch_kinds=self._dispatch_kinds)
                 deletion_store = PostgresDeletionPlans(
                     pool, timeout_seconds=self._settings.job_transaction_timeout_seconds
                 )

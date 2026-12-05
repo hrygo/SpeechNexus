@@ -493,6 +493,14 @@ ROWS: tuple[Row, ...] = (
         ),
     ),
     Row(
+        keys=("SPEECHNEXUS_JOB_DISPATCH_KINDS",),
+        prerequisite="公开 Job 运行时已装配",
+        behaviour=DOCUMENTED,
+        disposition="限制新 Job 的准入，保留原任务读取及同键重放",
+        names_keys=False,
+        evidence=f"{DOC}::## 公开 Job 类型限制",
+    ),
+    Row(
         keys=(GATEWAY_QUERY,),
         prerequisite=f"{GATEWAY_TOKEN}（执行控制启用）",
         behaviour=NAMED,

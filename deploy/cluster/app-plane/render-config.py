@@ -42,6 +42,11 @@ from urllib.parse import urlsplit, urlunsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 CLUSTER = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(CLUSTER))
+
+import file_tts  # noqa: E402
+
+VERSIONS = CLUSTER / "versions.env"
 RUNTIME = ROOT / ".runtime/cluster"
 ENV_FILE = RUNTIME / "compose.env"
 PRIVATE = RUNTIME / "private"
@@ -56,7 +61,7 @@ def role_dsn(env: dict[str, str], role: str, password_key: str) -> str:
     return f"postgresql://{role}:{password}@postgres:5432/{env['POSTGRES_DB']}"
 
 
-BUCKET = "speechnexus-results"
+BUCKET = file_tts.RESULT_BUCKET
 
 # The two-host link reaches the gateway through the bridge, not loopback, so the
 # component credential would travel in clear text. The runtime refuses that unless
@@ -109,10 +114,52 @@ def to_tunnel(dsn: str) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, parts.query, parts.fragment))
 
 
-RECIPES = {
-    "transcription-recipe.json": ROOT / "deploy/private/transcription-recipe.example.json",
-    "speech-recipe.json": ROOT / "deploy/private/speech-recipe.example.json",
-}
+TRANSCRIPTION_RECIPE = "transcription-recipe.json"
+SPEECH_RECIPE = "speech-recipe.json"
+RECIPE_EXAMPLES = ROOT / "deploy/private"
+
+
+def _unique_recipe_keys(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    document = dict(pairs)
+    if len(document) != len(pairs):
+        raise ValueError("duplicate JSON key")
+    return document
+
+
+def _check_deployment_recipe(value: object, example: object, field: str) -> None:
+    # The render host needs no backend dependencies. Use the reference recipe for
+    # the structural preflight; the API loader verifies the canonical recipe digest
+    # and allocation semantics on startup.
+    if type(value) is not type(example):
+        raise ValueError(f"wrong JSON type at {field}")
+    if isinstance(value, dict) and isinstance(example, dict):
+        if value.keys() != example.keys():
+            raise ValueError(f"wrong JSON fields at {field}")
+        for key, expected in example.items():
+            _check_deployment_recipe(value[key], expected, f"{field}.{key}")
+    elif isinstance(value, str):
+        name = field.rsplit(".", 1)[-1]
+        if "-compose-example" in value or (name.endswith("_digest") and value == example):
+            raise ValueError(f"replace the example value at {field}")
+        if not value.strip():
+            raise ValueError(f"empty value at {field}")
+    elif isinstance(value, list) and value != example:
+        raise ValueError(f"wrong list value at {field}")
+
+
+def require_private_speech_recipe(path: Path) -> None:
+    if not path.is_file():
+        raise SystemExit(f"FILE_TTS_ENABLED=true requires a private {path}")
+    try:
+        example = json.loads((RECIPE_EXAMPLES / "speech-recipe.example.json").read_text())
+        recipe = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_recipe_keys)
+        _check_deployment_recipe(recipe, example, "recipe")
+        if recipe["protocol"] != example["protocol"]:
+            raise ValueError("wrong recipe protocol")
+    except (OSError, UnicodeError, json.JSONDecodeError, RecursionError) as error:
+        raise SystemExit(f"Invalid private {path} ({type(error).__name__})") from None
+    except ValueError as error:
+        raise SystemExit(f"Invalid private {path}: {error}") from None
 
 
 WORKBENCH_SPEECH_ORIGIN = "http://api:8000"
@@ -335,12 +382,23 @@ def main(argv: list[str]) -> int:
     if not ENV_FILE.exists():
         raise SystemExit(f"missing {ENV_FILE}; run deploy/cluster/init-env.py first")
     env = load_env(ENV_FILE)
+    try:
+        versions = file_tts.read_versions(VERSIONS) if topology == "in-cluster" else {}
+        tts = file_tts.enabled(versions)
+    except ValueError as error:
+        raise SystemExit(str(error)) from None
+    recipes = {TRANSCRIPTION_RECIPE: PRIVATE / TRANSCRIPTION_RECIPE}
+    if tts:
+        speech_recipe = PRIVATE / SPEECH_RECIPE
+        require_private_speech_recipe(speech_recipe)
+        recipes[SPEECH_RECIPE] = speech_recipe
+    job_kinds = "asr,tts" if tts else "asr"
+
     PRIVATE.mkdir(parents=True, exist_ok=True)
-    for name, example in RECIPES.items():
-        target = PRIVATE / name
-        if not target.exists():
-            target.write_text(example.read_text())
-            target.chmod(0o600)
+    transcription_recipe = recipes[TRANSCRIPTION_RECIPE]
+    if not transcription_recipe.exists():
+        example = RECIPE_EXAMPLES / "transcription-recipe.example.json"
+        file_tts.write_private(transcription_recipe, example.read_text())
 
     if output is None:
         # Only the applying mode can answer this question: the rendering mode does
@@ -400,9 +458,8 @@ def main(argv: list[str]) -> int:
             "SPEECHNEXUS_TRANSCRIPTION_TIMEOUT_SECONDS": "120",
             "SPEECHNEXUS_TRANSCRIPTION_MAX_COMMAND_BYTES": "65536",
             "SPEECHNEXUS_TRANSCRIPTION_STORAGE_TIMEOUT_SECONDS": "3",
-            "SPEECHNEXUS_SPEECH_ENABLED": "true",
-            "SPEECHNEXUS_SPEECH_RECIPE_FILE": "/run/speechnexus-private/speech-recipe.json",
-            "SPEECHNEXUS_SPEECH_DEFAULT_LANGUAGE": "en",
+            "SPEECHNEXUS_SPEECH_ENABLED": "true" if tts else "false",
+            "SPEECHNEXUS_JOB_DISPATCH_KINDS": job_kinds,
             "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL": gateway_origin(topology),
             "SPEECHNEXUS_EXECUTION_GATEWAY_ALLOW_PLAINTEXT_ORIGIN": gateway_origin(topology),
             "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL": env[
@@ -467,6 +524,10 @@ def main(argv: list[str]) -> int:
             ),
         }
 
+        if tts:
+            api["SPEECHNEXUS_SPEECH_RECIPE_FILE"] = f"/run/speechnexus-private/{SPEECH_RECIPE}"
+            api["SPEECHNEXUS_SPEECH_DEFAULT_LANGUAGE"] = "en"
+
         inspector_token = {"SPEECHNEXUS_ASSET_INSPECTION_TOKEN": inspection_token}
         dispatch = {
             "SPEECHNEXUS_PROCESS_ROLE": "job-worker",
@@ -480,7 +541,7 @@ def main(argv: list[str]) -> int:
                 "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
             ],
             "SPEECHNEXUS_EXECUTION_GATEWAY_TIMEOUT_SECONDS": "10",
-            "SPEECHNEXUS_JOB_DISPATCH_KINDS": "asr",
+            "SPEECHNEXUS_JOB_DISPATCH_KINDS": job_kinds,
             "SPEECHNEXUS_JOB_DISPATCH_BATCH_SIZE": "8",
             "SPEECHNEXUS_JOB_DISPATCH_LEASE_MS": "30000",
             "SPEECHNEXUS_JOB_DISPATCH_POLL_SECONDS": "1",
@@ -622,11 +683,7 @@ def main(argv: list[str]) -> int:
             write_env_file(path, values)
             apply_secret(name, path, output)
 
-        apply_file_secret(
-            "private-config",
-            {name: PRIVATE / name for name in RECIPES},
-            output,
-        )
+        apply_file_secret("private-config", recipes, output)
         if topology in ("tunnel", "data-plane"):
             printable = sorted(sources)
             where = str(output) if output is not None else NAMESPACE

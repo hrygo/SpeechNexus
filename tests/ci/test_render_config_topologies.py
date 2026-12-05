@@ -34,13 +34,23 @@ Mutations that must turn it red:
 from __future__ import annotations
 
 import importlib.util
+import io
+import json
 import re
+import subprocess
+import tempfile
 import unittest
+from contextlib import redirect_stdout
+from hashlib import sha256
 from pathlib import Path
-from typing import Protocol, cast
+from textwrap import dedent
+from types import SimpleNamespace
+from typing import Any, Protocol, cast
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 RENDER_CONFIG = ROOT / "deploy/cluster/app-plane/render-config.py"
+SPEECH_RECIPE_EXAMPLE = ROOT / "deploy/private/speech-recipe.example.json"
 
 ENV = {
     "SPEECHNEXUS_REGISTRATION_DATABASE_URL": "postgresql://speechnexus:pw@postgres:5432/speechnexus",
@@ -62,6 +72,8 @@ class Renderer(Protocol):
     """The two things this test reads from the deployment renderer."""
 
     _DATA_PLANE_SECRETS: tuple[str, ...]
+
+    def main(self, argv: list[str]) -> int: ...
 
     def readiness_env(self, env: dict[str, str], topology: str) -> dict[str, str]: ...
 
@@ -192,6 +204,195 @@ class DataPlaneObjectSetTests(unittest.TestCase):
             self.assertNotIn(writer, rendered)
 
 
+class FileTtsRenderTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.runtime = Path(temp.name)
+        self.output = self.runtime / "out"
+        self.private = self.runtime / "private"
+        self.private.mkdir()
+        self.recipe = self.private / "speech-recipe.json"
+        self.versions = self.runtime / "versions.env"
+        self.env_file = self.runtime / "compose.env"
+        example = (ROOT / "deploy/compose.env.example").read_text()
+        self.env_file.write_text(re.sub(r"change-me[-a-z0-9]*", "synthetic", example))
+        self.enterContext(
+            patch.multiple(
+                RENDERER,
+                RUNTIME=self.runtime,
+                ENV_FILE=self.env_file,
+                PRIVATE=self.private,
+                VERSIONS=self.versions,
+                create=True,
+            )
+        )
+        self.kubectl_calls: list[list[str]] = []
+        self.enterContext(patch.object(RENDERER, "subprocess", SimpleNamespace(run=self.dry_run)))
+        self.stdout = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def dry_run(self, args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        self.kubectl_calls.append(args)
+        self.assertEqual(args[:4], ["kubectl", "-n", "speechnexus", "create"])
+        self.assertEqual(args[-3:], ["--dry-run=client", "-o", "yaml"])
+        data = {}
+        first_source = 7 if args[4] == "secret" else 6
+        sources = args[first_source:-3]
+        if any(source.startswith("--from-env-file=") for source in sources):
+            self.assertTrue(all(source.startswith("--from-env-file=") for source in sources))
+        for source in sources:
+            if source.startswith("--from-env-file="):
+                for line in Path(source.split("=", 1)[1]).read_text().splitlines():
+                    key, _, value = line.partition("=")
+                    data[key] = value
+            else:
+                option, key, path = source.split("=", 2)
+                self.assertEqual(option, "--from-file")
+                data[key] = Path(path).read_bytes().decode("utf-8")
+        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(data), stderr="")
+
+    def render(self, topology: str = "in-cluster") -> None:
+        self.assertEqual(
+            RENDERER.main(["--topology", topology, "--output-dir", str(self.output)]), 0
+        )
+
+    def rendered(self, name: str) -> dict[str, str]:
+        return cast(dict[str, str], json.loads((self.output / f"{name}.yaml").read_text()))
+
+    def opt_in(self) -> None:
+        self.versions.write_text(
+            "FILE_TTS_ENABLED=true\nENGINE_ADDRESS=10.20.30.40:18190\n"
+            "FILE_TTS_ENGINE_ADDRESS=10.20.30.41:18290\n"
+        )
+
+    def private_recipe(self) -> dict[str, Any]:
+        recipe = json.loads(
+            SPEECH_RECIPE_EXAMPLE.read_text()
+            .replace("-compose-example", "-render-test")
+            .replace("node-local-1", "node-render-test")
+            .replace("gateway-1", "gateway-render-test")
+        )
+        binding = recipe["runtime_plan"]["binding"]
+        binding["config_digest"] = "sha256:" + sha256(b"render-test-config").hexdigest()
+        for field in ("topology_digest", "qualification_digest"):
+            recipe["runtime_plan"][field] = "sha256:" + sha256(field.encode()).hexdigest()
+        return cast(dict[str, Any], recipe)
+
+    def write_recipe(self, recipe: dict[str, Any]) -> str:
+        recipe.pop("recipe_digest", None)
+        canonical = json.dumps(recipe, sort_keys=True, separators=(",", ":")).encode()
+        recipe["recipe_digest"] = "sha256:" + sha256(canonical).hexdigest()
+        raw = json.dumps(recipe)
+        self.recipe.write_text(raw)
+        self.recipe.chmod(0o600)
+        return raw
+
+    def test_default_renders_asr_and_preserves_shared_settlement(self) -> None:
+        self.render()
+
+        api = self.rendered("api-env")
+        self.assertEqual(api["SPEECHNEXUS_SPEECH_ENABLED"], "false")
+        self.assertNotIn("SPEECHNEXUS_SPEECH_RECIPE_FILE", api)
+        self.assertEqual(
+            api["SPEECHNEXUS_SPEECH_SETTLEMENT_DATABASE_URL"],
+            "postgresql://sn_speech_settlement:synthetic@postgres:5432/speechnexus",
+        )
+        self.assertEqual(
+            api["SPEECHNEXUS_TRANSCRIPTION_RECIPE_FILE"],
+            "/run/speechnexus-private/transcription-recipe.json",
+        )
+        self.assertEqual(api["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr")
+        self.assertEqual(self.rendered("dispatch-env")["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr")
+        self.assertEqual(set(self.rendered("private-config")), {"transcription-recipe.json"})
+        self.assertFalse(self.recipe.exists())
+
+    def test_explicit_disable_ignores_an_existing_speech_recipe(self) -> None:
+        self.versions.write_text("FILE_TTS_ENABLED=false\n")
+        self.recipe.write_text(SPEECH_RECIPE_EXAMPLE.read_text())
+
+        self.render()
+
+        self.assertEqual(self.rendered("api-env")["SPEECHNEXUS_SPEECH_ENABLED"], "false")
+        self.assertEqual(set(self.rendered("private-config")), {"transcription-recipe.json"})
+
+    def test_opt_in_renders_private_recipe_and_both_dispatch_kinds(self) -> None:
+        self.opt_in()
+        asr_example = ROOT / "deploy/private/transcription-recipe.example.json"
+        original_asr = "\n" + asr_example.read_text()
+        (self.private / "transcription-recipe.json").write_text(original_asr)
+        original_tts = self.write_recipe(self.private_recipe())
+
+        self.render()
+
+        api = self.rendered("api-env")
+        self.assertEqual(api["SPEECHNEXUS_SPEECH_ENABLED"], "true")
+        self.assertEqual(
+            api["SPEECHNEXUS_SPEECH_RECIPE_FILE"], "/run/speechnexus-private/speech-recipe.json"
+        )
+        self.assertEqual(api["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr,tts")
+        self.assertEqual(self.rendered("dispatch-env")["SPEECHNEXUS_JOB_DISPATCH_KINDS"], "asr,tts")
+        private = self.rendered("private-config")
+        self.assertEqual(private["speech-recipe.json"], original_tts)
+        self.assertEqual(private["transcription-recipe.json"], original_asr)
+
+    def test_enabled_renderer_refuses_missing_or_malformed_private_recipe(self) -> None:
+        self.opt_in()
+        for invalid in (None, "{", "{}"):
+            with self.subTest(invalid=invalid):
+                if invalid is not None:
+                    self.recipe.write_text(invalid)
+                    self.recipe.chmod(0o600)
+                with self.assertRaisesRegex(SystemExit, "speech-recipe.json"):
+                    self.render()
+                self.assertFalse(self.output.exists())
+
+    def test_enabled_renderer_refuses_a_recipe_with_a_sample_identity(self) -> None:
+        self.opt_in()
+        recipe = self.private_recipe()
+        recipe["stage"]["stage_id"] = "stage-tts-compose-example"
+        self.write_recipe(recipe)
+
+        with self.assertRaisesRegex(SystemExit, "speech-recipe.json.*example"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_enabled_renderer_refuses_a_recipe_with_a_malformed_nested_value(self) -> None:
+        self.opt_in()
+        recipe = self.private_recipe()
+        recipe["stage"]["minimum_slots"] = True
+        self.write_recipe(recipe)
+
+        with self.assertRaisesRegex(SystemExit, "speech-recipe.json.*stage.minimum_slots"):
+            self.render()
+        self.assertFalse(self.output.exists())
+
+    def test_full_render_rejects_invalid_switch_or_missing_enabled_address(self) -> None:
+        for flag, field in (("TRUE", "FILE_TTS_ENABLED"), ("true", "FILE_TTS_ENGINE_ADDRESS")):
+            with self.subTest(flag=flag):
+                self.versions.write_text(f"FILE_TTS_ENABLED={flag}\n")
+                with self.assertRaisesRegex(SystemExit, field):
+                    self.render()
+                self.assertFalse(self.output.exists())
+
+    def test_partial_topologies_render_only_existing_readiness_and_data_objects(self) -> None:
+        self.opt_in()
+        for topology, expected in (
+            ("tunnel", {"readiness-env", "private-config"}),
+            (
+                "data-plane",
+                {"readiness-env", "private-config", "postgres-credentials", "migrate-credentials"},
+            ),
+        ):
+            with self.subTest(topology=topology):
+                self.output = self.runtime / topology
+                self.render(topology)
+                self.assertEqual({path.stem for path in self.output.iterdir()}, expected)
+                self.assertEqual(
+                    set(self.rendered("private-config")), {"transcription-recipe.json"}
+                )
+                self.assertFalse(self.recipe.exists())
+
+
 GATEWAY_APPS = ("api", "job-dispatch")
 
 DOCUMENT = re.compile(r"(?m)^---\s*$")
@@ -218,6 +419,41 @@ def deployment_text(path: Path, select: str) -> str:
 
 def host_network(path: Path, select: str) -> bool:
     return "hostNetwork: true" in deployment_text(path, select)
+
+
+class RecipeStagingTests(unittest.TestCase):
+    def test_api_stages_the_required_asr_recipe_and_an_optional_tts_recipe(self) -> None:
+        api = deployment_text(ROOT / "deploy/cluster/app-plane/api.yaml", "api")
+        command = re.search(
+            r"(?ms)^        - name: stage-recipes\n.*?^            - -c\n"
+            r"^            - (.*?)^          securityContext:",
+            api,
+        )
+        assert command is not None
+        shell = command[1]
+        if shell.startswith("|\n"):
+            shell = dedent(shell.removeprefix("|\n"))
+        else:
+            shell = " ".join(line.strip() for line in shell.splitlines())
+
+        for include_tts in (False, True):
+            with self.subTest(include_tts=include_tts), tempfile.TemporaryDirectory() as temp:
+                src = Path(temp) / "source"
+                dst = Path(temp) / "staged"
+                src.mkdir()
+                dst.mkdir()
+                recipes = {"transcription-recipe.json": "asr\n"}
+                if include_tts:
+                    recipes["speech-recipe.json"] = "tts\n"
+                for name, fixture in recipes.items():
+                    (src / name).write_text(fixture)
+                stage = shell.replace("/src/", f"{src}/").replace(
+                    "/run/speechnexus-private/", f"{dst}/"
+                )
+                result = subprocess.run(["/bin/sh", "-c", stage], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual({path.name: path.read_text() for path in dst.iterdir()}, recipes)
+                self.assertTrue(all(path.stat().st_mode & 0o777 == 0o400 for path in dst.iterdir()))
 
 
 class GatewayOriginTests(unittest.TestCase):

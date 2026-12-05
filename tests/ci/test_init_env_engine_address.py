@@ -125,5 +125,68 @@ class EngineAllowedAddressesTests(unittest.TestCase):
         self.assertEqual(module.engine_allowed_addresses("[fd00::1]:18190"), "127.0.0.1,fd00::1")
 
 
+class FileTtsEnvTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.module = _module(Path(self.temp.name) / "compute.env")
+        self.versions = {
+            **VERSIONS,
+            "FILE_TTS_ENABLED": "true",
+            "FILE_TTS_ENGINE_ADDRESS": "10.43.25.108:18101",
+            "FILE_TTS_PRIVATE_DIR": "/var/lib/speechnexus/private-tts",
+        }
+        self.values = dict(
+            VALUES,
+            SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY="tts-fixture-writer",
+            SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY="tts-fixture-secret",
+        )
+
+    def test_disabled_lane_ignores_stale_input_credentials_and_addresses(self) -> None:
+        versions = dict(self.versions, FILE_TTS_ENABLED="false")
+        env = self.module.parse(self.module.render_compute(self.values, versions))
+        self.assertEqual(env["FILE_TTS_ENABLED"], "false")
+        self.assertNotIn("FILE_TTS_PRIVATE_DIR", env)
+        self.assertNotIn("SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY", env)
+        self.assertEqual(env["ENGINE_ALLOWED_ADDRESSES"], "127.0.0.1,10.43.25.107")
+
+    def test_enabled_lane_uses_distinct_address_and_dedicated_identity(self) -> None:
+        env = self.module.parse(self.module.render_compute(self.values, self.versions))
+        self.assertEqual(env["FILE_TTS_ENABLED"], "true")
+        self.assertEqual(env["FILE_TTS_PRIVATE_DIR"], "/var/lib/speechnexus/private-tts")
+        self.assertEqual(env["FILE_TTS_ENGINE_ADDRESS"], "10.43.25.108:18101")
+        self.assertEqual(env["ENGINE_ALLOWED_ADDRESSES"], "127.0.0.1,10.43.25.107,10.43.25.108")
+        self.assertEqual(env["FILE_TTS_RESULT_BUCKET"], "speechnexus-results")
+        self.assertEqual(
+            env["SPEECHNEXUS_GATEWAY_FILE_TTS_CONFIG_FILE"],
+            "/etc/speechnexus/gateway-file-tts.json",
+        )
+        self.assertEqual(
+            env["SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY"], "tts-fixture-writer"
+        )
+        self.assertEqual(
+            env["SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY"], "tts-fixture-secret"
+        )
+
+    def test_incomplete_lane_is_refused_without_disclosing_credentials(self) -> None:
+        for key, value in (
+            ("FILE_TTS_ENABLED", "yes"),
+            ("FILE_TTS_ENGINE_ADDRESS", ""),
+            ("FILE_TTS_ENGINE_ADDRESS", "engine-tts:18101"),
+            ("FILE_TTS_ENGINE_ADDRESS", "8.8.8.8:18101"),
+            ("FILE_TTS_ENGINE_ADDRESS", "10.43.25.107:18101"),
+            ("FILE_TTS_PRIVATE_DIR", "relative/secret"),
+            ("SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_ACCESS_KEY", VALUES["MINIO_ROOT_USER"]),
+            ("SPEECHNEXUS_GATEWAY_FILE_TTS_OBJECT_SECRET_KEY", ""),
+        ):
+            with self.subTest(key=key, value=value):
+                versions = dict(self.versions)
+                credentials = dict(self.values)
+                (versions if key.startswith("FILE_TTS_") else credentials)[key] = value
+                with self.assertRaisesRegex(ValueError, key) as caught:
+                    self.module.render_compute(credentials, versions)
+                self.assertNotIn("tts-fixture-secret", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -29,10 +29,10 @@ from speechnexus_backend.speech.application.results import (
 from speechnexus_backend.speech.domain.artifacts import ArtifactError
 from speechnexus_backend.speech.domain.gateway_origin import require_safe_gateway_origin
 from speechnexus_backend.speech.domain.job_dispatch import (
-    DISPATCHABLE_JOB_KIND_UNION,
     DISPATCHABLE_JOB_KINDS,
     DispatchLimits,
     identifier,
+    parse_dispatch_kinds,
 )
 from speechnexus_backend.speech.infrastructure.artifacts_minio import MinioArtifactPublisher
 from speechnexus_backend.speech.infrastructure.artifacts_postgres import PostgresArtifactWriter
@@ -142,8 +142,6 @@ class JobDispatchSettings(BaseSettings):
     dispatch_kinds: str = Field(
         validation_alias="SPEECHNEXUS_JOB_DISPATCH_KINDS",
         default=",".join(DISPATCHABLE_JOB_KINDS),
-        min_length=1,
-        max_length=256,
     )
     object_storage_endpoint: AnyHttpUrl = Field(
         validation_alias="SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT", repr=False
@@ -173,12 +171,7 @@ class JobDispatchSettings(BaseSettings):
 
     @property
     def kinds(self) -> tuple[str, ...]:
-        selected = tuple(part.strip() for part in self.dispatch_kinds.split(",") if part.strip())
-        if not selected or len(set(selected)) != len(selected):
-            raise ValueError("Dispatch lane Job kinds must be a non-empty unique list")
-        if any(kind not in DISPATCHABLE_JOB_KIND_UNION for kind in selected):
-            raise ValueError("Dispatch lane Job kind is outside the dispatchable union")
-        return selected
+        return parse_dispatch_kinds(self.dispatch_kinds)
 
     @property
     def limits(self) -> DispatchLimits:

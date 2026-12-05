@@ -4,12 +4,12 @@ schema 只有一个定义点这件事在这里还做不到:声明确实写在两
 
 1. ``speech/infrastructure/*_schema.py`` 模块导出的 ``*_DDL`` 常量,是产品 bootstrap 与
    「按 DDL 建表」验证库用的那一段文本;
-2. ``speech/infrastructure/migrations/versions/*.py`` 里内联并直接写出表名的 ``CREATE TABLE``。
+2. ``speech/infrastructure/migrations/versions/*.py`` 里内联的 ``CREATE TABLE``,
+   以及按模块常量命名的表和视图。
 
 所以本模块派生的不是「某个模块的名字列表」,而是这两个来源的并集。扫**求值后的** DDL 文本而
 不是模块源码:表名有常量拼接与 ``{schema}`` 模板,源码正则看不见(上一轮就是这么把 15 张数成
-16 张的)。迁移侧同理只认文件里写死的内联 ``CREATE TABLE``;迁移用常量建表的那些名字已经在
-来源 1 里。
+16 张的)。迁移侧识别内联的字面表名,并从迁移模块解析内联 CREATE 使用的关系名常量。
 
 把名字收到一起还不够,收漏了要当场失败:任何导出 ``*_DDL`` 却一个名字都解析不出来的模块都
 直接报错,否则「派生点悄悄少一个模块」会变成新的假判据(这正是本单要修的那类漂移)。
@@ -41,6 +41,11 @@ _MIGRATION_TABLE = re.compile(
     r'\bCREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z][a-z0-9_]*)"?\s*\(',
     re.IGNORECASE,
 )
+_MIGRATION_FORMATTED_OBJECT = re.compile(
+    _CREATE_KIND + r"\s+\{([A-Z][A-Z0-9_]*)\}(?=\s*\(|\s+AS\b)",
+    re.IGNORECASE,
+)
+_SQL_IDENTIFIER = re.compile(r"[a-z][a-z0-9_]*")
 #: ``GRANT SELECT ... ON "schema"."table"``;列级授权用同一个 ``ON`` 段,所以按 ``ON`` 后面的
 #: 限定名取表,不关心权限列表怎么括号嵌套。
 _GRANTED_TABLE = re.compile(
@@ -100,11 +105,22 @@ def declared_objects() -> frozenset[str]:
 
 
 def migration_declared_tables() -> frozenset[str]:
-    """历史迁移里内联写出的表名(迁移文本本身就是这些表的声明点)."""
+    """Extract object names from SQL embedded in migrations."""
 
     names: set[str] = set()
     for path in sorted(_VERSIONS.glob("*.py")):
-        names.update(_MIGRATION_TABLE.findall(path.read_text(encoding="utf-8")))
+        source = path.read_text(encoding="utf-8")
+        names.update(_MIGRATION_TABLE.findall(source))
+        constants = _MIGRATION_FORMATTED_OBJECT.findall(source)
+        if constants:
+            migration = importlib.import_module(
+                f"{_infrastructure.__name__}.migrations.versions.{path.stem}"
+            )
+            for constant in constants:
+                name = getattr(migration, constant, None)
+                if not isinstance(name, str) or _SQL_IDENTIFIER.fullmatch(name) is None:
+                    raise RuntimeError(f"{path.name}: invalid relation name {constant}")
+                names.add(name)
     return frozenset(names)
 
 

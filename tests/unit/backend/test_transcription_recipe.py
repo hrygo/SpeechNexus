@@ -109,6 +109,71 @@ def test_valid_private_recipe_loads_frozen_facts(tmp_path: Path) -> None:
     assert recipe.approved.quota_dimensions == frozenset({"concurrent_attempts"})
 
 
+@pytest.mark.parametrize(
+    ("field", "replacement"),
+    [
+        (None, None),
+        ("base_recipe_digest", _DIGEST),
+        ("basis_report_digest", "sha256:" + "c" * 64),
+        ("memory_limit_bytes", 900_000),
+        ("topology_digest", "sha256:" + "d" * 64),
+    ],
+)
+def test_capacity_renewal_companion_keeps_the_original_file_recipe(
+    tmp_path: Path, field: str | None, replacement: int | str | None
+) -> None:
+    document = _document()
+    runtime = document["runtime_plan"]
+    runtime["memory_architecture"] = "unified_memory"
+    for budget in ("peak", "steady", "per_slot"):
+        vector = runtime[budget].copy()
+        memory = vector["host_memory_bytes"] + vector["device_memory_bytes"]
+        runtime[budget] = {
+            **vector,
+            "unified_physical_memory_bytes": memory,
+            "host_memory_bytes": 0,
+            "device_memory_bytes": 0,
+        }
+    del document["recipe_digest"]
+    document["recipe_digest"] = "sha256:" + hashlib.sha256(rfc8785.dumps(document)).hexdigest()
+    expiry = document["admission_expires_at_us"]
+    renewal = {
+        "protocol": "asr_capacity_renewal_v1",
+        "renewal_id": "renewal-file-asr",
+        "base_recipe_digest": document["recipe_digest"],
+        "basis_report_digest": runtime["qualification_digest"],
+        "binding": runtime["binding"],
+        "topology_digest": runtime["topology_digest"],
+        "instance_id": document["stage"]["instance_id"],
+        "instance_generation": 8,
+        "fencing_token": 19,
+        "pod_uid": "12b24943-3b82-4919-bde0-07dcc987f272",
+        "image_digest": _DIGEST,
+        "template_digest": _DIGEST,
+        "native_evidence_digest": _DIGEST,
+        "memory_limit_bytes": runtime["peak"]["unified_physical_memory_bytes"],
+        "cpu_limit_millicores": runtime["peak"]["cpu_decode_millicores"],
+        "verified_at_us": expiry - 10,
+        "expires_at_us": expiry + 40,
+    }
+    if field is not None:
+        renewal[field] = replacement
+    renewal["renewal_digest"] = "sha256:" + hashlib.sha256(rfc8785.dumps(renewal)).hexdigest()
+    path = _write(tmp_path, document)
+    companion = path.with_name(path.name + ".capacity-renewal.json")
+    companion.write_text(json.dumps(renewal))
+    companion.chmod(0o600)
+    if field is not None:
+        with pytest.raises(ValueError):
+            load_transcription_recipe(path)
+    else:
+        loaded = load_transcription_recipe(path)
+        assert loaded.approved.admission_expires_at_us == expiry
+        assert loaded.approved.recipe_digest == document["recipe_digest"]
+        assert loaded.capacity_renewal is not None
+        assert loaded.capacity_renewal.expires_at_us == expiry + 40
+
+
 def test_relative_recipe_path_is_rejected() -> None:
     with pytest.raises(ValueError):
         load_transcription_recipe(Path("recipe.json"))

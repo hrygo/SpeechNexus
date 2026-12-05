@@ -543,8 +543,9 @@ def _release_workload(item: Mapping[str, Any], workloads: Mapping[str, Any]) -> 
             (ref for ref in item["metadata"].get("ownerReferences", ()) if ref.get("controller")),
             None,
         )
-        if owner is None or (item := workloads.get(owner.get("uid"))) is None:
+        if owner is None or (parent := workloads.get(owner.get("uid"))) is None:
             return None
+        item = parent
         if item["kind"] not in ("ReplicaSet", "Job"):
             return _workload_name(item)
     return None
@@ -848,7 +849,7 @@ def _workload_facts(item: Mapping[str, Any]) -> dict[str, Any]:
         for key in ("containers", "initContainers")
         if (value := _workload_spec(item).get(key))
     }
-    spec = {"template": {"spec": pod_spec}}
+    spec: dict[str, Any] = {"template": {"spec": pod_spec}}
     if item["kind"] == "CronJob":
         spec = {"jobTemplate": {"spec": spec}}
     return {

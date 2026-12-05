@@ -280,7 +280,7 @@ class ImageParityCheckTests(unittest.TestCase):
         pod = document["app_pods"]["items"][0]
         pod["metadata"]["ownerReferences"] = [{"uid": "rs", "controller": True}]
         pod["spec"]["containers"][0]["image"] = image
-        deployment = {
+        deployment: dict[str, Any] = {
             "kind": "Deployment",
             "metadata": {"uid": "deployment", "name": "api"},
             "spec": {"template": {"spec": {"containers": [{"name": "api", "image": image}]}}},

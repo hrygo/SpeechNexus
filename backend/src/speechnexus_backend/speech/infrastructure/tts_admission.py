@@ -288,7 +288,10 @@ class PostgresTtsAdmission:
                 business.request_digest,
             ),
         )
-        result = self._service.admit(AdmitRecipe(request, business, recipe.approved))
+        result = self._service.admit_with_quota_refresh(
+            AdmitRecipe(request, business, recipe.approved),
+            lambda: self._facts.read(plan, recipe).quota_version,
+        )
         if result.outcome == "unknown":
             result = self._service.query(identity)
         if result.outcome not in ("committed", "replayed") or result.fact is None:

@@ -311,20 +311,27 @@ class PostgresTranscriptionAdmission:
     ) -> tuple[AdmitRecipe, AdmissionIdentity]:
         operation_id, attempt_id, job_id, event_id, event_digest = _identities(plan.request_id)
         identity = AdmissionIdentity(operation_id, attempt_id)
-        deadline_at_us = min(
-            facts.now_us + max(1, round(plan.timeout_seconds * 1_000_000)),
-            self._recipe.approved.admission_expires_at_us,
-        )
+        approved = self._recipe.approved
+        pool_id = approved.stages[0].runtime_plan.binding.pool_id
+        authorities = (OwnerAuthority(pool_id, facts.owner_id, facts.fencing_token),)
         stage = StageAllocation(
             self._recipe.stage_id,
             "lease-" + operation_id.removeprefix("operation-"),
-            self._recipe.approved.stages[0].runtime_plan.binding.pool_id,
+            pool_id,
             facts.host_node_id,
             facts.gateway_id,
             self._recipe.instance_id,
             facts.instance_generation,
             facts.instance_version,
             self._recipe.reserved_slots,
+        )
+        if self._recipe.capacity_renewal is not None:
+            approved = self._recipe.capacity_renewal.for_admission(
+                approved, now_us=facts.now_us, stages=(stage,), authorities=authorities
+            )
+        deadline_at_us = min(
+            facts.now_us + max(1, round(plan.timeout_seconds * 1_000_000)),
+            approved.admission_expires_at_us,
         )
         business = business_command_from_value(
             {
@@ -354,19 +361,13 @@ class PostgresTranscriptionAdmission:
         request = AdmissionRequest(
             identity=identity,
             workspace_id=plan.workspace_id,
-            binding_revision_id=self._recipe.approved.binding_revision_id,
-            manifest_id=self._recipe.approved.manifest_id,
-            recipe_digest=self._recipe.approved.recipe_digest,
-            policy_revision_id=self._recipe.approved.policy_revision_id,
+            binding_revision_id=approved.binding_revision_id,
+            manifest_id=approved.manifest_id,
+            recipe_digest=approved.recipe_digest,
+            policy_revision_id=approved.policy_revision_id,
             expected_quota_version=facts.quota_version,
-            service_class=self._recipe.approved.service_class,
-            authorities=(
-                OwnerAuthority(
-                    self._recipe.approved.stages[0].runtime_plan.binding.pool_id,
-                    facts.owner_id,
-                    facts.fencing_token,
-                ),
-            ),
+            service_class=approved.service_class,
+            authorities=authorities,
             stages=(stage,),
             deadline_at_us=deadline_at_us,
             job=CreateJob(
@@ -378,7 +379,7 @@ class PostgresTranscriptionAdmission:
                 request_digest=business.request_digest,
             ),
         )
-        return AdmitRecipe(request, business, self._recipe.approved), identity
+        return AdmitRecipe(request, business, approved), identity
 
 
 def _identities(request_id: str) -> tuple[str, str, str, str, str]:

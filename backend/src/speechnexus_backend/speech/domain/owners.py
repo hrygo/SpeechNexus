@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, replace
-from typing import Literal
+from typing import Final, Literal
 
 MAX_COUNTER = 2**53 - 1
 MAX_VERSION = 2**63 - 1
+REALTIME_ASR_POOL: Final = "asr-realtime"
+REALTIME_TTS_POOL: Final = "tts-realtime"
 POOLS = frozenset(
-    {"asr-realtime", "tts-realtime", "asr-batch", "tts-batch", "voice-creation", "auxiliary"}
+    {REALTIME_ASR_POOL, REALTIME_TTS_POOL, "asr-batch", "tts-batch", "voice-creation", "auxiliary"}
 )
 IDENTIFIER = re.compile(r"[a-z0-9][a-z0-9._:-]{1,126}[a-z0-9]\Z")
 type OwnerState = Literal["reconciling_takeover", "active"]

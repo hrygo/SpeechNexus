@@ -7,11 +7,13 @@ holding capacity until verified stop evidence arrives.
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from speechnexus_gateway.application.engine_reachability import EngineReachability
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.observe_execution import check_gateway_scope
 from speechnexus_gateway.domain.canonical import command_digest
@@ -37,6 +39,8 @@ from speechnexus_gateway.domain.submission import (
     VerifiedStopEvidence,
 )
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True, slots=True)
 class SubmissionOutcome:
@@ -57,6 +61,7 @@ class SubmitExecutionService:
         dispatch: EngineDispatchPort,
         observation: EngineObservationPort,
         committed_execution: CommittedExecutionStarter | None = None,
+        reachability: Callable[[], EngineReachability | None] | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._ledger = ledger
@@ -64,6 +69,7 @@ class SubmitExecutionService:
         self._dispatch = dispatch
         self._observation = observation
         self._committed_execution = committed_execution
+        self._reachability = reachability
         self._now = now or (lambda: datetime.now(UTC))
 
     def submit(self, request: SubmitRequest) -> SubmissionOutcome:
@@ -125,6 +131,20 @@ class SubmitExecutionService:
                 self._discard_preparation(identity.submit_intent_id)
         return outcome
 
+    def _unreachable_engine_fact(self) -> EngineReachability | None:
+        """The settled negative fact, or None when nothing is proven yet.
+
+        Unknown is not a refusal: a cold monitor (``None``) and a stale reading are
+        both "no fact", so the dispatch still runs and its own terminal judgement owns
+        the outcome. Only a settled ``reachable is False`` refuses before sending.
+        """
+        if self._reachability is None:
+            return None
+        fact = self._reachability()
+        if fact is None or fact.reachable:
+            return None
+        return fact
+
     def _discard_preparation(self, submit_intent_id: str) -> None:
         if self._committed_execution is not None:
             # Preparation cleanup cannot erase a commit ambiguity. Running
@@ -150,6 +170,25 @@ class SubmitExecutionService:
                     "a durable cancellation fence forbids creating this execution"
                 )
             return SubmissionOutcome(intent=existing, idempotent_replay=True)
+        unreachable = self._unreachable_engine_fact()
+        if unreachable is not None:
+            # A settled negative fact about the gateway's own configured endpoint is a
+            # refusal, not a guess: nothing leaves this process, so the execution closes
+            # as `failed`/`not_required` with no capacity held and no reconciliation. An
+            # absent or stale-unknown fact is not a refusal -- only the real call decides.
+            logger.warning(
+                "refusing execution %s: engine %s:%s (instance %s generation %s) is unreachable",
+                intent.identity.submit_intent_id,
+                unreachable.address,
+                unreachable.port,
+                unreachable.instance_id,
+                unreachable.instance_generation,
+            )
+            intent.mark_not_dispatched_failure(ExecutionErrorCode.ENGINE_UNREACHABLE, at=at)
+            saved = self._ledger.record_execution_observation(
+                RecordExecutionObservation.from_intent(intent, expected_version=1)
+            )
+            return SubmissionOutcome(intent=saved, idempotent_replay=False)
         outcome = self._dispatch.dispatch(intent)
         if outcome.result is DispatchResult.ACKNOWLEDGED:
             if outcome.engine_request_id is None:

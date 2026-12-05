@@ -234,7 +234,14 @@ export interface components {
       | "instance_terminated_by_controller"
       | "operator_verified_instance_terminated"
       | "unconfirmed_timeout";
-    /** @enum {string} */
+    /**
+     * @description Closed vocabulary of refusal and terminal reasons. `engine_unreachable` is a
+     *     refusal-only code: the gateway proved, before sending anything, that its own
+     *     configured engine endpoint does not answer. It never describes an execution
+     *     whose engine request may exist, so readers may treat it as unsent (no
+     *     capacity held, no reconciliation) and retry once the fact turns reachable.
+     * @enum {string}
+     */
     ExecutionErrorCode:
       | "stale_fencing_token"
       | "gateway_barrier_fenced"
@@ -243,6 +250,7 @@ export interface components {
       | "instance_draining"
       | "lease_not_active"
       | "policy_or_resource_disabled"
+      | "engine_unreachable"
       | "engine_transport_unknown"
       | "cancellation_unconfirmed"
       | "execution_cleanup_pending"

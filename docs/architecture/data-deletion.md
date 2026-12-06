@@ -266,6 +266,140 @@ ledger_id 必须幂等；账本缺失、对象版本不确定或执行状态未�
 进入协调，不能把被删除内容恢复为 ready。恢复演练须证明源 Artifact 删除后
 独立保存副本仍可用，以及已删除材料不因恢复重新暴露。
 
+使用 PostgreSQL 物理备份时，连续 WAL 可以重放删除账本及与之同事务提交的墓碑。恢复期间隔离旧 writer、
+对象清理进程和内容入口。以独立保存的来源 system identifier、timeline 和归档接收端确认已持久化的 WAL 水位核对副本，
+确认恢复点覆盖所有已确认删除和已分配的 fencing 水位。恢复副本开放写入前按 [Speech fencing 水位核验](#speech-fencing-水位核验)
+核对持久协调状态。取消同步复制等待时，主库已提交的事务可能尚未到达归档端。
+基础备份通过 `pg_verifybackup` 后仍需核对目标点实际可达。任一水位未知时保持内容入口关闭。备份与归档按业务内容受控保存，
+并与被恢复的卷隔离。[PostgreSQL 16 连续归档与时间点恢复](https://www.postgresql.org/docs/16/continuous-archiving.html) ·
+[PostgreSQL 16.15 同步复制等待实现](https://github.com/postgres/postgres/blob/REL_16_15/src/backend/replication/syncrep.c)
+
+对象卷恢复后，还须按原对象键、版本和摘要复核删除清理。数据库中的完成状态与对象副本的实际清理证据都需成立，
+独立保存副本继续按本模块规则保留。选用早于已确认删除的数据库恢复点时，开放入口前需要用独立保留的原账本
+和计划完成重放，运行时同键读取已完成回执不会重新执行清理。
+
+### 对象存储备份见证
+
+备份在版本化桶中保存一个独立的小对象作为见证，并把该版本纳入对象卷快照。备份记录在被恢复卷之外保存其对象键、不可变版本、
+字节数和 SHA-256。见证对象在恢复期间保持可读，且不参与待重放的业务删除。已有备份可以使用在独立备份记录中固定的存活对象版本。
+
+`SPEECHNEXUS_RESTORE_STORAGE_WITNESS` 指向独立备份记录中的 JSON 文件。文件包含 `object_key`、`version_id`、`bytes` 和
+`sha256` 四个字段。对象大小为 1 至 65,536 字节，摘要使用 `sha256:<64 位十六进制>`。恢复身份可以按固定版本读取该对象。
+Asset 与 Artifact 命令先验证见证对象实际读到的版本、长度和摘要，再检查指定删除版本。缺少见证、版本不可读或内容不一致时，
+命令退出 `1`，内容入口保持隔离。
+
+### Speech Artifact 恢复重放
+
+恢复副本达到源 timeline 上的独立 WAL 水位后，运维命令按 workspace、原删除 ID 和计划摘要检查已完成回执、Artifact 墓碑及
+计划固定的对象键、版本和摘要。以暂停于该水位的 PITR 副本或同一 timeline 的物理恢复副本执行。旧写者、恢复环境的业务入口
+及其他清理进程在核验期间保持隔离。提供的水位和回执来自备份之外的恢复记录。
+
+Asset 和 Artifact 使用同一部署的规范对象命名空间。恢复命令在访问对象存储前，核对配置的 origin 与 bucket 是否匹配恢复库内的原绑定。
+缺少绑定或配置不匹配时停止，匹配后核对独立备份记录中的见证。[存储命名空间](../components/production-assets.md#immutable-storage-namespace)
+
+将 `SPEECHNEXUS_RESTORE_DATABASE_URL` 注入为恢复库的只读连接，授予读取删除账本、删除计划、Artifact 行和
+`speech_asset_storage_authority.namespace_digest` 以及检查 PostgreSQL 控制信息的权限。
+将 `SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT`、`SPEECHNEXUS_RESTORE_ARTIFACT_BUCKET`、
+`SPEECHNEXUS_RESTORE_ARTIFACT_ACCESS_KEY` 和 `SPEECHNEXUS_RESTORE_ARTIFACT_SECRET_KEY` 注入为经核对的恢复对象卷配置。
+使用具备读取 bucket 版本状态及固定对象版本的身份。显式重放的身份还需有删除该 Artifact 版本的权限。
+
+```bash
+restore_artifact() {
+  python -m speechnexus_backend.speech.infrastructure.restore_artifact_deletion "$1" \
+    --workspace-id "$RESTORE_WORKSPACE_ID" --deletion-id "$RESTORE_DELETION_ID" \
+    --plan-digest "$RESTORE_PLAN_DIGEST" --system-identifier "$RESTORE_SYSTEM_IDENTIFIER" \
+    --timeline "$RESTORE_TIMELINE" --lsn "$RESTORE_WAL_LSN"
+}
+restore_artifact verify
+```
+
+`verify` 确认固定版本不存在后返回 0，版本存在或证据有缺口时返回 1。确认对象卷归属并取得该恢复副本的清理授权后，
+对仍存在的版本执行 `restore_artifact replay`，再执行 `restore_artifact verify`。重放核对完整字节摘要后仅删固定版本，
+由删除后的版本查询确认清除。再次重放确认同一版本已不存在。数据库事务始终只读，数据库 schema 默认是 `speech`，
+使用其他 schema 的部署通过 `--schema` 指定。命令输出单笔回执与对应 Artifact 的结果，部署开放依赖所有相关所有者、
+删除及 fencing 水位的完整核验。
+
+### Speech Asset 恢复重放
+
+同一恢复水位下，Asset 回执还关联已完成的 `speech_content_deletions` 记录。运维命令核对计划固定的 Asset 修订、当前墓碑、
+对象绑定和内容删除账本中的同一存储版本。命令在接触对象存储前，按数据库登记的存储命名空间验证配置的 origin 和 bucket。
+缺少账本、不可变对象绑定或存储命名空间一致性证据时，恢复环境保持隔离。[Asset 存储权威](../components/production-assets.md)
+
+沿用同一个恢复库只读连接，并授予读取 `speech_assets`、`speech_asset_objects`、`speech_content_deletions` 和
+`speech_asset_storage_authority` 的权限。
+通过 `SPEECHNEXUS_RESTORE_ASSET_ENDPOINT`、`SPEECHNEXUS_RESTORE_ASSET_BUCKET`、
+`SPEECHNEXUS_RESTORE_ASSET_ACCESS_KEY` 和 `SPEECHNEXUS_RESTORE_ASSET_SECRET_KEY` 注入已核实的隔离 Asset bucket 和凭据。
+恢复凭据仅用于读取和删除该 bucket 的固定版本。以下变量取自独立保存的源水位与该笔 Asset 删除回执。
+
+```sh
+restore_asset() {
+  python -m speechnexus_backend.speech.infrastructure.restore_content_deletion "$1" --kind asset \
+    --workspace-id "$RESTORE_WORKSPACE_ID" --deletion-id "$RESTORE_DELETION_ID" \
+    --plan-digest "$RESTORE_PLAN_DIGEST" --system-identifier "$RESTORE_SYSTEM_IDENTIFIER" \
+    --timeline "$RESTORE_TIMELINE" --lsn "$RESTORE_WAL_LSN"
+}
+restore_asset verify
+```
+
+确认该恢复副本的清理授权后，对仍存在的固定版本执行 `restore_asset replay`，再执行 `restore_asset verify`。
+重放先核对原上传身份、字节长度和完整摘要，再删除该版本并查询其是否已清除。同键的独立版本和其他对象不受该删除回执覆盖。
+
+### Speech Asset 与 Artifact 整批核验
+
+源写者隔离后，从权威 PostgreSQL 读取所有 workspace 的 Asset 与 Artifact 删除回执。提供已独立确认的源系统标识、timeline
+和 WAL 水位，水位须覆盖最后一笔删除确认。只读身份须有完整的账本、计划、墓碑与对象绑定查询权限。
+`record-batch` 在同一个数据库快照中核对已完成回执和固定对象身份，未结算的删除使导出失败。预检阻断且未进入清理的回执无需重放。
+把命令成功生成的 JSON 与对象存储备份见证一并保存在故障域之外。
+
+在源库接入 `SPEECHNEXUS_RESTORE_DATABASE_URL` 后保存源记录，`RESTORE_SCHEMA` 取部署的 Speech schema。
+
+```sh
+umask 077
+python -m speechnexus_backend.speech.infrastructure.restore_content_deletion record-batch \
+  --schema "$RESTORE_SCHEMA" --system-identifier "$RESTORE_SYSTEM_IDENTIFIER" \
+  --timeline "$RESTORE_TIMELINE" --lsn "$RESTORE_WAL_LSN" > "$SOURCE_DELETION_RECORD"
+```
+
+在隔离的恢复环境中，把数据库连接切到只读恢复库，沿用两类存储配置并指向独立对象存储备份见证，再执行整批核验。
+
+```sh
+python -m speechnexus_backend.speech.infrastructure.restore_content_deletion verify-batch \
+  --source-record "$SOURCE_DELETION_RECORD"
+```
+
+`verify-batch` 校验源水位、规范存储命名空间、该范围的完整回执集合及每笔固定对象身份，然后验证备份见证和所有已确认删除的
+对象版本确实不存在。没有删除回执时，仍用 Artifact 存储配置验证备份见证。回执有缺失、多出或身份不一致、清理未结算、
+备份见证不成立，或者固定版本仍存在，均退出 `1`。命令只读。对报出仍存在的固定版本，用对应单笔回执执行获授权的重放，随后重跑整批核验。
+成功回执包含 `scope=speech_asset_artifact` 和 `verified_receipts`。部署开放还须验证其他内容所有者和 fencing 水位。
+
+### Speech fencing 水位核验
+
+在源写者暂停期间，固定覆盖最后一次协调写入的源 system identifier、timeline 和归档端已持久化的 WAL 水位。源库的查询快照与恢复点
+对应同一写入截止点。`record-fencing` 在只读一致快照中，为资源池 owner、Gateway fencing 屏障、运行实例代次水位、引擎实例和
+协调认领桶的投影计算行数和摘要。将成功生成的 JSON 保存在数据库备份的故障域之外。
+
+`SPEECHNEXUS_RESTORE_DATABASE_URL` 在导出时连接源库，在核验时连接同一 timeline 上暂停于该恢复点的副本。两端的只读身份均需
+查询 `resource_pools`、`gateway_fencing_barriers`、`runtime_instance_heads`、`engine_instances`、`coordination_claim_buckets`
+的所需列及 PostgreSQL 控制信息。影响查询范围的行级策略会使核验失败。两步均可独立于对象存储执行。
+
+```sh
+umask 077
+python -m speechnexus_backend.speech.infrastructure.restore_content_deletion record-fencing \
+  --schema "$RESTORE_SCHEMA" --system-identifier "$RESTORE_SYSTEM_IDENTIFIER" \
+  --timeline "$RESTORE_TIMELINE" --lsn "$RESTORE_WAL_LSN" > "$SOURCE_FENCING_RECORD"
+```
+
+在旧写者和恢复写入口保持隔离的期间，对副本运行核验。
+
+```sh
+python -m speechnexus_backend.speech.infrastructure.restore_content_deletion verify-fencing \
+  --source-record "$SOURCE_FENCING_RECORD"
+```
+
+`verify-fencing` 核对源标识、timeline、WAL 水位和五项投影的完整性。任何差异都退出 `1`，投影不匹配时指明对应表。
+成功回执包含 `scope=speech_fencing`、`verified_rows` 与 `result=verified_match`。恢复开放还需独立取得真实 Gateway 封锁与执行停止
+证据，并完成适用的删除核验。
+
 ## Workbench 当前实现与恢复边界
 
 当前 Workbench 删除预检只接受 `project` 和 `transcript` 作为直接目标；其他合法的
@@ -302,11 +436,13 @@ writing 或 unknown 不按超时、取消或普通重试释放。对象 PUT 结�
 其他项目的独立副本和未确认导出身份保持不变；被确认级联的本项目 saved asset
 及其私有对象按固定快照清理。对象 I/O 不占数据库事务。
 
-当前 MinIO 适配器按上述固定前缀列举并删除可见对象，未逐版本列举或指定版本删除。
-对象阶段完成只证明该实现的前缀清理步骤完成，不能证明版本化存储中的历史版本已物理清除，
-也不能作为上文固定对象版本清理和恢复演练的验收证据。单次前缀清理最多删除 10,000 个对象、
-列举五轮；达到对象上限后若仍列出对象，调用失败，已删除对象不会回滚，剩余工作须重试。
-若第五轮仍删除了对象，实现不会再执行一次空列表确认，因此完成标记也不能单独证明前缀已空。
+MinIO 适配器在已确认的固定前缀内列举所有版本和删除标记，逐个指定版本删除。未启用版本化的对象以 S3 的 `null` 版本身份处理。
+固定 MinIO 版本以 `s3:ListBucketVersions` 列举、以 `s3:DeleteObject` 授权逐版本的 DELETE 请求。列举按 `s3:prefix` 限定，删除按同一批准前缀的对象资源限定。
+[MinIO 固定版本的删除入口](https://github.com/minio/minio/blob/RELEASE.2025-09-07T16-13-09Z/cmd/object-handlers.go#L2373-L2394)
+
+单次前缀清理最多处理 10,000 个版本或标记，
+最多五轮清理，最后以空版本列表确认完成。到达任一上限时仍有版本，或存储返回前缀外对象、缺少版本标识时，该次清理失败。
+已清除的版本保持清除，后续尝试继续处理剩余版本。
 
 工作台行清理以计划的确认目标构造 `deleted`，以计划中 `independent_copy / retain`
 依赖构造 `retained_independent_copies`；这说明结果的投影来源，不替代对象清理证据。
@@ -315,15 +451,56 @@ writing 或 unknown 不按超时、取消或普通重试释放。对象 PUT 结�
 该决定。当前 Workbench 查询投影仅提供 `queued / pending` 和完成后的
 `succeeded / complete`，尚未投影上文目标状态机中的 `running`、`blocked` 或 `failed`；
 因此 `queued` 不能证明清理正在运行或没有失败。对象配置丢失或失败不能隐藏尚欠的清理。配置清理数据库身份时，启动先重放
-账本，完成后才开放内容；未配置该身份时删除路由不可用，启动不会执行账本重放，
-不能据此证明已有删除意图已恢复。恢复已有数据的部署必须确保清理身份与所需对象
-存储可用，并完成重放后再对外提供内容。
+账本，完成后才开放 HTTP 和启动纪要、导出、渲染结算及周期清理任务。未配置该身份时删除路由不可用，启动不会执行账本重放。
+恢复已有数据的部署必须确保清理身份与所需对象存储可用，并完成重放后再对外提供内容。
 当前工厂使用默认重放上限：每页最多 64 项、每次最多处理 1024 项；超过上限或某项
 清理失败会使启动失败，已完成的清理保留，剩余账本须继续处理后才能开放内容。
 运行中的周期扫描失败会记录固定错误并在下一周期重试，不把失败当作清理完成。
-当前 lifespan 在等待重放前已创建符合配置的纪要、导出及渲染结算后台任务；HTTP 服务
-在重放完成前尚未开放，但这些后台任务没有由启动重放统一屏障。不能据此声称上述
-目标中的所有执行入口均在重放之后开放；恢复部署须另行隔离这些后台角色并验证顺序。
+当对象存储从更早的快照恢复时，须对已完成回执再次核验其固定前缀的所有版本。启动扫描依据数据库中尚欠清理的回执，
+已完成回执也需要在恢复对象卷上取得对应的清理证据，然后才能开放内容入口。
+
+### Workbench 已确认删除恢复
+
+在源写者暂停、删除已结算且 WAL 归档确认后，记录整个 Workbench schema 的已确认删除。`record` 在同一只读快照中核对原计划、回执、
+账本、墓碑、原幂等事实与该计划固定的对象前缀。源记录保存这些事实的摘要、源 WAL 水位、对象命名空间和独立备份见证，并保存在
+PostgreSQL 与对象卷的故障域之外。备份见证位于 Workbench 对象前缀以外，使用可按固定版本读取的小对象。
+
+源库和恢复库的 `SPEECHNEXUS_RESTORE_DATABASE_URL` 均使用只读身份。读取范围包括 `deletion_records`、`deletion_plans`、
+`deletion_ledger`、`deletion_outbox`、`deletion_receipts`、`erased_mutation_receipts`、`resource_tombstones`、`projects`、
+`transcripts`、`meetings`、`books`、`saved_assets` 的所需列及 PostgreSQL 控制信息。限制读取范围的行级策略使核验失败。
+从独立备份记录注入 `SPEECHNEXUS_RESTORE_STORAGE_WITNESS`。对象配置使用 `SPEECHNEXUS_RESTORE_WORKBENCH_ENDPOINT`、
+`SPEECHNEXUS_RESTORE_WORKBENCH_BUCKET`、`SPEECHNEXUS_RESTORE_WORKBENCH_PREFIX`、`SPEECHNEXUS_RESTORE_WORKBENCH_ACCESS_KEY`
+和 `SPEECHNEXUS_RESTORE_WORKBENCH_SECRET_KEY`。读取身份仅需固定见证的 `s3:GetObjectVersion` 和已确认前缀的 `s3:ListBucketVersions`。
+重放身份还需前缀内对象的 `s3:DeleteObject`。这两种身份均沿用同一命名空间与见证校验。
+[对象存储备份见证](#对象存储备份见证)
+
+在源环境导出成功的记录。`RESTORE_SCHEMA` 取 Workbench schema，与 Speech 的 schema 各自配置。
+
+```sh
+umask 077
+python -m speechnexus_backend.workbench.infrastructure.restore_deletions record \
+  --schema "$RESTORE_SCHEMA" --system-identifier "$RESTORE_SYSTEM_IDENTIFIER" \
+  --timeline "$RESTORE_TIMELINE" --lsn "$RESTORE_WAL_LSN" > "$WORKBENCH_SOURCE_RECORD"
+```
+
+保持旧写者、业务入口和清理进程隔离。将连接切到达到源水位的数据库副本，并在隔离网络用原命名空间访问已核实的恢复对象卷。
+`verify` 核对完整凭证与墓碑、确认原业务行已移除、验证嵌入的见证，再检查全部固定前缀。若报告旧版本仍存在，在取得该恢复卷的清理授权后
+运行 `replay`，随后重新核验。`replay` 使用相同数据库与见证校验，只清理已确认的前缀，数据库保持只读。失败可用原记录继续。
+
+```sh
+python -m speechnexus_backend.workbench.infrastructure.restore_deletions verify \
+  --source-record "$WORKBENCH_SOURCE_RECORD"
+```
+
+```sh
+python -m speechnexus_backend.workbench.infrastructure.restore_deletions replay \
+  --source-record "$WORKBENCH_SOURCE_RECORD"
+python -m speechnexus_backend.workbench.infrastructure.restore_deletions verify \
+  --source-record "$WORKBENCH_SOURCE_RECORD"
+```
+
+`scope=workbench_deletions`、`result=verified_absent`、`verified_receipts` 与 `verified_prefixes` 是工作台此阶段的核验回执。
+版本移除数量计入 `removed_versions`。内容开放以 Workbench、Speech 及适用的执行恢复屏障均核验通过为准。
 
 ### Speech 公开 Job intent
 

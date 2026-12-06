@@ -173,6 +173,7 @@ class RefusalSafetyTest(unittest.TestCase):
             "SPEECHNEXUS_DATABASE_URLL",
             "SPEECHNEXUS_JOB_WRITER_DATABSE_URL",
             "SPEECHNEXUS_OBJECT_STORAGE_BUCKETT",
+            "SPEECHNEXUS_RESTORE_WORKBENCH_BUCKETT",
         ):
             self.assertFalse(any(plane.matches(typo) for plane in planes), typo)
 

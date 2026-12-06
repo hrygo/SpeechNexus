@@ -8,17 +8,20 @@ import os
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import uuid4
 
 import psycopg
 import pytest
 from minio import Minio
+from minio.commonconfig import ENABLED
+from minio.datatypes import Object
+from minio.versioningconfig import VersioningConfig
 from psycopg import sql
 from tests.integration.test_workbench_deletion_cleanup import Cleanup
 from tests.integration.test_workbench_deletion_cleanup import cleanup as cleanup
 from tests.integration.test_workbench_deletions_postgres import content, service, target
 from tests.integration.test_workbench_versions_postgres import Store
 from tests.integration.test_workbench_versions_postgres import store as store
-from tests.support.minio_bucket import ensure_bucket
 
 from speechnexus_backend.workbench.application.saved_assets import ObjectZoneUnavailableError
 from speechnexus_backend.workbench.domain.deletion import DeletionTarget
@@ -92,30 +95,50 @@ class Zone:
 class Objects:
     zone: MinioObjectZone
     client: Minio
+    bucket: str = BUCKET
+    versioned: bool = False
 
     def names(self, project_id: str) -> list[str]:
         prefix = f"saved/{project_object_prefix(project_id)}"
-        return sorted(item.object_name for item in self.client.list_objects(BUCKET, prefix=prefix))
+        return sorted(
+            item.object_name for item in self.client.list_objects(self.bucket, prefix=prefix)
+        )
+
+    def versions(self, project_id: str) -> list[Object]:
+        return list(
+            self.client.list_objects(
+                self.bucket,
+                prefix=f"saved/{project_object_prefix(project_id)}",
+                include_version=True,
+                recursive=True,
+            )
+        )
 
 
-@pytest.fixture(scope="module")
-def objects() -> Iterator[Objects]:
+@pytest.fixture(params=[False, True], ids=["unversioned", "versioned"])
+def objects(request: pytest.FixtureRequest) -> Iterator[Objects]:
     endpoint = os.environ.get("SPEECHNEXUS_TEST_MINIO_ENDPOINT")
     access = os.environ.get("SPEECHNEXUS_TEST_MINIO_ACCESS_KEY")
     secret = os.environ.get("SPEECHNEXUS_TEST_MINIO_SECRET_KEY")
     assert endpoint and access and secret, "isolated MinIO service is required for object evidence"
-    zone = MinioObjectZone(endpoint, BUCKET, access, secret, prefix="saved")
+    bucket = f"sn-workbench-{uuid4().hex}"
+    zone = MinioObjectZone(endpoint, bucket, access, secret, prefix="saved")
     client = Minio(
         endpoint.replace("http://", "").replace("https://", ""),
         access_key=access,
         secret_key=secret,
         secure=endpoint.startswith("https://"),
     )
-    ensure_bucket(client, BUCKET)
+    client.make_bucket(bucket)
     try:
-        yield Objects(zone, client)
+        if request.param:
+            client.set_bucket_versioning(bucket, VersioningConfig(ENABLED))
+        yield Objects(zone, client, bucket, request.param)
     finally:
         zone.close()
+        for item in list(client.list_objects(bucket, recursive=True, include_version=True)):
+            client.remove_object(bucket, item.object_name, version_id=item.version_id)
+        client.remove_bucket(bucket)
 
 
 async def accept(store: Store, project: Any) -> Any:
@@ -173,8 +196,19 @@ async def test_project_cleanup_removes_the_committed_object_bytes(
     assets_store: Store, cleanup: Cleanup, objects: Objects
 ) -> None:
     project, _ = await content(assets_store)
+    other = await assets_store.app.create_project(
+        workspace_id=project.workspace_id, name="独立副本", idempotency_key="create-other-project"
+    )
     key = saved_object_key(project.id, DIGEST)
+    retained_key = saved_object_key(other.id, DIGEST)
+    await objects.zone.put(key=retained_key, body=io.BytesIO(CONTENT), length=len(CONTENT))
     await objects.zone.put(key=key, body=io.BytesIO(CONTENT), length=len(CONTENT))
+    if objects.versioned:
+        await objects.zone.put(key=key, body=io.BytesIO(CONTENT), length=len(CONTENT))
+        hidden = f"{project.id}/hidden"
+        await objects.zone.put(key=hidden, body=io.BytesIO(CONTENT), length=len(CONTENT))
+        objects.client.remove_object(objects.bucket, f"saved/{hidden}")
+        assert len(objects.versions(project.id)) == 4
     assert objects.names(project.id) == [f"saved/{key}"]
     record = await accept(assets_store, project)
 
@@ -184,6 +218,9 @@ async def test_project_cleanup_removes_the_committed_object_bytes(
     result = await worker.run(record.id)
     assert result is not None
     assert objects.names(project.id) == []
+    assert objects.versions(project.id) == []
+    assert objects.names(other.id) == [f"saved/{retained_key}"]
+    assert objects.client.stat_object(objects.bucket, f"saved/{retained_key}").size == len(CONTENT)
     assert await worker.run(record.id) == result
     async with await psycopg.AsyncConnection.connect(assets_store.owner_dsn) as owner:
         count = await (

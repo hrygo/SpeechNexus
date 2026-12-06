@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "hrygo/SpeechNexus",
-  "fetched_at": "2026-12-02T08:50:22+08:00",
+  "fetched_at": "2026-12-06T09:29:38+08:00",
   "issues": [
     {
       "number": 336,
@@ -1676,16 +1676,6 @@
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
     {
-      "number": 1280,
-      "html_url": "https://github.com/hrygo/SpeechNexus/issues/1280",
-      "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
-      "title": "应用面进 MegaCube k3s：就绪两作业已进集群，镜像来源已参数化；整体迁入含数据面切换待批准",
-      "state": "open",
-      "state_reason": null,
-      "labels": [],
-      "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
-    },
-    {
       "number": 1299,
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1299",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
@@ -1782,8 +1772,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1344",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "引擎不可达没有可逆注入点：五类故障演练第 2 类在集群上造不出来",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
@@ -1792,8 +1782,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1345",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "postgres 重启恢复后首个写请求 503：连接池把失效连接交给了业务语句",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
@@ -1802,8 +1792,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1346",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "资产上传在 120 秒边界上给出不一致的拒绝码：120 s 413、121 s 422",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/337"
     },
@@ -1812,14 +1802,14 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1354",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "工作台没有音频转写入口：只消费 TTS/渲染作业，transcription 自报 disabled",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [
         {
           "name": "type:work-package"
         },
         {
-          "name": "status:planned"
+          "name": "status:done"
         }
       ],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/341"

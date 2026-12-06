@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "repository": "hrygo/SpeechNexus",
-  "fetched_at": "2026-12-06T09:24:23+08:00",
+  "fetched_at": "2026-12-06T09:29:38+08:00",
   "issues": [
     {
       "number": 336,
@@ -1772,8 +1772,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1344",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "引擎不可达没有可逆注入点：五类故障演练第 2 类在集群上造不出来",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/338"
     },
@@ -1792,8 +1792,8 @@
       "html_url": "https://github.com/hrygo/SpeechNexus/issues/1346",
       "repository_url": "https://api.github.com/repos/hrygo/SpeechNexus",
       "title": "资产上传在 120 秒边界上给出不一致的拒绝码：120 s 413、121 s 422",
-      "state": "open",
-      "state_reason": null,
+      "state": "closed",
+      "state_reason": "completed",
       "labels": [],
       "parent_issue_url": "https://api.github.com/repos/hrygo/SpeechNexus/issues/337"
     },

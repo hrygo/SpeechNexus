@@ -443,7 +443,7 @@
       ],
       "implementation": "PG 准入事务支持原身份恢复；binding 停用屏障对 TTS 自动启用，其他调用须显式启用，同步 TTS 与转写装配均已启用。不能由该事务推断公平调度或所有业务 quota 已接线。",
       "integration": "真实策略、批准计划、业务 Worker 和全部 quota 结算尚未完整接线。",
-      "verification": "隔离事务证据不能代替多调度者的真实业务闭环。",
+      "verification": "隔离事务证据不能代替多调度者的真实业务闭环。 #1345 的连接池修复在 MegaCube 复演 PostgreSQL 重启，恢复后的第一笔 Job 写入返回 202，作业产生非空转写。文件 ASR 与同步 TTS 并发时，配额版本冲突按原请求重判。",
       "gap": "真实策略、批准计划、业务 Worker 和全部 quota 结算尚未完整接线。 隔离事务证据不能代替多调度者的真实业务闭环。",
       "evidence": [
         {
@@ -465,12 +465,23 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc/backend/src/speechnexus_backend/transcription_runtime.py",
           "label": "同步转写准入装配",
           "note": "显式启用 binding 停用屏障"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/issues/1345",
+          "label": "#1345",
+          "note": "数据库恢复后首笔写入通过的现场证据。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1377",
+          "label": "PR #1377",
+          "note": "原同步请求的配额版本刷新。"
         }
       ],
       "issues": [
         1094,
         1100,
-        1245
+        1245,
+        1345
       ]
     },
     {
@@ -731,10 +742,10 @@
         "docs/architecture/speech-api.md",
         "docs/components/cpu-vad.md"
       ],
-      "implementation": "Realtime 契约和工作台会话组件存在，真实服务端路径及完整业务验收未证。",
-      "integration": "公开协商和事件须与网关、工作台实际消费者一致。",
-      "verification": "组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
-      "gap": "公开协商和事件须与网关、工作台实际消费者一致。 组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
+      "implementation": "公开实时 ASR 与双工使用同一会话准入、受管 PCM 资格和原阶段结算。Gateway 持久化区间发送许可，并将预览、终稿及关闭事实投影到公开流。",
+      "integration": "MegaCube 开发部署用受管实时 ASR 和独立文件 ASR 网关。MacBook 使用同一部署的正式入口。",
+      "verification": "2026-12-06 核验。MacBook 正式入口在同一双工 WebSocket 收到实时预览与最终转写。叠加文件转写的实际执行重叠 2.84 秒，原阶段租约已归还。",
+      "gap": "持续并发延迟、网络中断恢复与备用算力接管按对应 PRD 验收。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/contracts/realtime-events.schema.json",
@@ -745,6 +756,16 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/web/workbench/src/realtime/realtime-client.ts",
           "label": "realtime-client.ts",
           "note": "固定产品基线的源码、契约或正式说明"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1381",
+          "label": "PR #1381",
+          "note": "正式实时入口、原会话与 Gateway 接线。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/releases/tag/v0.2.0",
+          "label": "v0.2.0",
+          "note": "开发双机正式入口的实时 ASR 和文件并发验收。"
         }
       ],
       "issues": []
@@ -757,10 +778,10 @@
         "docs/architecture/speech-api.md",
         "docs/components/cpu-vad.md"
       ],
-      "implementation": "客户端及契约组件存在，真实双工准入与流恢复未完成接收；输出区间组件已有权威锁和重放语义；真实流生产者联验未证。",
-      "integration": "仍须联验协调准入、网关及工作台的会话、epoch 和文本顺序；内部 WS/PCM、实时服务、VAD 和正式消费者须固定同版。",
-      "verification": "组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
-      "gap": "仍须联验协调准入、网关及工作台的会话、epoch 和文本顺序；内部 WS/PCM、实时服务、VAD 和正式消费者须固定同版。 组件和隔离证据各有边界；完整验收按对应 PRD 的验收条件取证。",
+      "implementation": "同步 WAV 与实时 PCM 共用 Vivian 的一个受管合成槽。取消与收尾沿用原操作、原生单元身份、退役证据和租约。",
+      "integration": "同一部署接入独立文件 ASR 与 Vivian 共享单槽。实时双工使用原 Gateway 和固定的已发布引擎资格。",
+      "verification": "2026-12-06 核验。MacBook 正式入口同步 WAV 成功。双工约 2.87 秒收到首段 PCM，正常关闭并确认原租约已全部归还；两条链路各与文件 ASR 实际并发。",
+      "gap": "仍需按 PRD 验收错序与网络恢复、完整 Workbench 消费者和持续多会话负载。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/contracts/realtime-events.schema.json",
@@ -781,6 +802,16 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/execution-gateway/src/speechnexus_gateway/infrastructure/output_interval_sql.py",
           "label": "output_interval_sql.py",
           "note": "固定产品基线的源码、契约或正式说明"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1383",
+          "label": "PR #1383",
+          "note": "合成槽共享、预算账本和部署接线。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/releases/tag/v0.2.0",
+          "label": "v0.2.0",
+          "note": "同步 WAV 与实时 PCM 从同一正式入口验收。"
         }
       ],
       "issues": []
@@ -793,10 +824,10 @@
         "docs/architecture/speech-api.md",
         "docs/components/cpu-vad.md"
       ],
-      "implementation": "已有独立组件及部分隔离模型探针。",
-      "integration": "实时双路与 VoiceDesign 同版混合负载尚无完整生产资格。",
-      "verification": "单路文件测量不能推断并发延迟与容量。",
-      "gap": "实时双路与 VoiceDesign 同版混合负载尚无完整生产资格。 单路文件测量不能推断并发延迟与容量。",
+      "implementation": "受管实时 ASR 能基于现役引擎的固定身份及原生观察追加同代容量批准。文件 ASR 独立使用固定 ARM64 GPU 镜像、模型权重及 Silero VAD。",
+      "integration": "MegaCube 开发环境完成生产架构演练，Qwen3-ASR 1.7B 单槽替换开发 Whisper，稳态节点预算为 24 GiB / 4500m。",
+      "verification": "2026-12-06 核验。MacBook 正式入口验证文件 ASR 分别与同步 TTS、实时双工并发。服务端账本确认实际执行重叠约 2.8 秒，探针租约全部归还。",
+      "gap": "实时双路与 VoiceDesign 的持续混合负载、生产语料和备用算力接管另验。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/pull/317",
@@ -807,6 +838,16 @@
           "url": "https://github.com/hrygo/SpeechNexus/pull/333",
           "label": "真实同步合成",
           "note": "固定隔离部署标准 SDK 与真实音频关联，不代替全部声音或物理资格"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/pull/1382",
+          "label": "PR #1382",
+          "note": "实时 ASR 在原代次上追加容量批准。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/releases/tag/v0.2.0",
+          "label": "v0.2.0",
+          "note": "开发容量资格下的真实三链路与两组并发。"
         }
       ],
       "issues": []
@@ -1071,9 +1112,9 @@
         "docs/architecture/data-deletion.md"
       ],
       "implementation": "工作台 App 挂载稿件宿主及 ASR / TTS 两种文件任务；FileTaskHost 默认使用同源 SpeechFileClient 和本地任务恢复，并为 ASR 提供转写导入回调。 文件任务面板的终态拒绝与 413 出口已有明确处置（原卡无原生父 Epic、未登记，均已关闭）：取消被确定拒绝后持久结算，刷新不再把作废意图复活成未知（#723，PR #724）；413 首答可两步确认放弃并以新幂等键新建，413 非首答仍是未知且不可放弃、不声称已确证无执行（#729，PR #731）。 提交被接受后页面自动跟进到终态（#1367，PR #1370）：事件流为主路径，有界退避轮询（2s/5s/10s、15 分钟上限）只在流不可用或提前结束时兜底，到终态即停；「读取原状态」退回人工兜底，只在重载、流断开或人工接管时使用，任何手动动作中止自动跟进，不出现两套平级刷新机制。提示语陈述任务阶段而非要求用户核对，跟进确认的事件水位与手动重连共用同一条持久化写入。",
-      "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
-      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。2026-11-14 增量核验：`tests/web/file-task.behavior.spec.mjs` 在真实 Chromium 上驱动 `vite preview` 生产构建里的真实 `FileTaskHost`，只把 `/v1/nexus/**` 换成脚本应答，覆盖四条状态转换——413 首答（显示已作废、两步确认后输入解锁且幂等键换新）、413 非首答（仍未知、仍不可放弃、按原键重放只用原键）、取消被确定拒绝（可放弃、刷新后仍作废）、503 `job_outcome_unknown`（未知、禁止新建、可按原键重放）；网络锁在每次运行实测 `net::ERR_BLOCKED_BY_CLIENT`。CI 在既有 Web 作业内顺序追加 `pnpm test:behavior`（`playwright.behavior.config.mjs` 只选 `*.behavior.spec.mjs`，与 a11y 分属独立配置与报告目录；两门禁共用 4173/4174 且 `--strictPort`，不能并发或塞进 matrix）。该层是 preview 构建 + 注入应答，不含真实后端或 PG。 2026-12-02 增量核验：真实 API（隧道）+ 真实引擎 + `vite preview` 生产构建下，全新上下文只点一次「上传并转写」、零手动动作，120s 内自动出现「下载原始制品」，下载到的 `text` 非空（137 字符）；注入关闭自动跟随后同一驱动脚本转为失败、制品按钮不再出现，该验收确实钉在自动订阅上。Web 单测 1082、`file-task.behavior.spec.mjs` 18 项、a11y 52 项与工作台/资产核对探针同批为绿。 2026-12-02 部署验收（`0a25a9ae`，`speechnexus-{workbench,admin}-web` 发布后的真实集群）：从工作台界面只点一次「上传并转写」、零手动动作，`/v1/nexus/jobs/<id>/events` 由页面自行订阅、三次单查为流不可用时的兜底，120s 内出现「下载原始制品」，下载得到的 `text` 非空（137 字符）；宿主侧 `image_parity`/`live_inventory` 绿（10 个批准摘要），注入「管理员前端停在旧 tag」即点名 Pod 与两个 tag。该层仍是注入应答的浏览器层，真实后端 + 真实 PG 的浏览器链由集成分片覆盖。",
-      "gap": "浏览器行为规格与探针只驱动 preview 构建与注入应答，真实后端 + 真实 PG 的浏览器链仍由集成分片覆盖；语音设备与目标部署资格不在本项范围。",
+      "integration": "工作台同源转写代理已接入语音 API。目标部署中，用户可上传真实语音并下载原始转写制品。",
+      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。2026-11-14 增量核验：`tests/web/file-task.behavior.spec.mjs` 在真实 Chromium 上驱动 `vite preview` 生产构建里的真实 `FileTaskHost`，只把 `/v1/nexus/**` 换成脚本应答，覆盖四条状态转换——413 首答（显示已作废、两步确认后输入解锁且幂等键换新）、413 非首答（仍未知、仍不可放弃、按原键重放只用原键）、取消被确定拒绝（可放弃、刷新后仍作废）、503 `job_outcome_unknown`（未知、禁止新建、可按原键重放）；网络锁在每次运行实测 `net::ERR_BLOCKED_BY_CLIENT`。CI 在既有 Web 作业内顺序追加 `pnpm test:behavior`（`playwright.behavior.config.mjs` 只选 `*.behavior.spec.mjs`，与 a11y 分属独立配置与报告目录；两门禁共用 4173/4174 且 `--strictPort`，不能并发或塞进 matrix）。该层是 preview 构建 + 注入应答，不含真实后端或 PG。 2026-12-02 增量核验：真实 API（隧道）+ 真实引擎 + `vite preview` 生产构建下，全新上下文只点一次「上传并转写」、零手动动作，120s 内自动出现「下载原始制品」，下载到的 `text` 非空（137 字符）；注入关闭自动跟随后同一驱动脚本转为失败、制品按钮不再出现，该验收确实钉在自动订阅上。Web 单测 1082、`file-task.behavior.spec.mjs` 18 项、a11y 52 项与工作台/资产核对探针同批为绿。 2026-12-02 部署验收（`0a25a9ae`，`speechnexus-{workbench,admin}-web` 发布后的真实集群）：从工作台界面只点一次「上传并转写」、零手动动作，`/v1/nexus/jobs/<id>/events` 由页面自行订阅、三次单查为流不可用时的兜底，120s 内出现「下载原始制品」，下载得到的 `text` 非空（137 字符）；宿主侧 `image_parity`/`live_inventory` 绿（10 个批准摘要），注入「管理员前端停在旧 tag」即点名 Pod 与两个 tag。这次使用真实集群和真实引擎。事件流停滞、复网恢复及浏览器全矩阵仍须按各自入口复验。",
+      "gap": "工作台真实集群的文件转写和自动跟进已验收。受控断网后的原 Job 跟进、浏览器全矩阵及完整文件任务产品验收仍有独立判据。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/web/workbench/src/App.tsx",
@@ -1084,6 +1125,11 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/web/workbench/src/file-workflow/FileTaskHost.tsx",
           "label": "FileTaskHost.tsx",
           "note": "固定基线的正式入口或装配"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/issues/1354",
+          "label": "#1354",
+          "note": "同源工作台转写入口、上传体积上限与来源白名单按真实部署验收。"
         }
       ],
       "issues": [
@@ -1415,10 +1461,10 @@
         "docs/architecture/data-deletion.md",
         "docs/plans/2026-11-20-minimal-isomorphic-cluster.md"
       ],
-      "implementation": "节点控制器工厂装配受限模板、Docker runtime 与本地意图存储；网关包含执行恢复组件，具体接线受配置约束。最小同构集群按 S0–S8 切片推进：应用面在本机 k8s，算力面在 MegaCube，经桥接 Pod 双向连通；2026-11-20 已建四张实施卡，尚无运行证据。",
-      "integration": "最小 Compose 明确是同步单机引导服务，未包含控制器和异步 worker，不能作为物理集群装配证明。",
-      "verification": "单 GPU 的逻辑节点不能替代物理多机资格。",
-      "gap": "最小 Compose 明确是同步单机引导服务，未包含控制器和异步 worker，不能作为物理集群装配证明。 单 GPU 的逻辑节点不能替代物理多机资格。",
+      "implementation": "MegaCube 开发集群承载 API、受管 Gateway、节点控制器及协调库和对象存储；MacBook 从正式私网入口消费同一部署。",
+      "integration": "应用面与数据面迁入 MegaCube k3s，迁移隧道已撤除。最小 Compose 仍为同步引导形态，完整应用需要按发布手册装配。",
+      "verification": "2026-12-06 核验。真实文件 ASR、同步 WAV、实时双工及两组并发已通过。集群体检和宿主镜像检查通过。",
+      "gap": "备用算力接管、回切及物理多节点资格仍按原验收条件取证。",
       "evidence": [
         {
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc/docs/operations/reconciliation-recovery.md",
@@ -1439,6 +1485,16 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc5da2442305ba05be53c8a8cde17668a6f/execution-gateway/src/speechnexus_gateway/app.py",
           "label": "网关装配",
           "note": "固定版本的网关组合根，恢复路径受配置约束"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/issues/1280",
+          "label": "#1280",
+          "note": "应用面和数据面迁移、退役旧开发协调库。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/releases/tag/v0.2.0",
+          "label": "v0.2.0",
+          "note": "同一开发部署的 MacBook 正式入口和 MegaCube 算力分工验收。"
         }
       ],
       "issues": [
@@ -1457,9 +1513,9 @@
         "docs/architecture/deployment-units.md",
         "docs/architecture/data-deletion.md"
       ],
-      "implementation": "最小 Compose 明确列出基础服务与需另装配的后台角色；浏览器全矩阵及目标物理部署资格未核验。",
-      "integration": "仓库以 MIT 发布（`LICENSE`，2026-11-16 由项目所有者决定）；安装样例、第三方许可与生产运行材料尚待统一接收；静态配置不证明运行时与端到端接线。",
-      "verification": "现有文档不证明干净安装或许可全量合规；本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
+      "implementation": "发布清单规定应用与算力的镜像、授权回放和滚动顺序。宿主检查核对实际容器镜像与批准模板。",
+      "integration": "v0.2.0 固定提交 0233c926。六个镜像均发布 linux/amd64 与 linux/arm64，发布页提供按摘要固定的 Compose 及同版附件。",
+      "verification": "2026-12-06 核验。下载七份 GitHub Release 附件，验证六份文件校验和、镜像摘要及双架构清单，并从发布镜像取得迁移头 0093_runtime_budget_revisions。MegaCube 对应源码基线的 runtime-check、image_parity 和 live_inventory 通过。",
       "gap": "安装样例、第三方许可（模型权重、依赖与声音素材不在 MIT 覆盖内）与生产运行材料尚待统一接收；wheel 不内嵌 `LICENSE`；浏览器全矩阵与目标物理部署资格未验。",
       "evidence": [
         {
@@ -1471,6 +1527,16 @@
           "url": "https://github.com/hrygo/SpeechNexus/blob/3ac2bfc/README.md#许可证与致谢",
           "label": "仓库许可证状态",
           "note": "固定基线未提供项目 LICENSE，第三方许可分别核对"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/releases/tag/v0.2.0",
+          "label": "v0.2.0",
+          "note": "已公开的版本、Compose 与制品校验附件。"
+        },
+        {
+          "url": "https://github.com/hrygo/SpeechNexus/actions/runs/47592072403",
+          "label": "Release images",
+          "note": "双架构制品、镜像回读及实跑迁移头。"
         }
       ],
       "issues": []

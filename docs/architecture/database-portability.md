@@ -646,6 +646,8 @@ canonical schema 的应用与搬迁由三个入口负责，它们复用包内同
 路径中（第 3 步），由 #1100 收敛；非 PG 目标见 #1101。数据搬迁的工具与演练已就位，跨实例搬运、
 停机窗口与切换后的流量切换需要部署环境，见 #1102。
 
+围绕 PostgreSQL 首发连接规模、列级最小权限漂移与高并发配额争抢的下一阶段收敛设计——包括 `packages/portable-sql` 内的 `RoleScopedPool` 单事务会话角色多路复用、基于 PostgreSQL schema 定义与 `role_grants.json` 的列级授权同源编译及 Expand/Contract 两阶段权限对账（保持 `logical.json` 8 张跨库表定义纯净）、`coordination_keyed_locks` 替代 `pg_advisory_xact_lock`、Tier-1 探针池配平与单行 `workspace_quotas` 1-RTT 短锁 CAS 退避以及事务外可丢失 `WakeupBus`——详见[全局架构收敛总纲](../plans/2026-12-28-architecture-optimization-blueprint.md)及下属[分册 01（WS-1）](../plans/2026-12-28-architecture-optimization/01-ws1-db-pool-and-privilege-preflight.md)、[分册 03（WS-3）](../plans/2026-12-28-architecture-optimization/03-ws3-schema-grants-and-migrations.md)、[分册 05（WS-5）](../plans/2026-12-28-architecture-optimization/05-ws5-wakeup-admission-and-media.md)与拟议决定 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)。
+
 ## 14. 依据与核验
 
 以下资料于 2026-11-21 核验；具体版本和实施资格仍需在目标环境锁定：

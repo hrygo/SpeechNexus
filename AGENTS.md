@@ -48,6 +48,7 @@
 | 新增路由，变更或审查机器契约、协议状态/错误、生成消费者 | [speechnexus-contract-change](.agents/skills/speechnexus-contract-change/SKILL.md)、[契约目录规则](contracts/AGENTS.md) |
 | 变更或审查协调事务端口及其持久恢复、锁序、租约/预算、fencing、相关 DDL/权限 | [speechnexus-coordination-change](.agents/skills/speechnexus-coordination-change/SKILL.md) |
 | 规划下一切片并按需创建实施 issue | [按需规划下一交付](.agents/skills/speechnexus-next-delivery/SKILL.md) |
+| 全局架构收敛、连接池角色复用、Schema-Grant 同源编译、动态代次投影与 14 刀优化切片实施 | [全局架构收敛与工程优化总纲（1+7 文档群）](docs/plans/2026-12-28-architecture-optimization-blueprint.md)、[架构收敛决定 ADR 0017](docs/decisions/0017-architecture-convergence-and-runtime-simplification.md) |
 | 起草、创建或整理 issue | [贡献与 Issue 指南](CONTRIBUTING.md)、[仓库模板](.github/ISSUE_TEMPLATE/)；普通维护直接执行，不额外加载技能 |
 | 已授权 PR 合并主干后的收尾，或补做 issue 同步 | [合并后收尾](CONTRIBUTING.md#合并后收尾)、[工作区收尾](docs/operations/agent-delivery-sop.md#工作区生命周期与收尾)；核实集成与 AC，只维护受影响项 |
 | Web 或集成测试的实现与审查 | [web/AGENTS.md](web/AGENTS.md)、[tests/integration/AGENTS.md](tests/integration/AGENTS.md) |

@@ -191,7 +191,7 @@ Windows 等平台保持未验证，支持范围扩展以单元的安装、启动
    DB/对象存储不可用及引擎仍运行的取消未知；核对原身份恢复、无重复发布、无提前退预算，
    并验证内容不出部署网络。多副本接管与 HA/RPO/RTO 仍需各自验收。
 
-上述未交付项按实际实现和验证逐项更新；设计状态不替代运行配置、部署制品或机器契约的交付。
+上述未交付项按实际实现和验证逐项更新；设计状态不替代运行配置、部署制品或机器契约的交付。下一阶段针对多网关通道合一（`GatewayLaneCatalog`）、独立 `realtime-gateway` 与 `speechnexus-workbench-worker`（含导出桶租约崩溃接管与按 attempt 隔离的对象暂存屏障）、常驻主备选主 `speechnexus-reconciler`、K8s 无状态控制器及 `python.Dockerfile` 三 Target 瘦镜像（配合既有独立 `node-controller.Dockerfile`）的具体拆解步骤与回退开关，见[全局架构收敛总纲](../plans/2026-12-28-architecture-optimization-blueprint.md)及下属[分册 02（WS-2）](../plans/2026-12-28-architecture-optimization/02-ws2-composition-lanes-and-images.md)、[分册 04（WS-4）](../plans/2026-12-28-architecture-optimization/04-ws4-cross-plane-control-and-reconciler.md)、[分册 07（14 刀实施与回退手册）](../plans/2026-12-28-architecture-optimization/07-execution-playbook-and-rollback.md)与 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)。
 
 ## 7. 实施任务与门禁
 

@@ -9,6 +9,7 @@
 - [资源治理与持久化](runtime-governance.md)：准入、预算、任务恢复和资源生命周期。
 - [数据删除](data-deletion.md)：预检、删除账本、跨模块范围和恢复屏障。
 - [SpeechRail 复用边界](speechrail-reuse.md)：固定来源、许可和允许复用的范围。
+- [全局架构收敛与工程优化总纲（1+7 文档群）](../plans/2026-12-28-architecture-optimization-blueprint.md)：连接池角色复用、组合根四平面解耦、Schema-Grant 同源编译、动态代次投影、可丢失唤醒总线及下属六大专题分册与[14 刀 PR 实施手册](../plans/2026-12-28-architecture-optimization/07-execution-playbook-and-rollback.md)（配套决定见 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)）。
 
 ## 契约与协调
 

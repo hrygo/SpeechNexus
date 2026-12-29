@@ -152,4 +152,6 @@ ESLint 使用 flat config 与 TypeScript 类型感知规则；TypeScript 开启�
 
 公共协议、内部协议、领域对象和 vendor DTO 分别维护边界转换；生成类型不进入 domain。迁移、事务 / 故障样例、fake controller 与资格包是可交接产物，不能以新建占位目录作为完成证据。工作台 LLM 仅使用本机 / 内网服务，业务内容不得出网，详见 [ADR 0003](../decisions/0003-workbench-llm-network-boundary.md)。
 
+下一阶段针对 `backend/src/speechnexus_backend/` 顶层模块的四平面目录收敛（`composition / workers / ops / runtimes`）、`deploy/images/python.Dockerfile` 三类按部署单元裁剪的瘦镜像 Target（`runtime-control`、`runtime-workbench-media`、`runtime-gateway`，配合既有独立 `deploy/images/node-controller.Dockerfile`）及配套 `import-linter` 边界扩容规划，见[全局架构收敛总纲](../plans/2026-12-28-architecture-optimization-blueprint.md)、[分册 02（WS-2 组合根四平面与三 Target 镜像）](../plans/2026-12-28-architecture-optimization/02-ws2-composition-lanes-and-images.md)与 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)（属于拟议演进方案，按切片合入后逐项替换现状）。
+
 [架构文档](../architecture/README.md) · [项目主设计](../speechnexus-product-architecture.md) · [开发环境](../development-environment.md)

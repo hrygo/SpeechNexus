@@ -258,6 +258,8 @@ Prometheus 分别统计队列等待、准入、模型准备 / 热身、引擎排
 
 机器契约与协调 DDL 已有交付；业务路由、控制器和真实模型测试已有分段成果，完整公开业务链及目标拓扑资格仍待分别验收。当前范围以[交付跟踪矩阵](../plans/delivery-tracking.md)和各 issue 为准，实施时按仓库门禁分别提交实现证据与部署资格。
 
+面向下一阶段系统收敛的工程优化路线——包括单载体单事务角色多路复用连接池（`RoleScopedPool`）、基于 PostgreSQL schema 定义与 `role_grants.json` 的 Schema-Grant 同源列级授权编译（保持 `logical.json` 8 张跨库表定义纯净）、执行网关动态账本代次投影（`LedgerGenerationProjector`）、K8s 节点控制器去 SQLite 无状态化、非权威唤醒旁路（`WakeupBus`）以及前端 `web/shared` TanStack Query 持久 SSE 游标底座——详见[全局架构收敛与工程优化总纲（1+7 文档群）](../plans/2026-12-28-architecture-optimization-blueprint.md)与拟议决定 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)。
+
 ## 13. 上游依据与版本锁定
 
 核验日期为 2026-10-22。以下来源只说明工具 / 协议的用途；其发行版和与项目工具链的兼容组合在实际接入时锁定。

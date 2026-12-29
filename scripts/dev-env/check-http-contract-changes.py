@@ -1245,7 +1245,9 @@ def inspect_sources(
     approved_field_additions: list[str] = []
     field_addition_problem: str | None = None
     approved_stop_admissions: list[str] = []
+    approved_shared_vocabulary: list[str] = []
     stop_admission_problem: str | None = None
+    shared_vocabulary_problem: str | None = None
     compared_sources: set[str] = set()
     selected = (SPEECH_SOURCE,) if surface == "speech" else SOURCES
     for path in selected:
@@ -1358,6 +1360,20 @@ def inspect_sources(
                                     kernel.reviewed_stop_vocabulary_admission_line(len(detected))
                                 )
                                 detected = []
+                            elif (
+                                shared_problem := kernel.reviewed_shared_vocabulary_admission(
+                                    _ROOT, resolved, detected
+                                )
+                            ) is None:
+                                # The fifth whole-diff proof covers a reviewed value added
+                                # to a *shared* enum (#1355): engine_unreachable widens every
+                                # response that enumerates ExecutionErrorCode, so there is no
+                                # split response and no branch to admit, and the split-style
+                                # proof above cannot cover it.
+                                approved_shared_vocabulary.append(
+                                    kernel.reviewed_shared_vocabulary_admission_line(len(detected))
+                                )
+                                detected = []
                             else:
                                 # A reviewer reads why no proof covered this diff; the
                                 # kernel's own findings stay exactly as reported so the
@@ -1366,6 +1382,7 @@ def inspect_sources(
                                 code_addition_problem = f"{path}: {addition_problem}"
                                 field_addition_problem = f"{path}: {field_problem}"
                                 stop_admission_problem = f"{path}: {stop_problem}"
+                                shared_vocabulary_problem = f"{path}: {shared_problem}"
             findings.extend(detected)
             approved_removals.extend(approved)
             approved_parameters.extend(approved_parameter)
@@ -1408,6 +1425,8 @@ def inspect_sources(
         "approved_reviewed_field_additions": approved_field_additions,
         "reviewed_field_addition_problem": field_addition_problem,
         "approved_reviewed_stop_admissions": approved_stop_admissions,
+        "approved_reviewed_shared_vocabulary": approved_shared_vocabulary,
+        "reviewed_shared_vocabulary_problem": shared_vocabulary_problem,
         "reviewed_stop_admission_problem": stop_admission_problem,
         "unverified": list(UNVERIFIED),
     }

@@ -1,3 +1,3 @@
 """Generated digest of the canonical contract sources; do not edit."""
 
-CONTRACT_DIGEST = "sha256:332b4b42b998310f0b31a57e0dd7a16c8ca7989231250726a1ef6d6f2a184477"
+CONTRACT_DIGEST = "sha256:422b02c5c65dd66009f517406c4e3ff89e16539d01646e0de0cc5ca73d5ae84f"

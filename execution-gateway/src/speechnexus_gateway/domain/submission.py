@@ -176,6 +176,7 @@ class ExecutionErrorCode(StrEnum):
     INSTANCE_DRAINING = "instance_draining"
     LEASE_NOT_ACTIVE = "lease_not_active"
     POLICY_OR_RESOURCE_DISABLED = "policy_or_resource_disabled"
+    ENGINE_UNREACHABLE = "engine_unreachable"
     ENGINE_TRANSPORT_UNKNOWN = "engine_transport_unknown"
     CANCELLATION_UNCONFIRMED = "cancellation_unconfirmed"
     EXECUTION_CLEANUP_PENDING = "execution_cleanup_pending"
@@ -205,6 +206,7 @@ UNSENT_EXECUTION_ERROR_CODES: Final = frozenset(
         ExecutionErrorCode.INVALID_EXECUTION_REQUEST,
         ExecutionErrorCode.LEASE_NOT_ACTIVE,
         ExecutionErrorCode.POLICY_OR_RESOURCE_DISABLED,
+        ExecutionErrorCode.ENGINE_UNREACHABLE,
     }
 )
 #: Codes that may only describe an execution whose engine request may exist.

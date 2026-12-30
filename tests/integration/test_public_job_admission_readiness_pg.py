@@ -1187,3 +1187,60 @@ def test_a_receipt_for_another_fencing_epoch_is_invalid_on_both_surfaces(
     assert report.cause is not None and report.cause.value == "engine_state_mismatch"
     # The operator's half of the answer: which field disagreed, not just "invalid".
     assert any("fencing_token" in message for message in records), records
+
+
+@pytest.mark.anyio
+async def test_an_unobserved_receipt_is_unobserved_in_the_report_and_refused_on_create(
+    admission_database: AdmissionDatabase,
+) -> None:
+    """#1325: a stale probe signature inside a future declared window is unobserved everywhere.
+
+    When renewal stops probing (or misses more than the 15-minute freshness window)
+    while the 24-hour declared ``expires_at`` is still in the future, ``POST /v1/nexus/jobs``
+    refuses with ``503 engine_not_ready`` and the top-level report answers
+    ``status=degraded`` / ``cause=engine_receipt_expired``. The per-instance row must
+    pass the same ``DEFAULT_READINESS_FRESHNESS_US`` so ``instances[].readiness_state``
+    answers ``unobserved`` rather than ``valid``.
+    """
+    from speechnexus_contracts import parse
+    from tests.integration.test_public_job_admission_http_pg import _rewrite_receipt
+
+    _seed(admission_database)
+    db = admission_database.runtime.foundation.database
+    now_us = admission_database.runtime.now()
+    _rewrite_receipt(
+        db,
+        verified_at_us=now_us - 20 * 60 * 1_000_000,
+        expires_at_us=now_us + (23 * 3600 + 40 * 60) * 1_000_000,
+    )
+
+    store = _store(admission_database)
+    projected = store.admission_readiness(WORKSPACE)
+    projected_row = next(item for item in projected.instances if item.instance_id == INSTANCE[0])
+    assert projected.status == "degraded"
+    assert projected.cause is not None and projected.cause.value == "engine_receipt_expired"
+    assert projected_row.readiness_state == "unobserved"
+    assert not projected_row.receipt_usable
+    assert projected_row.remaining_seconds is not None and projected_row.remaining_seconds > 0
+
+    async with AsyncClient(
+        transport=ASGITransport(app=_app(admission_database)), base_url="http://test"
+    ) as client:
+        report_response = await client.get(REPORT_PATH, params={"workspace_id": WORKSPACE})
+        created = await client.post(
+            PREFIX,
+            json=_body(),
+            headers={"Idempotency-Key": "readiness-unobserved-1325"},
+        )
+    assert report_response.status_code == 200, report_response.text
+    report_json = report_response.json()
+    assert parse("AdmissionReadiness", report_json) == report_json
+    assert report_json["status"] == "degraded"
+    assert report_json["cause"] == "engine_receipt_expired"
+    assert "freshness window" in report_json["detail"]
+    http_row = next(item for item in report_json["instances"] if item["instance_id"] == INSTANCE[0])
+    assert http_row["readiness_state"] == "unobserved"
+    assert http_row["remaining_seconds"] > 0
+    assert created.status_code == 503, created.text
+    answered, _, _ = _error(created)
+    assert answered == "engine_not_ready"

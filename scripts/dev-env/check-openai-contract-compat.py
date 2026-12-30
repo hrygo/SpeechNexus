@@ -1461,19 +1461,36 @@ _REVIEWED_SHARED_VOCABULARY_ADDITIONS: tuple[_ReviewedSharedVocabularyAddition, 
         "refused before any engine request exists; the code carries the unsent shape (no "
         "capacity held, no reconciliation) and lets a refusal stop being a generic 503",
     ),
+    _ReviewedSharedVocabularyAddition(
+        "contracts/speech-openapi.yaml",
+        (
+            "components",
+            "schemas",
+            "AdmissionReadinessInstance",
+            "properties",
+            "readiness_state",
+            "enum",
+        ),
+        "unobserved",
+        "#1325",
+        "per-instance readiness_state passes DEFAULT_READINESS_FRESHNESS_US so a receipt "
+        "whose probe signature is older than the freshness window while its declared "
+        "expiry is still in the future reports unobserved instead of valid alongside "
+        "status=degraded / cause=engine_receipt_expired",
+    ),
 )
 
 
 def reviewed_shared_vocabulary_admission(
     root: Path, reference: str, findings: list[str] | None = None
 ) -> str | None:
-    """Prove the contracts diff is exactly one reviewed value on a shared enum.
+    """Prove the contracts diff is exactly reviewed value(s) on registered shared enums.
 
-    Same whole-diff discipline as the other reviewed movements: only the reviewed file
-    may change, the enum grows by exactly the registered value and loses none, and with
-    that addition normalized away both documents are identical once annotations are
-    removed. A second value, a removed value, a reordered vocabulary or any sibling
-    edit keeps the gate's findings.
+    Same whole-diff discipline as the other reviewed movements: only registered files
+    may change, each changed file's enum grows by at most its registered value and loses
+    none, and with that addition normalized away both documents are identical once
+    annotations are removed. A second value, a removed value, a reordered vocabulary or
+    any sibling edit keeps the gate's findings.
     """
 
     unexplained = [
@@ -1487,8 +1504,9 @@ def reviewed_shared_vocabulary_admission(
         # unprovable reference or an unrelated constraint edit keeps its finding, even
         # when the diff happens to be empty.
         return f"this finding is not a shared-vocabulary finding: {unexplained[0]}"
+    changed = _changed_contract_paths(root, reference)
     expected = {entry.path for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS}
-    for path in sorted(_changed_contract_paths(root, reference) - expected):
+    for path in sorted(changed - expected):
         base = _contract_document(root, reference, path)
         current = _contract_document(root, None, path)
         if not _same_json_tree(_annotation_free(base), _annotation_free(current)):
@@ -1496,34 +1514,44 @@ def reviewed_shared_vocabulary_admission(
                 "the reviewed shared vocabulary may explain only its own file, but "
                 f"contracts/ also changed in {path}"
             )
+    by_path: dict[str, list[_ReviewedSharedVocabularyAddition]] = {}
     for entry in _REVIEWED_SHARED_VOCABULARY_ADDITIONS:
-        base = _contract_document(root, reference, entry.path)
-        current = _contract_document(root, None, entry.path)
-        before = _pointer_value(base, entry.vocabulary)
-        after = _pointer_value(current, entry.vocabulary)
-        if not isinstance(before, list) or not isinstance(after, list):
-            return f"{entry.path}: {entry.code} is not an enum in both versions"
-        added = [value for value in after if value not in before]
-        removed = [value for value in before if value not in after]
-        if not added and not removed:
+        if entry.path in changed:
+            by_path.setdefault(entry.path, []).append(entry)
+    for path, entries in sorted(by_path.items()):
+        base = _contract_document(root, reference, path)
+        current = _contract_document(root, None, path)
+        normalized = copy.deepcopy(current)
+        grew = False
+        for entry in entries:
+            before = _pointer_value(base, entry.vocabulary)
+            after = _pointer_value(current, entry.vocabulary)
+            if not isinstance(before, list) or not isinstance(after, list):
+                return f"{entry.path}: {entry.code} is not an enum in both versions"
+            added = [value for value in after if value not in before]
+            removed = [value for value in before if value not in after]
+            if not added and not removed:
+                continue
+            if added != [entry.code] or removed:
+                return (
+                    f"{entry.path}: the vocabulary adds {added!r} and removes {removed!r}, "
+                    f"not exactly the reviewed {entry.code!r}"
+                )
+            normalized = _with_pointer_value(normalized, entry.vocabulary, before)
+            grew = True
+        if not grew:
             # Nothing grew at the reviewed pointer. Silence is correct only when the
             # whole document is unchanged: an approval that fired here would explain
             # *any* diff in this file, including one the gate must keep rejecting.
             if _same_json_tree(_annotation_free(base), _annotation_free(current)):
-                return None
+                continue
             return (
-                f"{entry.path}: the reviewed vocabulary did not grow, but the document "
+                f"{path}: the reviewed vocabulary did not grow, but the document "
                 "changed; this proof explains only the reviewed addition"
             )
-        if added != [entry.code] or removed:
-            return (
-                f"{entry.path}: the vocabulary adds {added!r} and removes {removed!r}, "
-                f"not exactly the reviewed {entry.code!r}"
-            )
-        normalized = _with_pointer_value(copy.deepcopy(current), entry.vocabulary, before)
         if not _same_json_tree(_annotation_free(base), _annotation_free(normalized)):
             return (
-                f"{entry.path}: another semantic change exists beside the reviewed "
+                f"{path}: another semantic change exists beside the reviewed "
                 "shared vocabulary addition"
             )
     return None

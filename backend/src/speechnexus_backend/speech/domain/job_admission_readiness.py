@@ -45,6 +45,9 @@ from speechnexus_backend.speech.domain.runtime_observations import (
     READINESS_EXPIRING as READINESS_EXPIRING,
 )
 from speechnexus_backend.speech.domain.runtime_observations import (
+    READINESS_UNOBSERVED as READINESS_UNOBSERVED,
+)
+from speechnexus_backend.speech.domain.runtime_observations import (
     READINESS_UNOBSERVED_CODE as READINESS_UNOBSERVED_CODE,
 )
 from speechnexus_backend.speech.domain.runtime_observations import (

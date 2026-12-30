@@ -2125,33 +2125,45 @@ def test_public_job_validation_target_waits_for_a_concurrent_publication(
     """
     provider, draft = _candidate_draft(voice_db)
     before = voice_db.count("speech_jobs")
+    locked = threading.Event()
     observed = threading.Event()
+    publisher_errors: list[BaseException] = []
 
     def publish() -> None:
-        with portable_pg_connect(voice_db.url, row_factory=dict_row) as connection:
-            connection.execute(f'SET search_path TO "{voice_db.schema}", pg_catalog')
-            connection.execute(
-                "UPDATE speech_voice_drafts SET status = 'published' WHERE draft_id = %s",
-                (draft["id"],),
-            )
-            pid = connection.info.backend_pid
-            deadline = time.monotonic() + 5
-            while time.monotonic() < deadline:
-                row = connection.execute(
-                    "SELECT count(*) AS waiting FROM pg_stat_activity "
-                    "WHERE pid <> %s AND %s = ANY(pg_blocking_pids(pid))",
-                    (pid, pid),
-                ).fetchone()
-                assert row is not None
-                if int(row["waiting"]):
-                    observed.set()
-                    return
-                time.sleep(0.01)
-            raise AssertionError("No concurrent PostgreSQL lock wait observed")
+        try:
+            with portable_pg_connect(voice_db.url, row_factory=dict_row) as connection:
+                connection.execute(f'SET search_path TO "{voice_db.schema}", pg_catalog')
+                connection.execute(
+                    "UPDATE speech_voice_drafts SET status = 'published' WHERE draft_id = %s",
+                    (draft["id"],),
+                )
+                locked.set()
+                pid = connection.info.backend_pid
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    row = connection.execute(
+                        "SELECT count(*) AS waiting FROM pg_stat_activity "
+                        "WHERE pid <> %s AND %s = ANY(pg_blocking_pids(pid))",
+                        (pid, pid),
+                    ).fetchone()
+                    assert row is not None
+                    if int(row["waiting"]):
+                        observed.set()
+                        return
+                    time.sleep(0.01)
+                raise AssertionError("No concurrent PostgreSQL lock wait observed")
+        except BaseException as exc:
+            publisher_errors.append(exc)
+            raise
+        finally:
+            locked.set()
 
     publisher = threading.Thread(target=publish, name="publication-holder")
     publisher.start()
     try:
+        assert locked.wait(timeout=5), "Publication transaction did not lock the draft row in time"
+        if publisher_errors:
+            raise publisher_errors[0]
         with pytest.raises(VoiceDraftNotGeneratableError):
             provider.validate(
                 draft["id"],
@@ -2162,6 +2174,8 @@ def test_public_job_validation_target_waits_for_a_concurrent_publication(
     finally:
         publisher.join(timeout=10)
     assert not publisher.is_alive()
+    if publisher_errors:
+        raise publisher_errors[0]
     assert observed.is_set()
     assert voice_db.count("speech_jobs") == before
 

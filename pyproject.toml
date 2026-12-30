@@ -73,6 +73,7 @@ source = [
   "node-controller/src/speechnexus_node_controller",
   "packages/contracts/src/speechnexus_contracts",
   "packages/media/src/speechnexus_media",
+  "packages/portable-sql/src/speechnexus_portable_sql",
   "deploy/engines/vllm-asr-lifecycle/src/speechnexus_vllm_asr",
 ]
 

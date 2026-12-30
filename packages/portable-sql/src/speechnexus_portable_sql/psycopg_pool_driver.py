@@ -1,7 +1,7 @@
-"""把 psycopg_pool 收敛成契约里的 `Pool`.
+"""把 psycopg_pool 收敛成契约里的 `Pool` 与单事务角色多路复用池.
 
 这里是部署期「驱动 / DSN / profile 选择」的那一处(ADR 0016):业务层只看见
-`Pool` 与 `Connection`,池的类型、异常名与等待语义都不外泄。
+`Pool`、`Connection` 或 `RoleScopedTransaction`,池的类型、异常名与等待语义都不外泄。
 """
 
 from __future__ import annotations
@@ -17,9 +17,7 @@ from psycopg_pool import ConnectionPool, PoolClosed, PoolTimeout, TooManyRequest
 from .contract import ExecutableConnection, PoolUnavailableError
 from .psycopg_driver import ContractCursor, PortableConnection, portable_error
 
-__all__ = ["CHECK_BORROWED_CONNECTION", "PsycopgPool", "create_pool"]
-
-_POOL_ERRORS = (PoolClosed, PoolTimeout, TooManyRequests)
+POOL_ERRORS = (PoolClosed, PoolTimeout, TooManyRequests)
 
 #: 借出前校验一条池化连接是否还活着。服务器重启或网络重置后,池里那条空闲连接的对象还在、
 #: 后端已经没了;psycopg_pool 在每次借出时调用这个回调,失败就丢弃并按退避重取,所以「死连接」
@@ -47,7 +45,7 @@ class PsycopgPool:
         try:
             with self._pool.connection(timeout=timeout) as connection:
                 yield cast(ExecutableConnection, PortableConnection(connection))
-        except _POOL_ERRORS as error:
+        except POOL_ERRORS as error:
             # 还没发出语句:与语句失败分开,让调用方按「存储不可用」处理。
             raise PoolUnavailableError("no connection available") from error
         except psycopg.Error as error:
@@ -91,3 +89,24 @@ def create_pool(
         open=False,
     )
     return PsycopgPool(pool)
+
+
+from .role_pool import (  # noqa: E402
+    PsycopgRoleScopedPool,
+    RoleScopeClosedError,
+    RoleScopedTransaction,
+    UnscopedRoleError,
+    create_role_scoped_pool,
+)
+
+__all__ = [
+    "CHECK_BORROWED_CONNECTION",
+    "POOL_ERRORS",
+    "PsycopgPool",
+    "PsycopgRoleScopedPool",
+    "RoleScopeClosedError",
+    "RoleScopedTransaction",
+    "UnscopedRoleError",
+    "create_pool",
+    "create_role_scoped_pool",
+]

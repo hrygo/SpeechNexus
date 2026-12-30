@@ -89,15 +89,9 @@ tombstone，不能清除协调身份、原摘要、fencing 或停止证据，也
 业务语义。当前单库、双库和测试映射都不能证明 PostgreSQL 首发或后续目标资格。
 真实多主机、引擎、主备切换和备份恢复保持强制验收要求。
 
-修复后的旧 SQL 完整保存在
-[`legacy_postgresql.sql`](../../tests/fixtures/coordination/legacy_postgresql.sql)，其
-[旧设计](../archive/legacy-postgresql-coordination.md)和
-[53 项 PostgreSQL 回归](../../tests/integration/test_cluster_coordination_schema.py)继续独立运行，
-保留直接 SQL 拦截、触发器来源校验、权限与历史证据；不把旧负例改为跳过或 fake。
-历史规则到新执行位置的逐项映射见应用方案第 8 节。
-
-上述保留是迁移对照期安排，退出条件见 [ADR 0007](../decisions/0007-legacy-coordination-retirement.md)。
-有效业务不变量迁入新路径并通过相关验收后，移除旧门禁并删除废弃原型文件；
-历史证据通过 Git 追溯，不形成永久 CI 负担。
+早期基于 24 个 PostgreSQL 函数与触发器的协调原型（原 `tests/fixtures/coordination/legacy_postgresql.sql`、
+`docs/archive/legacy-postgresql-coordination.md` 与 `tests/integration/test_cluster_coordination_schema.py`）
+已按 [ADR 0007](../decisions/0007-legacy-coordination-retirement.md) 从工作树退役，不形成永久 CI 负担；
+最后完整保留提交为 `ee78620`，历史规则到受控应用事务的逐项映射保留在[受控协调事务方案](coordination-transactions.md)第 8 节。
 
 [资源治理](runtime-governance.md) · [整体技术方案](technical-blueprint.md) · [重构计划](../archive/plans/2026-10-23-cluster-coordination-refactor.md)

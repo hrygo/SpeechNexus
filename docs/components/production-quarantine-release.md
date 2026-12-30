@@ -114,7 +114,7 @@ AND cleanup_state = 'quarantined' AND version = %s`，`rowcount` 必须为 1。�
 `admission_leases` 有 `quarantine_observed_at_us`、`quarantine_reason_code`、
 `budget_released_at_us`，没有任何 `quarantine_release_*` 列，全库
 `column_name LIKE '%quarantine_release%'` 为 0 行。旧原型
-（`tests/fixtures/coordination/legacy_postgresql.sql:642`）把证据四元组放在该表上，本设计
+（早期 PostgreSQL 触发器协调原型，已按 ADR 0007 退役，历史提交 `ee78620`）曾把证据四元组放在该表上，本设计
 不沿用：
 
 1. **幂等账本无处安放**。判重需要"键摘要 + 规范证据摘要"两个值，且键可能缺省；把三列

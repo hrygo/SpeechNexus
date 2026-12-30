@@ -4,11 +4,8 @@ Use only project-isolated databases and synthetic data. Never point these tests
 at shared or production services: the test administrator needs namespace/role
 creation rights; these are not runtime credentials.
 
-The two suites exercise different assurance boundaries:
+Core coordination behavior is verified through the shared controlled-transaction suite:
 
-- `test_cluster_coordination_schema.py`: 53 historical PG-only checks apply
-  `tests/fixtures/coordination/legacy_postgresql.sql`. They preserve the original
-  database-enforced direct-SQL negatives and the trigger security fixes.
 - `test_coordination_transactions.py`: one shared controlled-transaction oracle
   applies the active logical coordination DDL on PG and MySQL/InnoDB. The DDL comes from
   the generators (`coordination_schema.COORDINATION_DDL` + `job_schema.JOB_DDL`) through
@@ -24,10 +21,11 @@ VAD/recognition, without model loading, budget mutation, stop proof or result
 publication. Both database DSNs and the isolated MinIO variables below are
 required for the complete integration file; skipped cases are not evidence.
 
-The historical PG suite is transitional. [ADR 0007](../../docs/decisions/0007-legacy-coordination-retirement.md)
-defines its exit conditions: migrate valid invariants into current-path tests,
-then remove the legacy CI gate, SQL, tests and obsolete design from the working
-tree. Git history preserves provenance; the shared transaction gate remains.
+The transitional PostgreSQL trigger prototype (`legacy_postgresql.sql` and its
+direct-SQL suite) has been retired from the working tree per
+[ADR 0007](../../docs/decisions/0007-legacy-coordination-retirement.md)
+(preserved in Git history at `ee78620`); the shared transaction gate and packaged
+Alembic/product suites below remain the active gates.
 
 Each test creates a unique namespace, installs the DDL, and drops it afterwards.
 Permission checks create fresh runtime roles/users and remove them after testing.
@@ -74,9 +72,7 @@ This target fails immediately unless **both** DSNs are set, and
 reports a failure, not a skip, when either engine is unconfigured: one engine
 alone is never dual-database evidence, and a run with neither DSN fails instead
 of exiting green with only skips. A skip is not qualification evidence.
-Run the historical PG suite alone with
-`uv run pytest -m integration tests/integration/test_cluster_coordination_schema.py -q`
-when no MySQL instance is available. CI provisions disposable PG 16.15 and
+CI provisions disposable PG 16.15 and
 MySQL 8.4.8 services and supplies both DSNs for its integration step.
 
 On this host the isolated MySQL instance is a project-managed container, started

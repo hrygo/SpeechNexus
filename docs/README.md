@@ -9,7 +9,6 @@
 | [多 Agent 协作与角色边界](operations/agent-collaboration.md) | 决策与执行结构、角色职责与派工简报、执行环境、权限与证据边界 |
 | [项目经理接管基线](archive/plans/2026-10-26-project-manager-baseline.md) | 接管时点的组合、能力/缺口、决策队列、三队交接与证据接收快照 |
 | [Agent 工作指南](agent-guide.md) | 根/目录规则、项目技能、任务入口与交付边界 |
-| [历史协调方案](archive/legacy-postgresql-coordination.md) | 历史架构资料；暂作对照保留，退出条件见 ADR 0007 |
 | [Agent 验证指南](agent-verification.md) | 按改动选择检查、锁定依赖、隔离服务前置与证据范围 |
 | [组件与实现说明](components/README.md) | 组件职责、接口、事务及实现接线 |
 | [运维与部署文档](operations/README.md) | 安装配置、运行恢复与发布操作 |
@@ -78,14 +77,14 @@
 | [工作台 LLM 与业务内容的网络边界](decisions/0003-workbench-llm-network-boundary.md)                 | 仅本机 / 内网 LLM、内容不出网、可选集成与部署责任                               |
 | [集群就绪架构与单机 MVP 同构部署](decisions/0004-cluster-ready-architecture-and-single-node-mvp.md) | 架构层集群原生、三级资源拓扑、分池租约、节点控制器与单机 MVP 演进边界           |
 | [集群协调与存储可移植性](decisions/0006-cluster-coordination-and-storage-portability.md)            | 已接受的应用事务保护边界、不采用 etcd、PG 正式交付及 MySQL 关键协调验证         |
-| [遗留协调原型的退出与删除](decisions/0007-legacy-coordination-retirement.md)                        | 旧 PG 必跑门禁、SQL/测试/设计的退出条件与 Git 追溯；有效业务不变量迁入新路径    |
+| [遗留协调原型的退出与删除](decisions/0007-legacy-coordination-retirement.md)                        | 旧 PG 触发器原型、SQL/测试/设计的退役决定与 Git 追溯定位（`ee78620`）；有效业务不变量由受控事务验证 |
 | [可移植数据契约、受限数据库方言与实时预算](decisions/0016-database-portability-core.md) | 拟议中：首发 PostgreSQL；canonical 契约与少量静态 profile；不宣称非 PG、存量迁移或实时资格已交付 |
 | [架构收敛与运行时简化决定](decisions/0017-architecture-convergence-and-runtime-simplification.md) | 拟议中：单载体角色多路复用池、Schema-Grant 同源编译、网关动态代次投影、K8s 无状态控制器与可丢失唤醒总线 |
 | [全局架构收敛与工程优化总纲（1+7 文档群）](plans/2026-12-28-architecture-optimization-blueprint.md) | 下一阶段指导方针：总纲 + 六大专题分册（WS-1 至 WS-6）+ 14 刀原子 PR 实施与回退手册 |
 
 领域设计使用稳定文件名持续维护；实施计划与审查保留日期；ADR 以四位编号记录决定。协议 / 数据规则分别在其负责文档集中维护，主文档给出职责与入口。冲突需修订设计，不能以工作记录或历史材料静默覆盖公共语义。
 
-机器契约入口为 [contracts/README.md](../contracts/README.md)。`make contracts-check` 与 `uv run pytest tests/contract` 校验 OpenAPI / JSON Schema、正负样例、事件联合与 OpenAI SDK REST / Realtime 形状；这些检查不启动业务服务，但部分契约测试会启动临时 loopback HTTP 测试服务和子进程。协调原型按[集成测试说明](../tests/integration/README.md)使用独立 PG/MySQL 测试库运行；CI 同时提供一次性 PG16 与 MySQL8.4 服务。旧 PG 触发器测试仅过渡保留，按 ADR 0007 退出；新受控事务测试持续验证当前架构要求。
+机器契约入口为 [contracts/README.md](../contracts/README.md)。`make contracts-check` 与 `uv run pytest tests/contract` 校验 OpenAPI / JSON Schema、正负样例、事件联合与 OpenAI SDK REST / Realtime 形状；这些检查不启动业务服务，但部分契约测试会启动临时 loopback HTTP 测试服务和子进程。协调原型按[集成测试说明](../tests/integration/README.md)使用独立 PG/MySQL 测试库运行；CI 同时提供一次性 PG16 与 MySQL8.4 服务。旧 PG 触发器原型已按 ADR 0007 退役（历史版本定位于 `ee78620`）；受控事务测试持续验证当前架构要求。
 
 包内生产迁移已交付 [Job/outbox 创建与恢复](components/production-jobs.md)和
 [`0002_coordination` 存储/权限基线](operations/production-coordination-storage.md)；

@@ -29,6 +29,6 @@
 - [部署拓扑图](diagrams/deployment-clusters-v3-4k/README.md)。
 - [设计决定](../decisions/README.md)与[部署单元审查](../archive/audits/2026-10-26-deployment-units-review.md)。
 - [UI/UX 与设计 Token](../design/ui-ux-design-framework-and-tokens.md)。
-- [旧协调方案](../archive/legacy-postgresql-coordination.md)暂作历史对照；退出条件见 [ADR 0007](../decisions/0007-legacy-coordination-retirement.md)。
+- 旧 PostgreSQL 函数/触发器协调原型已按 [ADR 0007](../decisions/0007-legacy-coordination-retirement.md) 退役（最后保留提交 `ee78620`，24 项规则映射保留于[应用事务方案](coordination-transactions.md)第 8 节）。
 
 [文档索引](../README.md)

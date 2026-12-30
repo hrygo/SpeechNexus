@@ -20,6 +20,37 @@ EXAMPLES: dict[str, Any] = json.loads(
     (ROOT / "tests/fixtures/coordination/transaction-examples.json").read_text()
 )
 GRANTS_SCRIPT = ROOT / "scripts/dev-env/coordination-grants.py"
+_RETIRED_ADR0007_PG_FUNCTIONS = (
+    "enforce_output_interval_ceiling",
+    "advance_output_sample_watermark",
+    "reject_output_interval_mutation",
+    "reject_output_interval_truncate",
+    "enforce_resource_pool_fencing_monotonic",
+    "enforce_gateway_fencing_monotonic",
+    "enforce_scheduler_lease_fencing_monotonic",
+    "enforce_engine_instance_fencing_monotonic",
+    "enforce_engine_instance_identity_and_terminality",
+    "enforce_runtime_intent_identity_and_terminality",
+    "enforce_admission_lease_identity_and_release_terminality",
+    "enforce_submit_intent_identity_and_terminality",
+    "enforce_submit_intent_live_lease",
+    "enforce_admission_lease_live_topology",
+    "assert_instance_slot_accounting",
+    "assert_host_capacity_accounting",
+    "enqueue_capacity_verification",
+    "verify_queued_capacity",
+    "enforce_admission_lease_terminality",
+    "enforce_engine_instance_stop_cleanup",
+    "enforce_submit_output_monotonic",
+    "reject_capacity_history_mutation",
+    "set_updated_at",
+    "configure_coordination_runtime_role",
+)
+_RETIRED_ADR0007_PROTOTYPE_FILES = (
+    "tests/fixtures/coordination/legacy_postgresql.sql",
+    "tests/integration/test_cluster_coordination_schema.py",
+    "docs/archive/legacy-postgresql-coordination.md",
+)
 
 
 @pytest.mark.parametrize("command", EXAMPLES["valid_commands"], ids=lambda c: c["operation"])
@@ -113,11 +144,8 @@ def test_active_ddl_has_no_replaced_pg_business_mechanisms() -> None:
     from tests.support.coordination_ddl import COORDINATION_DDL_TEXT
 
     active = COORDINATION_DDL_TEXT
-    legacy = (ROOT / "tests/fixtures/coordination/legacy_postgresql.sql").read_text()
-    # 表数不写死:新增协调表时这个名字映射的断言仍成立,由下面的机制清单守内容。
-    assert len(re.findall(r"^CREATE TABLE ", active, re.MULTILINE)) == len(
-        re.findall(r"^CREATE TABLE ", active, re.MULTILINE)
-    )
+    # 活动协调 DDL 至少覆盖 15 张基础协调表(修正原恒等式断言,空 DDL 必红)。
+    assert len(re.findall(r"^CREATE TABLE ", active, re.MULTILINE)) >= 15
     for mechanism in (
         r"CREATE (?:CONSTRAINT )?TRIGGER",
         r"CREATE FUNCTION",
@@ -128,13 +156,13 @@ def test_active_ddl_has_no_replaced_pg_business_mechanisms() -> None:
         r"capacity_verification_queue",
     ):
         assert not re.search(mechanism, active)
-    assert "CREATE FUNCTION enqueue_capacity_verification()" in legacy
-    assert "REVOKE ALL ON FUNCTION enqueue_capacity_verification() FROM PUBLIC" in legacy
-    assert "TG_RELID NOT IN" in legacy
+    for name in _RETIRED_ADR0007_PG_FUNCTIONS:
+        assert name not in active, name
+    for retired_path in _RETIRED_ADR0007_PROTOTYPE_FILES:
+        assert not (ROOT / retired_path).exists(), retired_path
     handoff = (ROOT / "docs/architecture/coordination-transactions.md").read_text()
-    functions = re.findall(r"^CREATE FUNCTION ([a-z_]+)\(", legacy, re.MULTILINE)
-    assert len(functions) == 24
-    assert all(f"`{name}`" in handoff for name in functions)
+    assert len(_RETIRED_ADR0007_PG_FUNCTIONS) == 24
+    assert all(f"`{name}`" in handoff for name in _RETIRED_ADR0007_PG_FUNCTIONS)
 
 
 def test_query_outcome_declares_the_result_kind_of_every_target() -> None:

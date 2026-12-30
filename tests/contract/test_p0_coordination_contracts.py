@@ -1,4 +1,4 @@
-"""Contract and schema invariant tests for P0-A machine contracts and P0-B coordination DDL."""
+"""Contract and schema invariant tests for P0-A machine contracts."""
 
 from __future__ import annotations
 
@@ -30,7 +30,6 @@ _SCENARIO_PROFILE_SCHEMA_PATH = _ROOT / "contracts" / "scenario-profile.schema.j
 _VOICE_RESOURCE_SCHEMA_PATH = _ROOT / "contracts" / "voice-resource.schema.json"
 _REALTIME_EVENTS_SCHEMA_PATH = _ROOT / "contracts" / "realtime-events.schema.json"
 _CAPABILITY_DOMAINS_SCHEMA_PATH = _ROOT / "contracts" / "shared" / "capability-domains.schema.json"
-_COORDINATION_SQL_PATH = _ROOT / "tests" / "fixtures" / "coordination" / "legacy_postgresql.sql"
 
 
 def _load_json(path: Path) -> dict[str, Any]:
@@ -443,44 +442,3 @@ def test_internal_execution_and_runtime_control_openapi_specs_are_valid() -> Non
                             method,
                             operation["operationId"],
                         )
-
-
-def test_legacy_coordination_fixture_retains_original_database_guards() -> None:
-    sql_text = _COORDINATION_SQL_PATH.read_text(encoding="utf-8")
-    required_tables = (
-        "CREATE TABLE host_nodes",
-        "CREATE TABLE resource_pools",
-        "CREATE TABLE scheduler_pool_leases",
-        "CREATE TABLE engine_instances",
-        "CREATE TABLE runtime_instance_intents",
-        "CREATE TABLE admission_leases",
-        "CREATE TABLE gateway_fencing_barriers",
-        "CREATE TABLE submit_intents",
-    )
-    for table_decl in required_tables:
-        assert table_decl in sql_text
-
-    required_constraints = (
-        "ck_host_nodes_unified_budget_ceiling",
-        "ck_scheduler_pool_leases_active_requires_reconciled",
-        "ck_engine_instances_peak_release_requires_ready",
-        "ck_runtime_intents_stop_evidence",
-        "ck_admission_leases_release_invariant",
-        "ck_admission_leases_reservations_non_negative",
-        "ck_engine_instances_stopped_evidence",
-        "ck_runtime_intents_prepare_evidence",
-        "ck_runtime_intents_fencing_positive",
-        "fk_runtime_intents_execution_identity",
-        "ck_submit_intents_fencing_positive",
-        "fk_admission_leases_execution_identity",
-        "uq_admission_leases_operation_attempt_stage",
-        "fk_submit_intents_lease_stage",
-        "fk_submit_intents_lease_execution_identity",
-        "uq_submit_intents_operation_attempt_stage",
-        "uq_engine_instances_execution_identity",
-        "ck_submit_intents_execution_cleanup_matrix",
-        "ck_submit_intents_aborted_requires_evidence",
-        "ck_submit_intents_quarantine_invariant",
-    )
-    for constraint_name in required_constraints:
-        assert constraint_name in sql_text

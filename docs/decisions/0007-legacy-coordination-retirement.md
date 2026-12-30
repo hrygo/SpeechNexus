@@ -62,9 +62,15 @@ ADR、简明规则映射及历史审查的原时点事实继续可追溯；无�
 本决定针对仓库原型文件，不授权删除运行数据库中的执行、计量、租约、fencing
 或删除账本等证据。
 
-## 决策时执行状态
+## 决策与退役执行状态
 
-本次记录退出决定与条件，尚未完成逐项迁移验收，未停用 CI 或删除旧文件。
-当时的重构范围见[集群协调重构计划](../archive/plans/2026-10-23-cluster-coordination-refactor.md)；
+2026-10-23 记录退出决定与条件；2026-12-30 按上述退出条件完成清理，从工作树移除
+`tests/integration/test_cluster_coordination_schema.py`、
+`tests/fixtures/coordination/legacy_postgresql.sql`、
+`docs/archive/legacy-postgresql-coordination.md` 及仅服务旧 SQL fixture 的契约静态读取断言，
+并在契约测试中保留[受控协调事务方案](../architecture/coordination-transactions.md)第 8 节的
+24 个历史函数规则映射核对与禁止回退守卫。
+最后完整保留上述三个旧原型文件的 Git 主干提交为 `ee78620`（可通过 `git show ee78620:<path>` 完整复现）；
+当时的重构范围见[集群协调重构计划](../archive/plans/2026-10-23-cluster-coordination-refactor.md)，
 当前需求、实施与验收证据见[交付跟踪矩阵](../plans/delivery-tracking.md)。
 本决定替代该计划及活动文档中可被理解为永久保留旧原型的要求，不改变其历史验证事实。

@@ -126,6 +126,13 @@ from speechnexus_portable_sql.manifest import (
     load_profile_registry,
 )
 from speechnexus_portable_sql.paging import keyset_page
+from speechnexus_portable_sql.role_pool import (
+    PsycopgRoleScopedPool,
+    RoleScopeClosedError,
+    RoleScopedTransaction,
+    UnscopedRoleError,
+    create_role_scoped_pool,
+)
 from speechnexus_portable_sql.schema import (
     AUTHORITY_SQL,
     SCHEMA_META_ID,
@@ -222,14 +229,18 @@ __all__ = [
     "PortableSqlError",
     "ProbeUnavailableError",
     "ProfileVariant",
+    "PsycopgRoleScopedPool",
     "Reservation",
     "ReservationRequest",
+    "RoleScopeClosedError",
+    "RoleScopedTransaction",
     "Row",
     "SchemaDefinitionError",
     "SchemaMetaMissingError",
     "Statement",
     "SubsetViolationError",
     "TransactionError",
+    "UnscopedRoleError",
     "UsageAppend",
     "UsageInterval",
     "acquire_bucket",
@@ -249,6 +260,7 @@ __all__ = [
     "claim_job",
     "claim_next",
     "claimed_jobs",
+    "create_role_scoped_pool",
     "deadline_after",
     "digest",
     "digest_hex",

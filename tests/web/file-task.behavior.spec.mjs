@@ -362,9 +362,13 @@ test("未知结果（503 job_outcome_unknown）：显示未知、禁止新建、
 
 test("成功路径：提交后页面自动跟进到终态，制品可见", async ({ page }) => {
   const backend = await installBackend(page);
+  const artifactId = `artifact-${"a5".repeat(24)}`;
+  const succeeded = example("succeeded-job");
+  succeeded.artifacts[0].artifact_id = artifactId;
+  succeeded.result.transcript_artifact_id = artifactId;
   // The Job answers `succeeded` from its first read, which is what the follow's event-driven
-  // re-read asks for (#1367). No manual read happens anywhere in this spec.
-  backend.plan.getJob = (route) => route.fulfill({ status: 200, json: example("succeeded-job") });
+  // re-read asks for (#1367).
+  backend.plan.getJob = (route) => route.fulfill({ status: 200, json: succeeded });
   backend.plan.events = (route) =>
     route.fulfill({
       status: 200,
@@ -376,6 +380,7 @@ test("成功路径：提交后页面自动跟进到终态，制品可见", async
       })}\n\n`,
     });
 
+  await page.setViewportSize({ width: 360, height: 800 });
   await openWorkbench(page);
   await expectNetworkLocked(page);
   await submitFileTask(page);
@@ -389,8 +394,6 @@ test("成功路径：提交后页面自动跟进到终态，制品可见", async
   // working as the fallback, and is the only thing the button is for now.
   expect(backend.calls.streams).toBeGreaterThan(0);
   expect(backend.calls.reads).toBeGreaterThan(0);
-  await page.getByRole("button", { name: "读取原状态" }).click();
-  await expect(notice(page)).toHaveText("已重新读取当前任务。");
 
   // The succeeded Job's result is rendered by product code: the transcript artifact
   // section heading (FileTaskPanel.tsx:228), its download policy line (:240), the import
@@ -401,9 +404,14 @@ test("成功路径：提交后页面自动跟进到终态，制品可见", async
     panel(page).getByText("下载本任务已提交的原始 JSON，单个制品上限 16 MiB。"),
   ).toBeVisible();
   await expect(panel(page).getByRole("button", { name: "导入到项目稿件" })).toBeEnabled();
-  await expect(
-    panel(page).getByRole("button", { name: "下载原始制品 artifact-demo" }),
-  ).toBeEnabled();
+  const download = panel(page).getByRole("button", { name: `下载原始制品 ${artifactId}` });
+  await expect(download).toBeEnabled();
+  expect(await download.evaluate((button) => button.scrollWidth)).toBe(
+    await download.evaluate((button) => button.clientWidth),
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+  await page.getByRole("button", { name: "读取原状态" }).click();
+  await expect(notice(page)).toHaveText("已重新读取当前任务。");
   // A succeeded Job whose cleanup is complete offers the explicit end-of-page record
   // (FileTaskPanel.tsx:257-267 `准备新任务`, via canFinishTask at file-task-policy.ts:22-23).
   await expect(finishButton(page)).toBeVisible();

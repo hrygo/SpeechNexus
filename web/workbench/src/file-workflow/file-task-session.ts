@@ -534,6 +534,24 @@ export const FOLLOW_POLL_INTERVALS_MS: readonly number[] = [2_000, 5_000, 10_000
 /** How long the page keeps following before it stops and says so, instead of hanging. */
 export const FOLLOW_DEADLINE_MS = 15 * 60 * 1_000;
 
+// Allow the server's maximum 60 s heartbeat interval plus delivery time.
+const FOLLOW_EVENT_IDLE_MS = 75_000;
+const FOLLOW_JOB_READ_MS = 10_000;
+
+function abortAfter(ms: number) {
+  const controller = new AbortController();
+  const expire = () => controller.abort();
+  let timer = setTimeout(expire, ms);
+  return {
+    signal: controller.signal,
+    reset: () => {
+      clearTimeout(timer);
+      timer = setTimeout(expire, ms);
+    },
+    clear: () => clearTimeout(timer),
+  };
+}
+
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve();
@@ -1549,6 +1567,19 @@ export class FileTaskSession {
     if (this.#view.stream === "connecting") this.#update({ stream: "idle" });
   }
 
+  async #readForFollow(jobId: string, signal: AbortSignal) {
+    const timeout = abortAfter(FOLLOW_JOB_READ_MS);
+    try {
+      const job = await this.#client.getJob(jobId, AbortSignal.any([signal, timeout.signal]));
+      return timeout.signal.aborted ? undefined : job;
+    } catch (error) {
+      if (signal.aborted || (!timeout.signal.aborted && !(error instanceof TypeError))) throw error;
+      return undefined;
+    } finally {
+      timeout.clear();
+    }
+  }
+
   /**
    * Follow the accepted Job to a terminal state without being asked (#1367).
    *
@@ -1566,16 +1597,23 @@ export class FileTaskSession {
     this.#follow?.abort();
     const follow = new AbortController();
     this.#follow = follow;
-    const signal = follow.signal;
-    const deadline = Date.now() + FOLLOW_DEADLINE_MS;
-    this.#update({ stream: "connecting" });
+    const deadline = abortAfter(FOLLOW_DEADLINE_MS);
+    const signal = AbortSignal.any([follow.signal, deadline.signal]);
     try {
+      this.#update({ stream: "connecting" });
+      const idle = abortAfter(FOLLOW_EVENT_IDLE_MS);
+      const streamSignal = AbortSignal.any([signal, idle.signal]);
       try {
-        for await (const event of this.#client.events(jobId, this.#view.cursor, signal)) {
-          if (signal.aborted || this.#lifetime.signal.aborted) return;
+        for await (const event of this.#client.events(
+          jobId,
+          this.#view.cursor,
+          streamSignal,
+          idle.reset,
+        )) {
+          if (streamSignal.aborted || this.#lifetime.signal.aborted) break;
           if (this.#view.cursor && BigInt(event.id) <= BigInt(this.#view.cursor)) continue;
-          const job = await this.#client.getJob(jobId, signal);
-          if (signal.aborted) return;
+          const job = await this.#readForFollow(jobId, streamSignal);
+          if (!job || streamSignal.aborted) break;
           // The watermark is persisted exactly like the manual `reconnect()` persists it: it
           // is the same fact and the same write. `SessionTaskJournal.save` re-reads the stored
           // bytes and refuses when another controller wrote them, so this cannot overwrite a
@@ -1592,37 +1630,45 @@ export class FileTaskSession {
         // The stream is a delivery mechanism, not the fact: fall through to polling. The
         // Job's own state (read below) decides what the page says.
         if (signal.aborted) return;
+      } finally {
+        idle.clear();
       }
       let attempt = 0;
-      while (!signal.aborted && Date.now() < deadline) {
-        const job = await this.#client.getJob(jobId, signal);
+      while (!signal.aborted) {
+        const job = await this.#readForFollow(jobId, signal);
         if (signal.aborted) return;
-        this.#acceptJob(job);
-        this.#update({ job, notice: progressNoticeFor(job) });
-        if (isTerminalJob(job)) {
-          this.#update({ stream: "ended" });
-          return;
+        if (job) {
+          this.#acceptJob(job);
+          this.#update({ job, notice: progressNoticeFor(job) });
+          if (isTerminalJob(job)) {
+            this.#update({ stream: "ended" });
+            return;
+          }
+        } else {
+          this.#update({ notice: "连接中断，正在重试读取原任务。" });
         }
         const step =
           FOLLOW_POLL_INTERVALS_MS[Math.min(attempt, FOLLOW_POLL_INTERVALS_MS.length - 1)];
         attempt += 1;
         await sleep(step ?? FOLLOW_POLL_INTERVALS_MS[0] ?? 2_000, signal);
       }
-      if (!signal.aborted && !this.#lifetime.signal.aborted)
-        this.#update({
-          stream: "ended",
-          notice: "自动跟进已到观察上限；任务仍在处理，请点「读取原状态」核对。",
-        });
     } catch {
-      // A failing read is not an unhandled rejection: the loop is background work started by
-      // a click, so it must end in a sentence the page can show. The manual read stays.
+      // A refused or invalid read stops this background loop and leaves the manual read available.
       if (!signal.aborted && !this.#lifetime.signal.aborted)
         this.#update({
           stream: "interrupted",
           notice: "自动跟进中断，任务状态未确认；请点「读取原状态」核对。",
         });
     } finally {
-      if (this.#follow === follow) this.#follow = undefined;
+      deadline.clear();
+      if (this.#follow === follow) {
+        this.#follow = undefined;
+        if (deadline.signal.aborted && !follow.signal.aborted && !this.#lifetime.signal.aborted)
+          this.#update({
+            stream: "ended",
+            notice: "自动跟进已到观察上限，任务状态未确认；请点「读取原状态」核对。",
+          });
+      }
     }
   }
 

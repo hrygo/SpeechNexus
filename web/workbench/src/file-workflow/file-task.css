@@ -54,6 +54,9 @@
   border: 1px solid var(--line-strong);
   border-radius: var(--nexus-radius-sm);
 }
+.file-task button {
+  overflow-wrap: anywhere;
+}
 .file-task button:not(:disabled) {
   cursor: pointer;
   border-color: var(--accent);

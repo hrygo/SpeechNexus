@@ -846,6 +846,13 @@ def create_runtime_app(
         render_settler: asyncio.Task[None] | None = None
         try:
             await check_database(settings)
+            if recovery is not None:
+                await check_cleanup_identity(settings)
+                # Finish replay before content workers or HTTP handlers can run (ADR 0005).
+                await recovery.run()
+                sweeper = asyncio.create_task(
+                    _sweep_deletions(recovery, settings.cleanup_interval_seconds)
+                )
             if llm.profile is not None:
                 dispatcher = asyncio.create_task(
                     _dispatch_minutes(
@@ -863,14 +870,6 @@ def create_runtime_app(
                         settings.workspace_id,
                         settings.render_settle_interval_seconds,
                     )
-                )
-            if recovery is not None:
-                await check_cleanup_identity(settings)
-                # ADR 0005: replay the deletion ledger before any content is served, so a
-                # restart cannot reopen bytes whose confirmed erasure is still owed.
-                await recovery.run()
-                sweeper = asyncio.create_task(
-                    _sweep_deletions(recovery, settings.cleanup_interval_seconds)
                 )
             yield
         finally:

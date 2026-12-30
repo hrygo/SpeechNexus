@@ -13,7 +13,7 @@ from psycopg.conninfo import make_conninfo
 from tests.integration.test_workbench_exports_postgres import WORKSPACE, book, create
 from tests.integration.test_workbench_recovery_postgres import Probe
 from tests.integration.test_workbench_recovery_postgres import probe as probe
-from tests.integration.test_workbench_saved_assets_cleanup import BUCKET, Objects
+from tests.integration.test_workbench_saved_assets_cleanup import Objects
 from tests.integration.test_workbench_saved_assets_cleanup import objects as objects
 from tests.integration.test_workbench_versions_postgres import Store
 
@@ -329,20 +329,20 @@ async def test_full_cleanup_preserves_other_project_copy_and_unconfirmed_legacy_
         objects=objects.zone,
         owned=PostgresOwnedDeletionCatalog(),
     )
-    try:
-        assert await worker.run(record.id) is not None
-        names = {item.object_name for item in objects.client.list_objects(BUCKET, recursive=True)}
-        assert not {"saved/" + key for key in erased_keys} & names
-        assert {"saved/" + key for key in retained_keys} <= names
-        async with await psycopg.AsyncConnection.connect(owned_store.owner_dsn) as owner:
-            row = await (
-                await owner.execute(
-                    sql.SQL("SELECT id FROM {}.saved_assets ORDER BY id").format(
-                        sql.Identifier(owned_store.schema)
-                    )
+    assert await worker.run(record.id) is not None
+    names = {
+        item.object_name
+        for item in objects.client.list_objects(
+            objects.bucket, include_version=True, recursive=True
+        )
+    }
+    assert names == {"saved/" + key for key in retained_keys}
+    async with await psycopg.AsyncConnection.connect(owned_store.owner_dsn) as owner:
+        row = await (
+            await owner.execute(
+                sql.SQL("SELECT id FROM {}.saved_assets ORDER BY id").format(
+                    sql.Identifier(owned_store.schema)
                 )
-            ).fetchall()
-        assert row == [("asset_retained",)]
-    finally:
-        for key in erased_keys + retained_keys:
-            objects.client.remove_object(BUCKET, "saved/" + key)
+            )
+        ).fetchall()
+    assert row == [("asset_retained",)]

@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
 import os
 import threading
 import time
@@ -58,6 +59,7 @@ from speechnexus_backend.speech.domain.deletion import (
     deletion_intent_digest,
     plan_digest,
 )
+from speechnexus_backend.speech.infrastructure.assets_minio import storage_namespace_digest
 from speechnexus_backend.speech.infrastructure.deletion_executions_postgres import (
     PostgresDeletionExecutions,
     _DeletionExecution,
@@ -79,6 +81,12 @@ from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
 from speechnexus_backend.speech.infrastructure.public_job_schema import public_job_grants
 from speechnexus_backend.speech.infrastructure.public_job_submission_schema import (
     public_job_submission_grants,
+)
+from speechnexus_backend.speech.infrastructure.restore_artifact_deletion import (
+    main as restore_artifact,
+)
+from speechnexus_backend.speech.infrastructure.restore_content_deletion import (
+    main as restore_content,
 )
 from speechnexus_backend.speech.infrastructure.voice_draft_schema import voice_draft_grants
 
@@ -1384,6 +1392,261 @@ async def test_artifact_execution_purges_the_pinned_version_and_marks_it_deleted
         pool.close()
 
 
+async def test_restore_artifact_checks_watermark_and_confirmed_plan_before_storage(
+    sandbox: Sandbox,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    app, pool, _, _ = _app(sandbox)
+    try:
+        plan = await _preview(app, "artifact", ARTIFACT, 1, "restore-check-plan")
+        reply = await _execute(app, _confirm(plan), "restore-check-deletion")
+        assert reply.status_code == 202
+        deletion = reply.json()
+        assert deletion["status"] == "succeeded"
+    finally:
+        pool.close()
+
+    (source,) = _read(
+        sandbox,
+        "SELECT system_identifier::text AS system, timeline_id AS timeline, "
+        "pg_current_wal_flush_lsn()::text AS lsn FROM pg_control_system(), pg_control_checkpoint()",
+    )
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_DATABASE_URL", sandbox.url)
+    monkeypatch.delenv("SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT", raising=False)
+
+    def run(lsn: str, digest: str) -> str:
+        exit_code = restore_artifact(
+            [
+                "replay",
+                "--schema",
+                sandbox.schema,
+                "--workspace-id",
+                WORKSPACE,
+                "--deletion-id",
+                deletion["id"],
+                "--plan-digest",
+                digest,
+                "--system-identifier",
+                source["system"],
+                "--timeline",
+                str(source["timeline"]),
+                "--lsn",
+                lsn,
+            ]
+        )
+        outcome = capsys.readouterr()
+        assert exit_code == 1 and not outcome.out
+        return outcome.err
+
+    assert "source WAL watermark" in run("FFFFFFFF/FFFFFFFF", plan["plan_digest"])
+    assert "no matching completed Artifact deletion" in run(source["lsn"], sha("f"))
+    assert "lacks the confirmed Speech storage namespace" in run(source["lsn"], plan["plan_digest"])
+
+    endpoint, original_bucket = "http://127.0.0.1:1", "restore-artifacts"
+    with _admin(sandbox.url) as admin:
+        admin.execute(f'SET search_path TO "{sandbox.schema}", pg_catalog')
+        admin.execute(
+            "INSERT INTO speech_asset_storage_authority "
+            "(binding_id, namespace_digest, recorded_at_us) VALUES (1, %s, %s)",
+            (storage_namespace_digest(endpoint, original_bucket), NOW_US),
+        )
+    assert "Set SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT" in run(source["lsn"], plan["plan_digest"])
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT", endpoint)
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_ARTIFACT_BUCKET", "unrelated-versioned-bucket")
+    assert "storage disagrees with its database binding" in run(source["lsn"], plan["plan_digest"])
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_ARTIFACT_BUCKET", original_bucket)
+    monkeypatch.delenv("SPEECHNEXUS_RESTORE_ARTIFACT_ACCESS_KEY", raising=False)
+    assert "Set SPEECHNEXUS_RESTORE_ARTIFACT_ACCESS_KEY" in run(source["lsn"], plan["plan_digest"])
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_ARTIFACT_ACCESS_KEY", "synthetic")
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_ARTIFACT_SECRET_KEY", "synthetic")
+    monkeypatch.delenv("SPEECHNEXUS_RESTORE_STORAGE_WITNESS", raising=False)
+    assert "Set SPEECHNEXUS_RESTORE_STORAGE_WITNESS" in run(source["lsn"], plan["plan_digest"])
+
+    witness = tmp_path / "witness.json"
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_STORAGE_WITNESS", str(witness))
+    witness.write_text("{}")
+    assert "Unable to read a pinned object witness" in run(source["lsn"], plan["plan_digest"])
+    witness.write_text(
+        json.dumps(
+            {
+                "object_key": "artifacts/artifact-exec-pg.wav",
+                "version_id": "minio-artifact-exec-1",
+                "bytes": 2048,
+                "sha256": sha("9"),
+            }
+        )
+    )
+    assert "backup witness must survive" in run(source["lsn"], plan["plan_digest"])
+
+
+async def test_restore_asset_requires_the_completed_content_ledger_revision_and_pin(
+    sandbox: Sandbox, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    app, pool, _, _ = _app(sandbox)
+    try:
+        plan = await _preview(app, "asset", ASSET, 3, "restore-asset-plan")
+        reply = await _execute(app, _confirm(plan), "restore-asset-deletion")
+        assert reply.status_code == 202
+        deletion = reply.json()
+        assert deletion["status"] == "succeeded" and deletion["cleanup_state"] == "complete"
+    finally:
+        pool.close()
+
+    (source,) = _read(
+        sandbox,
+        "SELECT system_identifier::text AS system, timeline_id AS timeline, "
+        "pg_current_wal_flush_lsn()::text AS lsn FROM pg_control_system(), pg_control_checkpoint()",
+    )
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_DATABASE_URL", sandbox.url)
+    monkeypatch.delenv("SPEECHNEXUS_RESTORE_ASSET_ENDPOINT", raising=False)
+
+    def refusal() -> str:
+        exit_code = restore_content(
+            [
+                "replay",
+                "--kind",
+                "asset",
+                "--schema",
+                sandbox.schema,
+                "--workspace-id",
+                WORKSPACE,
+                "--deletion-id",
+                deletion["id"],
+                "--plan-digest",
+                plan["plan_digest"],
+                "--system-identifier",
+                source["system"],
+                "--timeline",
+                str(source["timeline"]),
+                "--lsn",
+                source["lsn"],
+            ]
+        )
+        outcome = capsys.readouterr()
+        assert exit_code == 1 and not outcome.out
+        return outcome.err
+
+    with _admin(sandbox.url) as admin:
+        admin.execute(f'SET search_path TO "{sandbox.schema}", pg_catalog')
+        assert "lacks the confirmed Speech storage namespace" in refusal()
+        admin.execute(
+            "INSERT INTO speech_asset_storage_authority "
+            "(binding_id, namespace_digest, recorded_at_us) VALUES (1, %s, %s)",
+            (sha("a"), NOW_US),
+        )
+        assert "Set SPEECHNEXUS_RESTORE_ASSET_ENDPOINT" in refusal()
+        monkeypatch.setenv("SPEECHNEXUS_RESTORE_ASSET_ENDPOINT", "http://127.0.0.1:1")
+        monkeypatch.setenv("SPEECHNEXUS_RESTORE_ASSET_BUCKET", "other-restore-bucket")
+        monkeypatch.setenv("SPEECHNEXUS_RESTORE_ASSET_ACCESS_KEY", "synthetic")
+        monkeypatch.setenv("SPEECHNEXUS_RESTORE_ASSET_SECRET_KEY", "synthetic")
+        assert "storage disagrees with its database binding" in refusal()
+        admin.execute(
+            "UPDATE speech_deletion_plans SET content_snapshot = "
+            "jsonb_set(content_snapshot, '{version}', '2') WHERE id = %s",
+            (plan["id"],),
+        )
+        assert "confirmed target revision" in refusal()
+        admin.execute(
+            "UPDATE speech_deletion_plans SET content_snapshot = "
+            "jsonb_set(jsonb_set(content_snapshot, '{version}', '3'), "
+            "'{storage_version_id}', '\"other-version\"') WHERE id = %s",
+            (plan["id"],),
+        )
+        assert "confirmed object pin" in refusal()
+        admin.execute(
+            "UPDATE speech_content_deletions SET deletion_state = 'queued', completed_at_us = NULL "
+            "WHERE asset_id = %s",
+            (ASSET,),
+        )
+        assert "completed content ledger or storage identity" in refusal()
+
+
+async def test_restore_batch_refuses_a_subset_or_changed_object_pin(
+    sandbox: Sandbox,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    app, pool, _, _ = _app(sandbox)
+    try:
+        artifact_plan = await _preview(app, "artifact", ARTIFACT, 1, "restore-batch-artifact-plan")
+        asset_plan = await _preview(app, "asset", ASSET, 3, "restore-batch-asset-plan")
+        for plan in (artifact_plan, asset_plan):
+            response = await _execute(app, _confirm(plan), f"restore-batch-{plan['id']}")
+            assert response.status_code == 202 and response.json()["status"] == "succeeded"
+    finally:
+        pool.close()
+
+    (source,) = _read(
+        sandbox,
+        "SELECT system_identifier::text AS system, timeline_id AS timeline, "
+        "pg_current_wal_flush_lsn()::text AS lsn FROM pg_control_system(), pg_control_checkpoint()",
+    )
+    monkeypatch.setenv("SPEECHNEXUS_RESTORE_DATABASE_URL", sandbox.url)
+    monkeypatch.delenv("SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT", raising=False)
+    endpoint, bucket = "http://127.0.0.1:1", "restored-speech"
+    with _admin(sandbox.url) as admin:
+        admin.execute(f'SET search_path TO "{sandbox.schema}", pg_catalog')
+        admin.execute(
+            "INSERT INTO speech_asset_storage_authority "
+            "(binding_id, namespace_digest, recorded_at_us) VALUES (1, %s, %s)",
+            (storage_namespace_digest(endpoint, bucket), NOW_US),
+        )
+    assert (
+        restore_content(
+            [
+                "record-batch",
+                "--schema",
+                sandbox.schema,
+                "--system-identifier",
+                source["system"],
+                "--timeline",
+                str(source["timeline"]),
+                "--lsn",
+                source["lsn"],
+            ]
+        )
+        == 0
+    )
+    manifest = json.loads(capsys.readouterr().out)
+    assert {receipt["kind"] for receipt in manifest["receipts"]} == {"asset", "artifact"}
+    assert len(manifest["receipts"]) == 2
+    manifest_path = tmp_path / "independent-source-record.json"
+
+    def refusal(record: dict[str, Any]) -> str:
+        manifest_path.write_text(json.dumps(record))
+        assert restore_content(["verify-batch", "--source-record", str(manifest_path)]) == 1
+        result = capsys.readouterr()
+        assert not result.out
+        return result.err
+
+    assert "differ from the source record" in refusal(
+        {**manifest, "receipts": manifest["receipts"][:1]}
+    )
+    assert "Set SPEECHNEXUS_RESTORE_ARTIFACT_ENDPOINT" in refusal(manifest)
+
+    with _admin(sandbox.url) as admin:
+        admin.execute(f'SET search_path TO "{sandbox.schema}", pg_catalog')
+        admin.execute(
+            "UPDATE speech_artifacts SET storage_version_id = %s WHERE artifact_id = %s",
+            ("wrong-version", ARTIFACT),
+        )
+        admin.execute(
+            "UPDATE speech_deletion_plans SET content_snapshot = jsonb_set("
+            "content_snapshot, '{storage_version_id}', '\"wrong-version\"') WHERE id = %s",
+            (artifact_plan["id"],),
+        )
+        assert "differ from the source record" in refusal(manifest)
+        admin.execute(
+            "UPDATE speech_deletion_ledger SET status = 'queued', cleanup_state = 'pending', "
+            "completed_at = NULL WHERE plan_id = %s",
+            (artifact_plan["id"],),
+        )
+        assert "unsettled Speech object deletion" in refusal(manifest)
+
+
 async def test_an_artifact_referenced_by_execution_evidence_is_blocked(
     sandbox: Sandbox,
 ) -> None:
@@ -1756,3 +2019,125 @@ async def test_artifact_and_revision_deletion_leave_every_evidence_fact_intact(
         )
     finally:
         pool.close()
+
+
+def test_restore_fencing_checks_complete_source_state_when_wal_cutoff_is_reached(
+    sandbox: Sandbox,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    role = sql.Identifier(f"{sandbox.schema}_restore")
+    with _admin(sandbox.url) as admin:
+        admin.execute(
+            sql.SQL("SET search_path TO {}, pg_catalog").format(sql.Identifier(sandbox.schema))
+        )
+        admin.execute(
+            sql.SQL("CREATE ROLE {} LOGIN PASSWORD {}").format(role, sql.Literal(ROLE_PASSWORD))
+        )
+        try:
+            admin.execute(
+                sql.SQL("GRANT USAGE ON SCHEMA {} TO {}").format(
+                    sql.Identifier(sandbox.schema), role
+                )
+            )
+            admin.execute(
+                sql.SQL(
+                    "GRANT SELECT ON resource_pools, gateway_fencing_barriers, "
+                    "engine_instances, runtime_instance_heads, coordination_claim_buckets TO {}"
+                ).format(role)
+            )
+            admin.execute(
+                sql.SQL(
+                    "GRANT EXECUTE ON FUNCTION pg_control_system(), pg_control_checkpoint() TO {}"
+                ).format(role)
+            )
+            admin.execute("UPDATE resource_pools SET owner_id='source-scheduler', fencing_token=7")
+            admin.execute("UPDATE engine_instances SET last_fencing_token=7")
+            barrier = (
+                "INSERT INTO gateway_fencing_barriers "
+                "(gateway_id, pool_id, min_fencing_token, sealed_evidence_digest) "
+                "VALUES ('gateway-exec', 'tts-realtime', 7, %s)"
+            )
+            admin.execute(barrier, (sha("b"),))
+            admin.execute(
+                "INSERT INTO runtime_instance_heads "
+                "(instance_id, current_generation, generation_high_water) "
+                "VALUES ('instance-exec', 1, 9)"
+            )
+            (source,) = admin.execute(
+                "SELECT system_identifier::text AS system, timeline_id AS timeline, "
+                "pg_current_wal_flush_lsn()::text AS lsn "
+                "FROM pg_control_system(), pg_control_checkpoint()"
+            ).fetchall()
+            monkeypatch.setenv(
+                "SPEECHNEXUS_RESTORE_DATABASE_URL",
+                make_conninfo(
+                    sandbox.url, user=f"{sandbox.schema}_restore", password=ROLE_PASSWORD
+                ),
+            )
+            assert (
+                restore_content(
+                    [
+                        "record-fencing",
+                        "--schema",
+                        sandbox.schema,
+                        "--system-identifier",
+                        source["system"],
+                        "--timeline",
+                        str(source["timeline"]),
+                        "--lsn",
+                        source["lsn"],
+                    ]
+                )
+                == 0
+            )
+            document = capsys.readouterr()
+            assert not document.err
+            record = tmp_path / "source-fencing.json"
+            record.write_text(document.out)
+            verify = ["verify-fencing", "--source-record", str(record)]
+            assert restore_content(verify) == 0
+            counts = json.loads(capsys.readouterr().out)["verified_rows"]
+            assert counts["coordination_claim_buckets"] > 0
+            assert {
+                key: count for key, count in counts.items() if key != "coordination_claim_buckets"
+            } == {
+                "resource_pools": 1,
+                "gateway_fencing_barriers": 1,
+                "engine_instances": 1,
+                "runtime_instance_heads": 1,
+            }
+
+            def refused(table: str) -> None:
+                assert restore_content(verify) == 1
+                result = capsys.readouterr()
+                assert not result.out
+                assert table in result.err
+
+            admin.execute("UPDATE resource_pools SET fencing_token=6")
+            refused("resource_pools")
+            admin.execute("UPDATE resource_pools SET fencing_token=7")
+            admin.execute("DELETE FROM gateway_fencing_barriers")
+            refused("gateway_fencing_barriers")
+            admin.execute(barrier, (sha("b"),))
+            admin.execute("UPDATE runtime_instance_heads SET generation_high_water=8")
+            refused("runtime_instance_heads")
+            admin.execute("UPDATE runtime_instance_heads SET generation_high_water=9")
+            admin.execute("UPDATE engine_instances SET last_fencing_token=6")
+            refused("engine_instances")
+            admin.execute("UPDATE engine_instances SET last_fencing_token=7")
+            admin.execute("UPDATE coordination_claim_buckets SET version=version + 1")
+            refused("coordination_claim_buckets")
+            admin.execute("UPDATE coordination_claim_buckets SET version=version - 1")
+            assert restore_content(verify) == 0
+            assert json.loads(capsys.readouterr().out)["verified_rows"] == counts
+
+            admin.execute("ALTER TABLE resource_pools ENABLE ROW LEVEL SECURITY")
+            assert restore_content(verify) == 1
+            restricted = capsys.readouterr()
+            assert not restricted.out
+            assert "Unable to verify the restore database" in restricted.err
+        finally:
+            admin.execute(sql.SQL("DROP OWNED BY {}").format(role))
+            admin.execute(sql.SQL("DROP ROLE {}").format(role))

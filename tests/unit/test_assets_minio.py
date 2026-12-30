@@ -17,6 +17,7 @@ from urllib3 import PoolManager
 from speechnexus_backend.speech.domain.assets import AssetError, hash_bytes
 from speechnexus_backend.speech.infrastructure.assets_minio import (
     MinioAssetObjects,
+    StorageWitness,
     _FixedOriginHTTP,
 )
 from tests.unit.test_assets import PROOF, WRITING
@@ -76,6 +77,34 @@ def test_storage_endpoint_is_explicit_origin_only(endpoint: str) -> None:
 def test_storage_requires_explicit_credentials() -> None:
     with pytest.raises(ValueError):
         MinioAssetObjects("https://example.test", "bucket-test", "", "")
+
+
+@pytest.mark.parametrize("failure", [None, "missing", "version", "digest"])
+def test_restore_witness_requires_the_pinned_version_and_bytes(
+    monkeypatch: pytest.MonkeyPatch, failure: str | None
+) -> None:
+    objects, client = storage(monkeypatch)
+    witness = StorageWitness("ops/backup/snapshot", "version-1", len(BODY), hash_bytes(BODY))
+    response = Mock(
+        status=200,
+        headers={
+            "content-length": str(len(BODY)),
+            "x-amz-version-id": "other-version" if failure == "version" else witness.version_id,
+        },
+    )
+    response.read.return_value = bytes(len(BODY)) if failure == "digest" else BODY
+    client.get_object.return_value = response
+    if failure == "missing":
+        client.get_object.side_effect = missing()
+
+    assert objects.matches_restore_witness(witness) == (failure is None)
+    client.get_object.assert_called_once_with(
+        "test-bucket", witness.object_key, version_id=witness.version_id
+    )
+    client.remove_object.assert_not_called()
+    if failure != "missing":
+        response.close.assert_called_once()
+        response.release_conn.assert_called_once()
 
 
 def test_versioning_and_verified_single_original_put(monkeypatch: pytest.MonkeyPatch) -> None:

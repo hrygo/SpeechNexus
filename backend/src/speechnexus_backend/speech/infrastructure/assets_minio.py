@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, BinaryIO
@@ -16,18 +15,24 @@ from minio.error import S3Error
 from urllib3.response import BaseHTTPResponse
 from urllib3.util import Retry, Timeout
 
+from speechnexus_backend.restore_storage import (
+    StorageWitness as StorageWitness,
+)
+from speechnexus_backend.restore_storage import (
+    storage_namespace_digest as storage_namespace_digest,
+)
+from speechnexus_backend.restore_storage import (
+    storage_origin as _origin,
+)
+from speechnexus_backend.restore_storage import (
+    storage_witness_matches as storage_witness_matches,
+)
 from speechnexus_backend.speech.domain.assets import (
     MAX_ASSET_BYTES,
     AssetError,
     AssetRecord,
     VerifiedObject,
-    hash_bytes,
 )
-
-
-def _origin(url: str) -> tuple[str, str | None, int]:
-    parsed = urlsplit(url)
-    return parsed.scheme, parsed.hostname, parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
 class _FixedOriginHTTP(urllib3.PoolManager):
@@ -79,6 +84,7 @@ class MinioAssetObjects:
             raise ValueError("Configure an explicit object endpoint and credentials")
         self._bucket = bucket
         self._http = _FixedOriginHTTP(endpoint)
+        self._namespace_digest = storage_namespace_digest(endpoint, bucket)
         self._client = Minio(
             parsed.netloc,
             access_key=access_key,
@@ -90,11 +96,7 @@ class MinioAssetObjects:
 
     @property
     def namespace_digest(self) -> str:
-        # Credentials may rotate; origin and bucket identify the immutable
-        # logical object namespace. Normalize root slash, host and default port.
-        return hash_bytes(
-            json.dumps([*self._http._origin, self._bucket], separators=(",", ":")).encode()
-        )
+        return self._namespace_digest
 
     def close(self) -> None:
         self._http.clear()
@@ -228,3 +230,24 @@ class MinioAssetObjects:
         except Exception:
             raise AssetError("asset_cleanup_unconfirmed") from None
         raise AssetError("asset_cleanup_unconfirmed")
+
+    def matches_restore_witness(self, witness: StorageWitness) -> bool:
+        return storage_witness_matches(self._client, self._bucket, witness)
+
+    def verify_restored_version(self, asset: AssetRecord, proof: VerifiedObject) -> bool:
+        """Prove absence or verify the original upload on the restored bucket."""
+        if asset.status != "deleted":
+            raise AssetError("asset_cleanup_unconfirmed")
+        proof.require_original(asset)
+        self.check_writes_available()
+        try:
+            self._verify(asset, proof.version_id)
+        except S3Error as error:
+            if error.code in ("NoSuchKey", "NoSuchObject", "NoSuchVersion"):
+                return False
+            raise AssetError("asset_cleanup_unconfirmed") from None
+        except AssetError:
+            raise
+        except Exception:
+            raise AssetError("asset_cleanup_unconfirmed") from None
+        return True

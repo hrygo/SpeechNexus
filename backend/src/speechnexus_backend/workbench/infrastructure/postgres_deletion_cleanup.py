@@ -27,6 +27,7 @@ from speechnexus_backend.workbench.infrastructure.postgres_deletions import (
 )
 from speechnexus_backend.workbench.infrastructure.postgres_owned_deletions import (
     PostgresOwnedDeletionCatalog,
+    accepted_project_prefixes,
 )
 from speechnexus_backend.workbench.infrastructure.postgres_versions import (
     PostgresVersionUnitOfWork,
@@ -143,24 +144,21 @@ class PostgresDeletionCleanup:
 
     async def _object_prefixes(self, deletion_id: str, project_id: str) -> tuple[str, ...]:
         """Recover exactly the prefixes pinned before the owned rows were erased."""
-        prefixes = {project_object_prefix(project_id)}
-        if self._owned is not None:
-            async with self._uow.transaction() as base:
-                assert isinstance(base, _Session)
-                pending = await base._one(
-                    _Pending,
-                    "SELECT r.workspace_id,r.plan_id,r.plan_digest,o.completed_at,"
-                    "o.objects_erased_at FROM {s}.deletion_records r "
-                    "JOIN {s}.deletion_outbox o ON o.deletion_id=r.id WHERE r.id=?",
-                    (deletion_id,),
-                )
-                if pending is None:
-                    raise ValueError("accepted deletion evidence missing")
-                content = await self._owned.stored(base, pending.workspace_id, pending.plan_id)
-                if content is None or content.get("project_id") != project_id:
-                    raise ValueError("accepted owned deletion snapshot missing")
-                prefixes.update(content["object_prefixes"])
-        return tuple(sorted(prefixes))
+        if self._owned is None:
+            return (project_object_prefix(project_id),)
+        async with self._uow.transaction() as base:
+            assert isinstance(base, _Session)
+            pending = await base._one(
+                _Pending,
+                "SELECT r.workspace_id,r.plan_id,r.plan_digest,o.completed_at,"
+                "o.objects_erased_at FROM {s}.deletion_records r "
+                "JOIN {s}.deletion_outbox o ON o.deletion_id=r.id WHERE r.id=?",
+                (deletion_id,),
+            )
+            if pending is None:
+                raise ValueError("accepted deletion evidence missing")
+            content = await self._owned.stored(base, pending.workspace_id, pending.plan_id)
+        return accepted_project_prefixes(project_id, content)
 
     async def _record_objects_erased(self, deletion_id: str) -> None:
         """Publish the object half after the sweep, outside the row transaction."""

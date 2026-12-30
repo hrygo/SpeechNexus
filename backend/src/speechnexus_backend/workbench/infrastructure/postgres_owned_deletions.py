@@ -19,6 +19,26 @@ from speechnexus_backend.workbench.infrastructure.postgres_versions import _Sess
 from speechnexus_portable_sql.vendor import dict_row
 
 
+def _owned_object_prefixes(
+    project_id: str, assets: list[dict[str, Any]], exports: list[dict[str, Any]]
+) -> list[str]:
+    prefixes = {project_object_prefix(project_id)} if assets or exports else set()
+    prefixes.update(
+        project_object_prefix(row["book_id"]) + project_object_prefix(row["id"]) for row in exports
+    )
+    return sorted(prefixes)
+
+
+def accepted_project_prefixes(project_id: str, snapshot: dict[str, Any] | None) -> tuple[str, ...]:
+    """Use the same owned and legacy export scope for cleanup and recovery."""
+    if snapshot is None or snapshot.get("project_id") != project_id:
+        raise ValueError("accepted owned deletion snapshot missing")
+    prefixes = _owned_object_prefixes(project_id, snapshot["assets"], snapshot["exports"])
+    if snapshot.get("object_prefixes") != prefixes:
+        raise ValueError("accepted object prefixes differ from the owned deletion snapshot")
+    return tuple(sorted({project_object_prefix(project_id), *prefixes}))
+
+
 @dataclass(frozen=True)
 class OwnedDeletionSnapshot:
     dependencies: tuple[DeletionDependency, ...]
@@ -136,8 +156,6 @@ class PostgresOwnedDeletionCatalog:
                     "blocks",
                 )
             )
-        prefixes = [project_object_prefix(project_id)] if assets or exports else []
-        prefixes.extend(f"{row['book_id']}/{row['id']}/" for row in exports)
         content = {
             "project_id": project_id,
             "books": books,
@@ -148,7 +166,7 @@ class PostgresOwnedDeletionCatalog:
             "assets": assets,
             "references": references,
             "pending_write": pending,
-            "object_prefixes": sorted(set(prefixes)),
+            "object_prefixes": _owned_object_prefixes(project_id, assets, exports),
         }
         return OwnedDeletionSnapshot(tuple(dependencies), content)
 

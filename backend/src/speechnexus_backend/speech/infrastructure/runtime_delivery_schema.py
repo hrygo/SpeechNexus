@@ -40,7 +40,7 @@ ADOPT_RUNTIME_DELIVERIES_SQL = """INSERT INTO runtime_intent_deliveries
     (event_id, delivery_phase, created_at_us, updated_at_us, last_failure_code)
     SELECT o.event_id, 'unknown', stamp.now_us, stamp.now_us, 'legacy_adoption_required'
     FROM coordination_outbox AS o CROSS JOIN (SELECT ? AS now_us) AS stamp
-    WHERE o.event_kind = 'runtime' AND o.delivered_at_us IS NULL"""
+    WHERE o.event_kind = 'runtime' AND o.delivered_at IS NULL"""
 
 
 def runtime_delivery_grants(schema: str, role: str) -> tuple[str, ...]:
@@ -48,7 +48,7 @@ def runtime_delivery_grants(schema: str, role: str) -> tuple[str, ...]:
     schema, role = checked_sql_name(schema), checked_sql_name(role)
     tables = {
         "coordination_outbox": (
-            "event_id event_digest delivered_at_us event_kind target_node_id intent_id"
+            "event_id event_digest delivered_at event_kind target_node_id intent_id"
         ),
         "runtime_instance_intents": (
             "target_node_id intent_id instance_id instance_generation action request_digest "
@@ -69,7 +69,7 @@ def runtime_delivery_grants(schema: str, role: str) -> tuple[str, ...]:
             "GRANT UPDATE (delivery_phase, claim_holder_id, claim_expires_at_us, "
             "next_attempt_at_us, submission_started_at_us, acknowledged_at_us, last_failure_code, "
             f'updated_at_us, version) ON "{schema}".runtime_intent_deliveries TO "{role}"',
-            f'GRANT UPDATE (delivered_at_us) ON "{schema}".coordination_outbox TO "{role}"',
+            f'GRANT UPDATE (delivered_at) ON "{schema}".coordination_outbox TO "{role}"',
         )
     )
     return tuple(statements)

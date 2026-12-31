@@ -687,7 +687,7 @@ def test_parallel_workers_claim_once_without_redis(database: Database) -> None:
     with database.transaction() as tx:
         assert tx.one("SELECT claim_version FROM coordination_jobs")["claim_version"] == 1
         # Persistent outbox polling finds the work without any wakeup notification.
-        assert len(tx.rows("SELECT * FROM coordination_outbox WHERE delivered_at_us IS NULL")) == 1
+        assert len(tx.rows("SELECT * FROM coordination_outbox WHERE delivered_at IS NULL")) == 1
 
 
 def _interleave(

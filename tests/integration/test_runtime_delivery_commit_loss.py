@@ -22,6 +22,7 @@ from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
 from speechnexus_backend.speech.infrastructure.runtime_delivery_postgres import (
     PostgresRuntimeDelivery,
 )
+from speechnexus_portable_sql.claims import utc_from_epoch_us
 
 pytestmark = pytest.mark.integration
 
@@ -77,11 +78,14 @@ def test_actual_commit_reply_loss_preserves_the_phase_without_automatic_reexecut
     outbox = db.query("SELECT * FROM coordination_outbox WHERE event_kind='runtime'")[0]
     if stage == "ack":
         assert record["delivery_phase"] == "acknowledged"
-        assert record["acknowledged_at_us"] == outbox["delivered_at_us"]
+        assert (
+            utc_from_epoch_us(record["acknowledged_at_us"], field="delivered_at")
+            == outbox["delivered_at"]
+        )
         assert delivery.port.claim(CLAIM).outcome == "empty"
     else:
         assert record["delivery_phase"] == ("unsent" if stage == "claim" else "unknown")
-        assert outbox["delivered_at_us"] is None
+        assert outbox["delivered_at"] is None
         db.query("UPDATE runtime_intent_deliveries SET claim_expires_at_us=1")
         recovered = delivery.ticket()
         assert recovered.phase == ("unsent" if stage == "claim" else "unknown")
@@ -127,10 +131,10 @@ def test_failure_between_the_two_ack_writes_rolls_back_the_outbox_and_ledger(
                 "UPDATE runtime_intent_deliveries SET delivery_phase='acknowledged'"
             ):
                 self.raw.execute(
-                    "SELECT delivered_at_us FROM coordination_outbox WHERE event_id=%s",
+                    "SELECT delivered_at FROM coordination_outbox WHERE event_id=%s",
                     (owned_ticket.event_id,),
                 )
-                assert self.raw.fetchall()[0]["delivered_at_us"] is not None
+                assert self.raw.fetchall()[0]["delivered_at"] is not None
                 attempts.append("outbox_written_before_failure")
                 raise ValueError("Synthetic failure before private acknowledgement")
             return self.raw.execute(query, parameters)
@@ -154,6 +158,6 @@ def test_failure_between_the_two_ack_writes_rolls_back_the_outbox_and_ledger(
     db = delivery.runtime.foundation.database
     row = db.query("SELECT * FROM runtime_intent_deliveries")[0]
     event = db.query("SELECT * FROM coordination_outbox WHERE event_kind='runtime'")[0]
-    assert event["delivered_at_us"] is None
+    assert event["delivered_at"] is None
     assert row["delivery_phase"] == "unknown" and row["acknowledged_at_us"] is None
     assert delivery.physical() == physical

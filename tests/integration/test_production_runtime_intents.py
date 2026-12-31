@@ -164,7 +164,7 @@ def test_prepare_pins_full_plan_peak_and_outbox_atomically(
     assert private["plan"]["qualification_digest"] == PLAN.qualification_digest
     event = db.query("SELECT * FROM coordination_outbox")[0]
     assert event["job_id"] is None and event["target_node_id"] == REQUEST.binding.target_node_id
-    assert event["intent_id"] == REQUEST.intent_id and event["delivered_at_us"] is None
+    assert event["intent_id"] == REQUEST.intent_id and event["delivered_at"] is None
     assert event["event_digest"] == prepare_request(REQUEST).request_digest
     snapshot = runtime.snapshot()
     # Replay is original fact recovery even after authority/defaults have changed.

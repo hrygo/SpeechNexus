@@ -74,7 +74,7 @@ SPEECH_UPDATES = {
     # `claim_expires_at_us` 已在 0070 退役,它不再出现在这条声明面上——授予一个不存在的列
     # 只会让 `GRANT` 以 42703 失败。
     "coordination_jobs": "claim_owner_id claim_expires_at claim_version job_state",
-    "coordination_outbox": "delivered_at_us",
+    "coordination_outbox": "delivered_at",
     "runtime_intent_deliveries": "",
     CLAIM_BUCKET_TABLE: " ".join(CLAIM_BUCKET_UPDATE_COLUMNS),
 }

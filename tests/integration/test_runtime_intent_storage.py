@@ -54,7 +54,8 @@ def test_job_and_runtime_events_have_separate_valid_targets(foundation: Foundati
             EVENT_SQL, ("event-runtime", DIGEST, "runtime", None, "host-test", "runtime-test")
         )
         cursor.execute(
-            "UPDATE coordination_outbox SET delivered_at_us = 1 WHERE event_id = 'event-runtime'"
+            "UPDATE coordination_outbox SET delivered_at = CURRENT_TIMESTAMP(6) "
+            "WHERE event_id = 'event-runtime'"
         )
         assert cursor.rowcount == 1
     assert db.counts() == (1, 2)
@@ -181,7 +182,7 @@ def test_0005_failure_rolls_back_then_upgrade_preserves_legacy_rows_and_grants(
     ).fetchone()
     column_acl_sql = (
         "SELECT attname, attacl FROM pg_attribute WHERE attrelid = 'coordination_outbox'::regclass "
-        "AND attname IN ('event_id', 'job_id', 'event_digest', 'delivered_at_us') ORDER BY attname"
+        "AND attname IN ('event_id', 'job_id', 'event_digest') ORDER BY attname"
     )
     column_acl = sandbox.admin.execute(column_acl_sql).fetchall()
     sandbox.admin.execute("ALTER TABLE coordination_outbox ADD COLUMN event_kind VARCHAR(16)")

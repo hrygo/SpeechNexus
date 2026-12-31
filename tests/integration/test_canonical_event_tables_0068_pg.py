@@ -223,7 +223,8 @@ def test_0068_creates_the_canonical_event_table(sandbox: Sandbox) -> None:
 
 
 def test_0068_adds_delivered_at_and_keeps_the_draft_column(sandbox: Sandbox) -> None:
-    _upgrade(sandbox)
+    # 0094 单向退役了 delivered_at_us;本用例钉 0068 自身的加法步骤,随后在 head 上确认退役完成。
+    _upgrade(sandbox, REVISION)
 
     delivered_at = [
         (row[0], row[1], row[2], row[5])
@@ -232,13 +233,21 @@ def test_0068_adds_delivered_at_and_keeps_the_draft_column(sandbox: Sandbox) -> 
     ]
     assert delivered_at == [EXPECTED_DELIVERED_AT]
 
-    # 加法:草案列仍在,形状不变。它仍有读者,删列是写者切换之后的单向步骤。
+    # 加法:在 0068 处草案列仍在,形状不变;写者切换之后的 0094 才单向删列。
     draft = [
         (row[0], row[1], row[2])
         for row in _columns(sandbox, OUTBOX_TABLE)
         if row[0] == "delivered_at_us"
     ]
     assert draft == [("delivered_at_us", "bigint", "YES")]
+
+    _upgrade(sandbox)
+    assert [
+        (row[0], row[1], row[2], row[5])
+        for row in _columns(sandbox, OUTBOX_TABLE)
+        if row[0] == OUTBOX_DELIVERED_AT_COLUMN
+    ] == [EXPECTED_DELIVERED_AT]
+    assert "delivered_at_us" not in {row[0] for row in _columns(sandbox, OUTBOX_TABLE)}
 
 
 def test_0068_re_entry_repairs_nothing_and_keeps_existing_events(sandbox: Sandbox) -> None:
@@ -313,7 +322,8 @@ def test_0068_downgrade_only_removes_what_it_added(sandbox: Sandbox) -> None:
 
 
 def test_0068_grants_only_the_declared_event_surface(sandbox: Sandbox) -> None:
-    _upgrade(sandbox)
+    # 在 0068 的 schema 上核验列级授权边界(含仍存在的草案列 delivered_at_us 不被授予)。
+    _upgrade(sandbox, REVISION)
     role = f"{sandbox.schema}_events"
     sandbox.admin.execute(f'CREATE ROLE "{role}"')
 

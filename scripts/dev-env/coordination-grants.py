@@ -40,7 +40,7 @@ SPEECH_UPDATES = {
         "quarantine_observed_at_us quarantine_reason_code version"
     ),
     "coordination_jobs": "claim_owner_id claim_expires_at claim_version job_state",
-    "coordination_outbox": "delivered_at_us",
+    "coordination_outbox": "delivered_at",
     "coordination_claim_buckets": "claim_owner_id lease_until version",
 }
 GATEWAY_UPDATES = {

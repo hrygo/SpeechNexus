@@ -15,8 +15,8 @@ bucket fence ``FOR UPDATE``, then touches ``coordination_jobs``, and the state s
 always takes the ``coordination_jobs`` row lock before the public ``speech_jobs`` row it
 projects. Cancellation acceptance takes that same Job row first and closes its
 ``job_state`` before it writes the fence, which is why a Job whose cancellation was
-accepted can no longer win the claim CAS. No ``SKIP LOCKED`` and no vendor error branch
-are involved.
+accepted can no longer win the claim CAS. No skip-locked row locking and no vendor error
+branch are involved.
 
 ``_mark_running`` (S1b), ``_record_progress`` and ``_finish`` (S1) also append the
 canonical ``job_events`` row for the same fact in the same transaction (cutover stages

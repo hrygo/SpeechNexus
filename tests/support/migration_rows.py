@@ -22,6 +22,7 @@ from typing import Any
 #: 退役列,按表分组。只允许登记「升级后按设计不再存在」的列。
 RETIRED_COLUMNS: dict[str, frozenset[str]] = {
     "coordination_jobs": frozenset({"claim_expires_at_us"}),
+    "coordination_outbox": frozenset({"delivered_at_us"}),
 }
 
 

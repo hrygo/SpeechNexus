@@ -28,7 +28,7 @@
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/asr_settlement_schema.py": 2,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/builtin_voice_qualification.py": 1,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/deletion_executions_postgres.py": 1,
-    "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/deletion_plans_postgres.py": 3,
+    "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/deletion_plans_postgres.py": 2,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/job_cancellation_fence.py": 2,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/job_dispatch_postgres.py": 1,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/public_job_admission.py": 1,

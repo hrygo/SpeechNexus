@@ -78,9 +78,9 @@
           "source": "event_digest"
         },
         "delivered_at": {
-          "kind": "convert",
+          "kind": "derive",
           "source": "delivered_at_us",
-          "rule": "epoch microseconds -> UTC TIMESTAMP(6); NULL 保持 NULL"
+          "rule": "草案 epoch 列已由 0094 退役,head 上这一列由投递 ACK 路径直接写入(utc_from_epoch_us);epoch microseconds -> UTC TIMESTAMP(6) 且 NULL 保持 NULL 的换算只保留在外部草案库的搬迁路径与 0094 的存量回填里"
         }
       },
       "anchor": {

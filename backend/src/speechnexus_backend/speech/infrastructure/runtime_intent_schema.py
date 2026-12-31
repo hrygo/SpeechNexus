@@ -27,5 +27,5 @@ RUNTIME_INTENT_DDL: tuple[str, ...] = (
         ADD CONSTRAINT outbox_runtime_target FOREIGN KEY (target_node_id, intent_id)
             REFERENCES runtime_instance_intents (target_node_id, intent_id)""",
     """CREATE INDEX idx_outbox_pending_kind
-        ON coordination_outbox (event_kind, delivered_at_us, event_id)""",
+        ON coordination_outbox (event_kind, delivered_at, event_id)""",
 )

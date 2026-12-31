@@ -3,7 +3,7 @@
 遵循 ADR 0016 / ADR 0017 与 WS-1 契约:
 
 1. 底层物理连接保持 `autocommit=True`,借出前先核验目标 `role` 属于池白名单 `allowed_roles`,
-   随后在同一 `psycopg3` pipeline 批次内发送 `BEGIN [READ ONLY]` 与
+   随后在同一 `psycopg3` pipeline 批次内发送 `BEGIN [ISOLATION LEVEL ...] [READ ONLY]` 与
    `SELECT pg_catalog.set_config('role', ..., true),`
    `pg_catalog.set_config('statement_timeout', ..., true)`,
    以 1 次网络往返进入事务并立即校验返回的生效角色与 `INTRANS` 状态。
@@ -49,11 +49,17 @@ except ModuleNotFoundError:  # pragma: no cover - CI stdlib-only Guards job
 
 __all__ = [
     "PsycopgRoleScopedPool",
+    "RoleIsolationLevel",
     "RoleScopeClosedError",
     "RoleScopedTransaction",
     "UnscopedRoleError",
     "create_role_scoped_pool",
 ]
+
+type RoleIsolationLevel = Literal["READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"]
+_ALLOWED_ISOLATION_LEVELS: frozenset[str] = frozenset(
+    {"READ COMMITTED", "REPEATABLE READ", "SERIALIZABLE"}
+)
 
 _ROLE_IDENTIFIER = re.compile(r"\A[a-z][a-z0-9_]{1,62}\Z")
 _SCHEMA_IDENTIFIER = re.compile(r"\A[a-z][a-z0-9_]{2,62}\Z")
@@ -784,7 +790,7 @@ def _validate_allowed_roles(allowed_roles: Iterable[str]) -> frozenset[str]:
 class PsycopgRoleScopedPool:
     """基于 `SET LOCAL ROLE` 与 1-RTT pipeline 的单事务角色多路复用连接池。"""
 
-    __slots__ = ("_allowed_roles", "_pool")
+    __slots__ = ("_allowed_roles", "_closed", "_pool")
 
     def __init__(
         self,
@@ -794,16 +800,23 @@ class PsycopgRoleScopedPool:
     ) -> None:
         self._pool = pool
         self._allowed_roles = _validate_allowed_roles(allowed_roles)
+        self._closed = False
 
     @property
     def allowed_roles(self) -> frozenset[str]:
         return self._allowed_roles
 
+    @property
+    def closed(self) -> bool:
+        return bool(getattr(self._pool, "closed", self._closed))
+
     def open(self) -> None:
         self._pool.open()
+        self._closed = False
 
     def close(self) -> None:
         self._pool.close()
+        self._closed = True
 
     def _enter_role_transaction(
         self,
@@ -812,6 +825,7 @@ class PsycopgRoleScopedPool:
         role: str,
         read_only: bool,
         statement_timeout_ms: int,
+        isolation_level: RoleIsolationLevel | None = None,
     ) -> None:
         if (
             not bool(getattr(connection, "autocommit", False))
@@ -821,7 +835,12 @@ class PsycopgRoleScopedPool:
             if bool(getattr(connection, "closed", False)) or _tx_status_name(connection) != "IDLE":
                 raise PoolUnavailableError("borrowed connection could not be reset to IDLE")
 
-        begin_sql = "BEGIN READ ONLY" if read_only else "BEGIN"
+        begin_parts = ["BEGIN"]
+        if isolation_level is not None:
+            begin_parts.append(f"ISOLATION LEVEL {isolation_level}")
+        if read_only:
+            begin_parts.append("READ ONLY")
+        begin_sql = " ".join(begin_parts)
         config_sql = (
             "SELECT pg_catalog.set_config('role', %s, true), "
             "pg_catalog.set_config('statement_timeout', %s, true)"
@@ -866,6 +885,7 @@ class PsycopgRoleScopedPool:
         *,
         read_only: bool = False,
         statement_timeout_ms: int = 3000,
+        isolation_level: RoleIsolationLevel | None = None,
         timeout: float | None = None,
     ) -> Iterator[RoleScopedTransaction]:
         if not isinstance(role, str) or role not in self._allowed_roles:
@@ -876,6 +896,8 @@ class PsycopgRoleScopedPool:
             or statement_timeout_ms <= 0
         ):
             raise ContractError("statement_timeout_ms must be a positive integer")
+        if isolation_level is not None and isolation_level not in _ALLOWED_ISOLATION_LEVELS:
+            raise ContractError(f"Unsupported isolation_level: {isolation_level!r}")
 
         from .psycopg_pool_driver import POOL_ERRORS
 
@@ -894,6 +916,7 @@ class PsycopgRoleScopedPool:
                     role=role,
                     read_only=read_only,
                     statement_timeout_ms=statement_timeout_ms,
+                    isolation_level=isolation_level,
                 )
 
                 tx = _ScopedTransaction(connection, role=role, read_only=read_only)

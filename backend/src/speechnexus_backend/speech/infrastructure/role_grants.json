@@ -1,0 +1,8036 @@
+{
+  "schema_version": 1,
+  "carrier_memberships": {
+    "sn_api_mux": [
+      "sn_api",
+      "sn_artifact_reader",
+      "sn_audit_reader",
+      "sn_binding_admin_reader",
+      "sn_binding_defaults_writer",
+      "sn_binding_lifecycle",
+      "sn_binding_list_reader",
+      "sn_binding_writer",
+      "sn_cancellation_debt_reader",
+      "sn_catalog_reader",
+      "sn_job_admission",
+      "sn_job_writer",
+      "sn_model_instance_reader",
+      "sn_profile_writer",
+      "sn_pronunciation_publisher",
+      "sn_pronunciation_reader",
+      "sn_pronunciation_writer",
+      "sn_realtime_session",
+      "sn_resource_pool_reader",
+      "sn_speech_settlement",
+      "sn_voice_publisher",
+      "sn_workspace_writer"
+    ],
+    "sn_realtime_mux": [
+      "sn_realtime_cleanup",
+      "sn_realtime_session"
+    ],
+    "sn_reconciler_mux": [
+      "sn_artifact_retention",
+      "sn_disable_scan",
+      "sn_disable_settle",
+      "sn_managed_readiness_renewal",
+      "sn_realtime_cleanup",
+      "sn_runtime_delivery",
+      "sn_voice_evidence"
+    ]
+  },
+  "roles": {
+    "sn_api": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "quarantine_observed_at_us",
+          "quarantine_reason_code",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "command_deletion_evidence_digest",
+          "command_deletion_job_id",
+          "command_redacted_at_us",
+          "current_attempt_id",
+          "request_document",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_claim_buckets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "claim_owner_id",
+          "lease_until",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [
+          "claim_expires_at",
+          "claim_owner_id",
+          "claim_version",
+          "job_state"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "UPDATE": [
+          "delivered_at"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "base_budget_kind",
+          "held_slots",
+          "instance_state",
+          "last_fencing_token",
+          "quarantine_reason",
+          "quarantined_slots",
+          "ready_at_us",
+          "stopped_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_fencing_barriers": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "node_state",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.output_sample_intervals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.output_stream_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "fencing_token",
+          "owner_expires_at_us",
+          "owner_id",
+          "owner_state",
+          "pool_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "current_generation",
+          "current_prepare_intent_id",
+          "current_stop_intent_id",
+          "generation_high_water",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "error_code",
+          "intent_state",
+          "observation_document",
+          "readiness_document",
+          "stop_evidence_document",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_intent_deliveries": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "delivery_phase",
+          "event_id",
+          "updated_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "document",
+          "instance_generation",
+          "instance_id",
+          "observed_generation",
+          "reason",
+          "void_source",
+          "voided_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asr_settlement": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "gateway_id",
+          "host_node_id",
+          "lease_id",
+          "next_check_at_us",
+          "operation_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_objects": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_references": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_storage_authority": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "asset_state",
+          "error_code",
+          "expiry_polled_at_us",
+          "reconcile_polled_at_us",
+          "upload_phase",
+          "version",
+          "writer_id"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_content_deletions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "blocked_reason",
+          "completed_at_us",
+          "deletion_state",
+          "storage_version_id"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_published_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_tts_cancellation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_tts_settlement": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "abort_reason",
+          "attempt_id",
+          "deadline_at_us",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "target_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "metadata_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.tts_slot_eligible_waiters": {
+        "SELECT": [
+          "deadline_at_us",
+          "operation_id",
+          "pool_id",
+          "queue_order"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.tts_slot_waiters": {
+        "SELECT": [
+          "deadline_at_us",
+          "intent_digest",
+          "operation_id",
+          "pool_id",
+          "queue_order",
+          "realtime_deployment_id",
+          "realtime_session_id"
+        ],
+        "INSERT": [
+          "deadline_at_us",
+          "intent_digest",
+          "operation_id",
+          "pool_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_artifact_reader": {
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_artifact_retention": {
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "artifact_state",
+          "deleted_at_us"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_audit_reader": {
+      "speech.speech_publication_lifecycle_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_binding_admin_reader": {
+      "speech.speech_binding_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_binding_defaults_writer": {
+      "speech.speech_binding_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_defaults": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "latest_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_binding_lifecycle": {
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_asset_references": {
+        "SELECT": [
+          "consumer_id",
+          "consumer_kind",
+          "consumer_revision",
+          "released_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "released_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_disable_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "generated_at_us",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "revision",
+          "revision_id",
+          "updated_at_us"
+        ],
+        "DELETE": true
+      },
+      "speech.speech_publication_lifecycle_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_binding_list_reader": {
+      "speech.speech_binding_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_binding_writer": {
+      "speech.speech_binding_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "latest_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_builtin_source_approver": {
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "expires_at",
+          "native_speaker_id",
+          "source_approval_id",
+          "source_digest",
+          "source_revision",
+          "voice_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_builtin_voice_publisher": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "attempt_id",
+          "budget_released_at_us",
+          "cleanup_state",
+          "fencing_token",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "approved_template_id",
+          "base_budget_kind",
+          "binding_revision_id",
+          "config_digest",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "instance_state",
+          "last_fencing_token",
+          "loading_policy",
+          "management_mode",
+          "manifest_id",
+          "pool_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "fencing_token",
+          "owner_expires_at_us",
+          "owner_id",
+          "owner_state",
+          "pool_id",
+          "pool_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "current_generation",
+          "current_stop_intent_id",
+          "instance_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "attempt_id",
+          "authorization_id",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_publish_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_realtime_probe_observations": {
+        "SELECT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "installation_id",
+          "singleton"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "terminated_at_us",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_cancellation_debt_reader": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "lease_id",
+          "lease_state",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_kind",
+          "execution_stopped",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "accepted_at_us",
+          "job_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_reconciliations": {
+        "SELECT": [
+          "attempts",
+          "job_id",
+          "judged_at_us",
+          "last_outcome",
+          "next_check_at_us",
+          "settled_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "job_id",
+          "state",
+          "updated_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "cleanup_state",
+          "dispatched_at_us",
+          "engine_request_id",
+          "execution_state",
+          "lease_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_catalog_reader": {
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_published_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_published_voice_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_disable_scan": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "attempt_id",
+          "binding_revision_id",
+          "operation_id",
+          "policy_revision_id",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "attempt_id",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state",
+          "operation_id",
+          "pool_id",
+          "stage_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "binding_revision_id",
+          "instance_generation",
+          "instance_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_disable_abort_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_disable_intents": {
+        "SELECT": [
+          "event_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_disable_targets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_lifecycle_events": {
+        "SELECT": [
+          "action",
+          "event_id",
+          "revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "command_digest",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_disable_settle": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "quarantined_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_id",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_gateway": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "claim_version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_abort_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "dispatch_attempt_id",
+          "dispatch_attempts",
+          "dispatch_deadline_at_us",
+          "dispatch_outcome",
+          "dispatch_outcome_at_us",
+          "dispatch_started_at_us",
+          "dispatched_at_us",
+          "next_check_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.gateway_fencing_barriers": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "min_fencing_token",
+          "sealed_evidence_digest",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_asr_segment_terminals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_asr_segments": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_pcm_profiles": {
+        "SELECT": [
+          "channels",
+          "encoding",
+          "input_credit_samples",
+          "lease_id",
+          "max_input_chunk_ms",
+          "max_message_bytes",
+          "max_segment_ms",
+          "max_session_duration_ms",
+          "sample_rate_hz",
+          "stage_role"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_stream_claims": {
+        "SELECT": [
+          "submit_intent_id"
+        ],
+        "INSERT": [
+          "claimed_at_us",
+          "submit_intent_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_profiles": {
+        "SELECT": [
+          "command_digest",
+          "gateway_policy_digest",
+          "input_credit_codepoints",
+          "lease_id",
+          "max_message_bytes",
+          "max_output_audio_ms",
+          "max_session_duration_ms",
+          "output_credit_samples",
+          "sample_rate_hz",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_qualification_profiles": {
+        "SELECT": [
+          "command_digest",
+          "gateway_policy_digest",
+          "input_credit_codepoints",
+          "lease_id",
+          "max_message_bytes",
+          "max_output_audio_ms",
+          "max_session_duration_ms",
+          "output_credit_samples",
+          "sample_rate_hz",
+          "terminal_text_kind",
+          "text_event_digests",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_stream_deliveries": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_text_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_unit_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_unit_terminals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_units": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "policy_digest",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "request_id",
+          "start_sample",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id",
+          "text_seq"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.output_sample_intervals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.output_stream_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "action",
+          "error_code",
+          "instance_generation",
+          "instance_id",
+          "intent_id",
+          "intent_state",
+          "request_digest",
+          "target_node_id",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "binding_id",
+          "revision",
+          "revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "job_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "installation_id",
+          "singleton"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "kind",
+          "mode",
+          "object_id",
+          "revision",
+          "revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "close_mode",
+          "deployment_id",
+          "session_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "admission_request_digest",
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellations": {
+        "SELECT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "cleanup_state",
+          "command_deletion_evidence_digest",
+          "command_deletion_job_id",
+          "command_redacted_at_us",
+          "dispatched_at_us",
+          "engine_request_id",
+          "error_code",
+          "execution_state",
+          "generated_pcm_samples",
+          "request_document",
+          "staging_output_object_key",
+          "staging_result_document",
+          "terminated_at_us",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_gateway_query": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "attempt_id",
+          "binding_revision_id",
+          "operation_id",
+          "policy_revision_id",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "attempt_id",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state",
+          "operation_id",
+          "pool_id",
+          "stage_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "binding_revision_id",
+          "instance_generation",
+          "instance_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_abort_intents": {
+        "SELECT": [
+          "attempt_id",
+          "dispatch_attempts",
+          "dispatch_outcome",
+          "dispatched_at_us",
+          "fencing_token",
+          "operation_id",
+          "reason",
+          "received_at_us",
+          "submit_intent_id",
+          "wait_timeout_ms"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.output_sample_intervals": {
+        "SELECT": [
+          "attempt_id",
+          "operation_id",
+          "output_stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "job_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "installation_id",
+          "singleton"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "command_deletion_evidence_digest",
+          "command_deletion_job_id",
+          "command_digest",
+          "command_redacted_at_us",
+          "deadline_at_us",
+          "dispatched_at_us",
+          "engine_request_id",
+          "error_code",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "output_stream_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "sample_rate_hz",
+          "staging_output_object_key",
+          "staging_result_document",
+          "submit_intent_id",
+          "terminated_at_us",
+          "updated_at_us",
+          "version",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_generation_adoption_reader": {
+      "speech.runtime_generation_adoptions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_generation_adoption_writer": {
+      "speech.runtime_generation_adoptions": {
+        "SELECT": [],
+        "INSERT": [
+          "adopted_at_us",
+          "adopted_generation",
+          "document",
+          "instance_id",
+          "ledger_generation",
+          "node_high_water",
+          "node_last_fencing_token",
+          "operator_id",
+          "previous_stop_evidence"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_job_admission": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "binding_revision_id",
+          "manifest_id",
+          "operation_id",
+          "policy_revision_id",
+          "recipe_digest",
+          "request_digest",
+          "required_stage_ids",
+          "service_class",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "deadline_at_us",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "operation_id",
+          "pool_id",
+          "reserved_cpu_decode_millicores",
+          "reserved_device_memory_bytes",
+          "reserved_host_memory_bytes",
+          "reserved_host_pcm_buffer_bytes",
+          "reserved_scratch_disk_bytes",
+          "reserved_slots",
+          "reserved_unified_physical_memory_bytes",
+          "stage_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_attempt_id",
+          "initial_attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "job_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_seq",
+          "job_id",
+          "occurred_at_us",
+          "state"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_submissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "client_reference",
+          "effective_configuration_json",
+          "execution_revision",
+          "job_id",
+          "progress_total",
+          "progress_unit",
+          "request_id",
+          "submitted_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "error_code",
+          "idempotency_key_digest",
+          "job_id",
+          "kind",
+          "model_id",
+          "request_digest",
+          "result_json",
+          "retry_of_job_id",
+          "state",
+          "status_version",
+          "updated_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "draft_id",
+          "generation_job_id",
+          "input_json",
+          "kind",
+          "revision"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_drafts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "display_name",
+          "draft_id",
+          "generation_job_id",
+          "head_revision",
+          "input_json",
+          "kind",
+          "metadata_revision",
+          "status",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "generation_job_id",
+          "head_revision",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_voice_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_job_dispatch": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "quarantine_observed_at_us",
+          "quarantine_reason_code",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "command_deletion_evidence_digest",
+          "command_deletion_job_id",
+          "command_redacted_at_us",
+          "current_attempt_id",
+          "request_document",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.alembic_version": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_claim_buckets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "claim_owner_id",
+          "lease_until",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [
+          "claim_expires_at",
+          "claim_owner_id",
+          "claim_version",
+          "job_state",
+          "last_event_seq"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "UPDATE": [
+          "delivered_at"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "base_budget_kind",
+          "held_slots",
+          "instance_state",
+          "last_fencing_token",
+          "quarantine_reason",
+          "quarantined_slots",
+          "ready_at_us",
+          "stopped_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_fencing_barriers": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "node_state",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.job_events": {
+        "SELECT": [
+          "event_digest",
+          "event_seq",
+          "job_id",
+          "payload_ref"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_seq",
+          "job_id",
+          "payload_ref"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.output_sample_intervals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.output_stream_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "fencing_token",
+          "owner_expires_at_us",
+          "owner_id",
+          "owner_state",
+          "pool_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "current_generation",
+          "current_prepare_intent_id",
+          "current_stop_intent_id",
+          "generation_high_water",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "error_code",
+          "intent_state",
+          "observation_document",
+          "readiness_document",
+          "stop_evidence_document",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_intent_deliveries": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "delivery_phase",
+          "event_id",
+          "updated_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "document",
+          "instance_generation",
+          "instance_id",
+          "observed_generation",
+          "reason",
+          "void_source",
+          "voided_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "artifact_id",
+          "artifact_kind",
+          "artifact_state",
+          "bytes",
+          "created_at_us",
+          "expires_at_us",
+          "media_type",
+          "object_key",
+          "receipt_id",
+          "sha256",
+          "source_operation_id",
+          "storage_version_id",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "accepted_at_us",
+          "job_id",
+          "request_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_not_submitted": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "observed_at_us",
+          "observer"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_reconciliations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempts",
+          "job_id",
+          "last_outcome",
+          "next_check_at_us",
+          "settled_at_us",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "attempts",
+          "judged_at_us",
+          "last_outcome",
+          "next_check_at_us",
+          "settled_at_us",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "accepted",
+          "attempt_id",
+          "idempotency_key_digest",
+          "job_id",
+          "operation_id",
+          "request_digest",
+          "request_id",
+          "requested_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_seq",
+          "job_id",
+          "kind",
+          "occurred_at_us",
+          "progress_completed",
+          "progress_total",
+          "progress_unit",
+          "state"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_submissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "error_code",
+          "idempotency_key_digest",
+          "job_id",
+          "kind",
+          "model_id",
+          "request_digest",
+          "result_json",
+          "retry_of_job_id",
+          "state",
+          "status_version",
+          "updated_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "error_code",
+          "result_json",
+          "state",
+          "status_version",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "dispatched_at_us",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "updated_at_us",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_job_writer": {
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_attempt_id",
+          "initial_attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "command_deletion_evidence_digest",
+          "command_deletion_job_id",
+          "command_redacted_at_us",
+          "request_document",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_claim_buckets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "claim_owner_id",
+          "lease_until",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [
+          "claim_expires_at",
+          "claim_owner_id",
+          "claim_version",
+          "job_state",
+          "last_event_seq"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "job_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.job_events": {
+        "SELECT": [
+          "event_digest",
+          "event_seq",
+          "job_id",
+          "payload_ref"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_seq",
+          "job_id",
+          "payload_ref"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "artifact_id",
+          "artifact_kind",
+          "artifact_state",
+          "bytes",
+          "created_at_us",
+          "expires_at_us",
+          "media_type",
+          "object_key",
+          "receipt_id",
+          "sha256",
+          "source_operation_id",
+          "storage_version_id",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "artifact_state",
+          "deleted_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_asset_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "asset_id",
+          "asset_version",
+          "event_id",
+          "event_kind",
+          "occurred_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_objects": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_references": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "asset_state",
+          "error_code",
+          "upload_phase",
+          "version",
+          "writer_id"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_content_deletions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "asset_id",
+          "blocked_reason",
+          "created_at_us",
+          "deletion_state",
+          "ledger_id",
+          "reason",
+          "sha256",
+          "storage_version_id"
+        ],
+        "UPDATE": [
+          "blocked_reason",
+          "completed_at_us",
+          "deletion_state",
+          "storage_version_id"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_deletion_ledger": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "cleanup_state",
+          "completed_at",
+          "content_ledger_id",
+          "created_at",
+          "deleted",
+          "error",
+          "id",
+          "idempotency_key_digest",
+          "intent_digest",
+          "plan_digest",
+          "plan_id",
+          "plan_revision",
+          "retained",
+          "status",
+          "target_id",
+          "target_kind",
+          "target_owner",
+          "target_revision",
+          "updated_at",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "cleanup_state",
+          "completed_at",
+          "error",
+          "purge_claimed_at",
+          "status",
+          "updated_at"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_deletion_plans": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "content_snapshot",
+          "created_at",
+          "dependencies",
+          "expires_at",
+          "id",
+          "idempotency_key_digest",
+          "intent_digest",
+          "mode",
+          "plan_digest",
+          "plan_revision",
+          "target_digest",
+          "target_id",
+          "target_kind",
+          "target_owner",
+          "target_revision",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "accepted_at_us",
+          "job_id",
+          "request_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_not_submitted": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "observed_at_us",
+          "observer"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_reconciliations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempts",
+          "job_id",
+          "last_outcome",
+          "next_check_at_us",
+          "settled_at_us",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "attempts",
+          "judged_at_us",
+          "last_outcome",
+          "next_check_at_us",
+          "settled_at_us",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "accepted",
+          "attempt_id",
+          "idempotency_key_digest",
+          "job_id",
+          "operation_id",
+          "request_digest",
+          "request_id",
+          "requested_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_seq",
+          "job_id",
+          "kind",
+          "occurred_at_us",
+          "progress_completed",
+          "progress_total",
+          "progress_unit",
+          "state"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": true
+      },
+      "speech.speech_job_submissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "client_reference",
+          "effective_configuration_json",
+          "execution_revision",
+          "job_id",
+          "progress_total",
+          "progress_unit",
+          "request_id",
+          "submitted_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "error_code",
+          "idempotency_key_digest",
+          "job_id",
+          "kind",
+          "model_id",
+          "request_digest",
+          "result_json",
+          "retry_of_job_id",
+          "state",
+          "status_version",
+          "updated_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "error_code",
+          "result_json",
+          "state",
+          "status_version",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_capability_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "draft_id",
+          "generation_job_id",
+          "input_json",
+          "kind",
+          "revision"
+        ],
+        "UPDATE": [],
+        "DELETE": true
+      },
+      "speech.speech_voice_drafts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "display_name",
+          "draft_id",
+          "generation_job_id",
+          "head_revision",
+          "input_json",
+          "kind",
+          "metadata_revision",
+          "status",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "display_name",
+          "generation_job_id",
+          "head_revision",
+          "metadata_revision",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_voice_metadata_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "draft_id",
+          "key_digest",
+          "request_digest",
+          "result_json"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "metadata_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "cleanup_state",
+          "dispatched_at_us",
+          "execution_state",
+          "operation_id",
+          "updated_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_managed_readiness_renewal": {
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "request_digest",
+          "request_document",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_managed_runtime_budget": {
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "budget_revision_id",
+          "per_slot_cpu_decode_millicores",
+          "per_slot_unified_physical_memory_bytes",
+          "steady_cpu_decode_millicores",
+          "steady_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_budget_revisions": {
+        "SELECT": [
+          "request_digest",
+          "request_document",
+          "revision_id"
+        ],
+        "INSERT": [
+          "instance_generation",
+          "instance_id",
+          "per_slot_cpu_decode_millicores",
+          "per_slot_unified_physical_memory_bytes",
+          "prepare_intent_id",
+          "previous_budget_document",
+          "previous_revision_id",
+          "request_digest",
+          "request_document",
+          "revision_id",
+          "steady_cpu_decode_millicores",
+          "steady_unified_physical_memory_bytes",
+          "target_node_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "voided_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_managed_runtime_intent": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "fencing_token",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state",
+          "reserved_slots"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "target_node_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "approved_template_id",
+          "binding_revision_id",
+          "config_digest",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "instance_state",
+          "last_fencing_token",
+          "loading_policy",
+          "management_mode",
+          "manifest_id",
+          "max_slots",
+          "peak_cpu_decode_millicores",
+          "peak_device_memory_bytes",
+          "peak_host_memory_bytes",
+          "peak_host_pcm_buffer_bytes",
+          "peak_scratch_disk_bytes",
+          "peak_unified_physical_memory_bytes",
+          "per_slot_cpu_decode_millicores",
+          "per_slot_device_memory_bytes",
+          "per_slot_host_memory_bytes",
+          "per_slot_host_pcm_buffer_bytes",
+          "per_slot_scratch_disk_bytes",
+          "per_slot_unified_physical_memory_bytes",
+          "pool_id",
+          "realtime_reserved_slots",
+          "steady_cpu_decode_millicores",
+          "steady_device_memory_bytes",
+          "steady_host_memory_bytes",
+          "steady_host_pcm_buffer_bytes",
+          "steady_scratch_disk_bytes",
+          "steady_unified_physical_memory_bytes"
+        ],
+        "UPDATE": [
+          "instance_state",
+          "last_fencing_token",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.gateway_fencing_barriers": {
+        "SELECT": [
+          "gateway_id",
+          "min_fencing_token",
+          "pool_id",
+          "sealed_evidence_digest"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_generation",
+          "current_prepare_intent_id",
+          "generation_high_water",
+          "instance_id"
+        ],
+        "UPDATE": [
+          "current_generation",
+          "current_prepare_intent_id",
+          "current_stop_intent_id",
+          "generation_high_water",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "action",
+          "instance_generation",
+          "instance_id",
+          "intent_id",
+          "intent_state",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "target_node_id",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_intent_deliveries": {
+        "SELECT": [],
+        "INSERT": [
+          "created_at_us",
+          "delivery_phase",
+          "event_id",
+          "updated_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "execution_state",
+          "lease_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_managed_runtime_prepare": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "base_budget_kind",
+          "instance_state",
+          "quarantine_reason",
+          "ready_at_us",
+          "stopped_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "node_state",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "error_code",
+          "intent_state",
+          "observation_document",
+          "readiness_document",
+          "stop_evidence_document",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_managed_runtime_stop": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "job_id",
+          "target_node_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "base_budget_kind",
+          "instance_state",
+          "quarantine_reason",
+          "stopped_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "node_state",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "error_code",
+          "intent_state",
+          "observation_document",
+          "stop_evidence_document",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_model_instance_reader": {
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_operator_attestation": {
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "approval_id",
+          "binding_revision_id",
+          "expires_at",
+          "facts",
+          "revision",
+          "revision_id",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_profile_writer": {
+      "speech.speech_profile_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "command_state",
+          "error_code",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_profile_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "current_revision",
+          "latest_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_profile_lifecycle_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "key_digest"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_profile_lifecycle_results": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_profile_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "disabled_reason",
+          "retired_at_us",
+          "status"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_profile_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_pronunciation_publisher": {
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "generated_at_us",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "command_state",
+          "error_code",
+          "pronunciation_id",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "latest_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "revision",
+          "revision_id",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_pronunciation_reader": {
+      "speech.speech_pronunciation_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_pronunciation_writer": {
+      "speech.speech_pronunciation_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "command_state",
+          "error_code",
+          "pronunciation_id",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "latest_revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_qualification_admission": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "binding_revision_id",
+          "manifest_id",
+          "operation_id",
+          "policy_revision_id",
+          "recipe_digest",
+          "request_digest",
+          "required_stage_ids",
+          "service_class",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "deadline_at_us",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "operation_id",
+          "pool_id",
+          "reserved_cpu_decode_millicores",
+          "reserved_device_memory_bytes",
+          "reserved_host_memory_bytes",
+          "reserved_host_pcm_buffer_bytes",
+          "reserved_scratch_disk_bytes",
+          "reserved_slots",
+          "reserved_unified_physical_memory_bytes",
+          "stage_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_attempt_id",
+          "initial_attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "job_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_events": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_seq",
+          "job_id",
+          "occurred_at_us",
+          "state"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "job_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_submissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "client_reference",
+          "effective_configuration_json",
+          "execution_revision",
+          "job_id",
+          "progress_total",
+          "progress_unit",
+          "request_id",
+          "submitted_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "error_code",
+          "idempotency_key_digest",
+          "job_id",
+          "kind",
+          "model_id",
+          "request_digest",
+          "result_json",
+          "retry_of_job_id",
+          "state",
+          "status_version",
+          "updated_at_us",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_pronunciation_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_tts_cancellation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_tts_settlement": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "abort_reason",
+          "attempt_id",
+          "deadline_at_us",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "target_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "draft_id",
+          "generation_job_id",
+          "input_json",
+          "kind",
+          "revision"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_drafts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "binding_json",
+          "created_at_us",
+          "display_name",
+          "draft_id",
+          "generation_job_id",
+          "head_revision",
+          "input_json",
+          "kind",
+          "metadata_revision",
+          "status",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "generation_job_id",
+          "head_revision",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_voice_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_qualification_authorizer": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "fencing_token",
+          "owner_expires_at_us",
+          "owner_state",
+          "pool_id",
+          "pool_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "voided_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [],
+        "INSERT": [
+          "probe_authorization_id",
+          "result_intent"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "authorization_id",
+          "intent",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "execution_state",
+          "generated_pcm_samples",
+          "lease_id",
+          "submit_intent_id",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_qualification_reader": {
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_qualification_writer": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "attempt_id",
+          "budget_released_at_us",
+          "cleanup_state",
+          "fencing_token",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "lease_state",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "approved_template_id",
+          "base_budget_kind",
+          "binding_revision_id",
+          "config_digest",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "instance_state",
+          "last_fencing_token",
+          "loading_policy",
+          "management_mode",
+          "manifest_id",
+          "pool_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_qualification_profiles": {
+        "SELECT": [
+          "command_digest",
+          "gateway_policy_digest",
+          "input_credit_codepoints",
+          "lease_id",
+          "max_message_bytes",
+          "max_output_audio_ms",
+          "max_session_duration_ms",
+          "output_credit_samples",
+          "sample_rate_hz",
+          "terminal_text_kind",
+          "text_event_digests",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_units": {
+        "SELECT": [
+          "start_sample",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "fencing_token",
+          "owner_expires_at_us",
+          "owner_id",
+          "owner_state",
+          "pool_id",
+          "pool_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "current_generation",
+          "current_stop_intent_id",
+          "instance_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "approval_id",
+          "binding_revision_id",
+          "expires_at",
+          "facts",
+          "revision",
+          "revision_id",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "attempt_id",
+          "authorization_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "authorization_id",
+          "intent",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_realtime_probe_observations": {
+        "SELECT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "expires_at",
+          "native_speaker_id",
+          "source_approval_id",
+          "source_digest",
+          "source_revision",
+          "voice_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "close_mode",
+          "deployment_id",
+          "session_id",
+          "settled_at"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "admission_request_digest",
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "command_digest",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "terminated_at_us",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_quarantine_release": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_quarantine_releases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "quarantined_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "pool_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_fences": {
+        "SELECT": [
+          "accepted_at_us",
+          "job_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_job_cancellation_reconciliations": {
+        "SELECT": [
+          "job_id",
+          "settled_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "job_id",
+          "state"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "dispatched_at_us",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "recorded_at_us",
+          "submit_intent_id",
+          "terminated_at_us",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "cleanup_state",
+          "execution_state",
+          "terminated_at_us",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_readiness_void_reader": {
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_readiness_void_writer": {
+      "speech.runtime_readiness_voids": {
+        "SELECT": [],
+        "INSERT": [
+          "document",
+          "instance_generation",
+          "instance_id",
+          "observed_generation",
+          "reason",
+          "void_source",
+          "voided_at_us"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_realtime_cleanup": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "quarantined_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_id",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "pool_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_deferred_tts": {
+        "SELECT": [
+          "child_session_id",
+          "deployment_id",
+          "parent_session_id",
+          "start_digest",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "close_mode",
+          "close_source",
+          "deployment_id",
+          "requested_at",
+          "session_id"
+        ],
+        "UPDATE": [
+          "close_mode",
+          "close_source",
+          "settled_at"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_sessions": {
+        "SELECT": [
+          "closed_at",
+          "command",
+          "created_at",
+          "deployment_id",
+          "effective_configuration",
+          "expires_at",
+          "limits",
+          "session_id",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "closed_at"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellations": {
+        "SELECT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "requested_at",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_realtime_qualification_observer": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "attempt_id",
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_id",
+          "lease_state",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_qualification_profiles": {
+        "SELECT": [
+          "command_digest",
+          "gateway_policy_digest",
+          "input_credit_codepoints",
+          "lease_id",
+          "max_message_bytes",
+          "max_output_audio_ms",
+          "max_session_duration_ms",
+          "output_credit_samples",
+          "sample_rate_hz",
+          "terminal_text_kind",
+          "text_event_digests",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_units": {
+        "SELECT": [
+          "start_sample",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "attempt_id",
+          "authorization_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "authorization_id",
+          "intent",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_realtime_probe_observations": {
+        "SELECT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "installation_id",
+          "singleton"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "close_mode",
+          "deployment_id",
+          "session_id",
+          "settled_at"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "admission_request_digest",
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "command_digest",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "terminated_at_us",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_realtime_qualification_probe": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "binding_revision_id",
+          "manifest_id",
+          "operation_id",
+          "policy_revision_id",
+          "recipe_digest",
+          "request_digest",
+          "required_stage_ids",
+          "service_class",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "deadline_at_us",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "operation_id",
+          "pool_id",
+          "reserved_cpu_decode_millicores",
+          "reserved_device_memory_bytes",
+          "reserved_host_memory_bytes",
+          "reserved_host_pcm_buffer_bytes",
+          "reserved_scratch_disk_bytes",
+          "reserved_slots",
+          "reserved_unified_physical_memory_bytes",
+          "stage_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_attempt_id",
+          "initial_attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "job_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_asr_segments": {
+        "SELECT": [
+          "recorded_at_us",
+          "segment_seq",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_stream_claims": {
+        "SELECT": [
+          "claimed_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_units": {
+        "SELECT": [
+          "recorded_at_us",
+          "start_sample",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "approval_id",
+          "binding_revision_id",
+          "expires_at",
+          "facts",
+          "revision",
+          "revision_id",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "attestation_id",
+          "expires_at_us",
+          "observed_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "authorization_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "attestation_id",
+          "probe_authorization_id",
+          "revision",
+          "source_kind",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "approval_id",
+          "binding_revision_id",
+          "document",
+          "native_speaker_id",
+          "revision",
+          "revision_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_realtime_probe_observations": {
+        "SELECT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "approval_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_profile_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_profile_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_published_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "close_mode",
+          "close_source",
+          "deployment_id",
+          "requested_at",
+          "session_id"
+        ],
+        "UPDATE": [
+          "close_mode",
+          "close_source"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "admission_request_digest",
+          "admitted_at",
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_receipts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "deployment_id",
+          "key_digest",
+          "operation",
+          "request_digest",
+          "result_closed_at",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_sessions": {
+        "SELECT": [
+          "closed_at",
+          "command",
+          "created_at",
+          "deployment_id",
+          "effective_configuration",
+          "expires_at",
+          "limits",
+          "session_id",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "command",
+          "created_at",
+          "deployment_id",
+          "effective_configuration",
+          "expires_at",
+          "limits",
+          "request",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "closed_at"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellation_receipts": {
+        "SELECT": [
+          "accepted",
+          "deployment_id",
+          "key_digest",
+          "requested_at",
+          "result_cleanup_state",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "accepted",
+          "deployment_id",
+          "key_digest",
+          "requested_at",
+          "result_cleanup_state",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellations": {
+        "SELECT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "requested_at",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "requested_at",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "display_name"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "command_digest",
+          "dispatched_at_us",
+          "error_code",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "terminated_at_us",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_realtime_session": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "binding_revision_id",
+          "manifest_id",
+          "operation_id",
+          "policy_revision_id",
+          "recipe_digest",
+          "request_digest",
+          "required_stage_ids",
+          "service_class",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "deadline_at_us",
+          "fencing_token",
+          "gateway_id",
+          "host_node_id",
+          "instance_generation",
+          "instance_id",
+          "lease_id",
+          "operation_id",
+          "pool_id",
+          "reserved_cpu_decode_millicores",
+          "reserved_device_memory_bytes",
+          "reserved_host_memory_bytes",
+          "reserved_host_pcm_buffer_bytes",
+          "reserved_scratch_disk_bytes",
+          "reserved_slots",
+          "reserved_unified_physical_memory_bytes",
+          "stage_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.admission_operations": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "current_attempt_id",
+          "initial_attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_requests": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "operation_id",
+          "recorded_at_us",
+          "request_digest",
+          "request_document"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "bucket_no",
+          "due_at",
+          "initial_event_digest",
+          "initial_event_id",
+          "job_id",
+          "operation_id",
+          "request_digest"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "event_digest",
+          "event_id",
+          "job_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "initial_prepare_intent_id",
+          "instance_generation",
+          "instance_id",
+          "previous_receipt_digest",
+          "receipt_document",
+          "renewal_id",
+          "renewal_seq",
+          "target_node_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_asr_segments": {
+        "SELECT": [
+          "recorded_at_us",
+          "segment_seq",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_stream_claims": {
+        "SELECT": [
+          "claimed_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.gateway_realtime_tts_units": {
+        "SELECT": [
+          "recorded_at_us",
+          "start_sample",
+          "stream_epoch",
+          "stream_id",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_publication_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_approvals": {
+        "SELECT": [
+          "approval_id",
+          "binding_revision_id",
+          "expires_at",
+          "facts",
+          "revision",
+          "revision_id",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_operator_attestations": {
+        "SELECT": [
+          "attestation_id",
+          "expires_at_us",
+          "observed_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_admissions": {
+        "SELECT": [
+          "attempt_id",
+          "authorization_id",
+          "operation_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_probe_authorizations": {
+        "SELECT": [
+          "authorization_id",
+          "intent",
+          "source_approval_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualification_provenance": {
+        "SELECT": [
+          "attestation_id",
+          "probe_authorization_id",
+          "revision",
+          "source_kind",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_qualifications": {
+        "SELECT": [
+          "approval_id",
+          "binding_revision_id",
+          "document",
+          "native_speaker_id",
+          "revision",
+          "revision_id",
+          "voice_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_realtime_probe_observations": {
+        "SELECT": [
+          "authorization_id",
+          "evidence",
+          "evidence_digest",
+          "mode",
+          "recorded_at_us",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_revocations": {
+        "SELECT": [
+          "approval_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_approvals": {
+        "SELECT": [
+          "expires_at",
+          "native_speaker_id",
+          "source_approval_id",
+          "source_digest",
+          "source_revision"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_builtin_voice_source_revocations": {
+        "SELECT": [
+          "source_approval_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_profile_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_profile_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_installation": {
+        "SELECT": [
+          "installation_id",
+          "singleton"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_published_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_deferred_tts": {
+        "SELECT": [
+          "child_session_id",
+          "deployment_id",
+          "parent_session_id",
+          "start_digest",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "child_session_id",
+          "deployment_id",
+          "parent_session_id",
+          "start_digest",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_closures": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "close_mode",
+          "close_source",
+          "deployment_id",
+          "requested_at",
+          "session_id"
+        ],
+        "UPDATE": [
+          "close_mode",
+          "close_source"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_connections": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "admission_request_digest",
+          "admitted_at",
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "operation_id",
+          "session_id",
+          "stream_epoch"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_session_receipts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "deployment_id",
+          "key_digest",
+          "operation",
+          "request_digest",
+          "result_closed_at",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_sessions": {
+        "SELECT": [
+          "closed_at",
+          "command",
+          "created_at",
+          "deployment_id",
+          "effective_configuration",
+          "expires_at",
+          "limits",
+          "session_id",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "command",
+          "created_at",
+          "deployment_id",
+          "effective_configuration",
+          "expires_at",
+          "limits",
+          "request",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [
+          "closed_at"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellation_receipts": {
+        "SELECT": [
+          "accepted",
+          "deployment_id",
+          "key_digest",
+          "requested_at",
+          "result_cleanup_state",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "accepted",
+          "deployment_id",
+          "key_digest",
+          "requested_at",
+          "result_cleanup_state",
+          "result_status",
+          "session_id",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_realtime_tts_cancellations": {
+        "SELECT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "requested_at",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "INSERT": [
+          "attempt_id",
+          "connection_id",
+          "deployment_id",
+          "lease_id",
+          "operation_id",
+          "requested_at",
+          "session_id",
+          "stream_epoch",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "display_name"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "command_digest",
+          "dispatched_at_us",
+          "error_code",
+          "execution_state",
+          "generated_pcm_samples",
+          "hard_output_ceiling_samples",
+          "lease_id",
+          "operation_id",
+          "sample_rate_hz",
+          "submit_intent_id",
+          "terminated_at_us",
+          "voice_revision_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.tts_slot_eligible_waiters": {
+        "SELECT": [
+          "deadline_at_us",
+          "operation_id",
+          "pool_id",
+          "queue_order"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.tts_slot_waiters": {
+        "SELECT": [
+          "deadline_at_us",
+          "intent_digest",
+          "operation_id",
+          "pool_id",
+          "queue_order",
+          "realtime_deployment_id",
+          "realtime_session_id"
+        ],
+        "INSERT": [
+          "deadline_at_us",
+          "intent_digest",
+          "operation_id",
+          "pool_id",
+          "realtime_deployment_id",
+          "realtime_session_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_resource_pool_reader": {
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_runtime_delivery": {
+      "speech.coordination_outbox": {
+        "SELECT": [
+          "delivered_at",
+          "event_digest",
+          "event_id",
+          "event_kind",
+          "intent_id",
+          "target_node_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "delivered_at"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "base_budget_kind",
+          "instance_generation",
+          "instance_id",
+          "instance_state"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "current_generation",
+          "current_prepare_intent_id",
+          "current_stop_intent_id",
+          "instance_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_intents": {
+        "SELECT": [
+          "action",
+          "instance_generation",
+          "instance_id",
+          "intent_id",
+          "intent_state",
+          "observation_document",
+          "request_digest",
+          "request_document",
+          "target_node_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_intent_deliveries": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "acknowledged_at_us",
+          "claim_expires_at_us",
+          "claim_holder_id",
+          "delivery_phase",
+          "last_failure_code",
+          "next_attempt_at_us",
+          "submission_started_at_us",
+          "updated_at_us",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_speech_settlement": {
+      "speech.admission_attempts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "quota_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "budget_released_at_us",
+          "cleanup_state",
+          "lease_state",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_slots",
+          "quarantined_slots",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.execution_release_guards": {
+        "SELECT": [
+          "no_dispatch_metadata_absent",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "evidence_digest",
+          "evidence_id",
+          "evidence_kind",
+          "execution_stopped",
+          "observed_at_us",
+          "resources_released",
+          "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_cpu_decode_millicores",
+          "held_device_memory_bytes",
+          "held_host_memory_bytes",
+          "held_host_pcm_buffer_bytes",
+          "held_scratch_disk_bytes",
+          "held_unified_physical_memory_bytes",
+          "quarantined_cpu_decode_millicores",
+          "quarantined_device_memory_bytes",
+          "quarantined_host_memory_bytes",
+          "quarantined_host_pcm_buffer_bytes",
+          "quarantined_scratch_disk_bytes",
+          "quarantined_unified_physical_memory_bytes",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_asr_settlement": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "next_check_at_us",
+          "settled_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_tts_cancellation": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_tts_settlement": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "abort_reason",
+          "next_check_at_us",
+          "settled_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "attempt_id",
+          "cleanup_state",
+          "execution_state",
+          "lease_id",
+          "operation_id",
+          "submit_intent_id",
+          "version"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "held_attempts",
+          "quarantined_attempts",
+          "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_voice_evidence": {
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_objects": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_capability_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_drafts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_voice_publisher": {
+      "speech.coordination_keyed_locks": {
+        "SELECT": [
+          "bucket_no"
+        ],
+        "INSERT": [
+          "bucket_no"
+        ],
+        "UPDATE": [
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_artifacts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_objects": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_asset_references": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_assets": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_catalog_state": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "generated_at_us",
+          "revision"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [
+          "revision",
+          "revision_id",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_capability_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_draft_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_drafts": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [
+          "status"
+        ],
+        "DELETE": false
+      },
+      "speech.speech_voice_publication_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_voice_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "*"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
+    "sn_workspace_writer": {
+      "speech.speech_workspace_commands": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "intent_digest",
+          "key_digest",
+          "operation",
+          "recorded_at_us",
+          "request_id",
+          "result_metadata_revision",
+          "workspace_id"
+        ],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "created_at_us",
+          "display_name",
+          "workspace_id",
+          "workspace_state"
+        ],
+        "UPDATE": [
+          "display_name",
+          "metadata_revision",
+          "workspace_state"
+        ],
+        "DELETE": false
+      }
+    }
+  },
+  "owner_only_columns": {
+    "speech.speech_binding_publish_intents": [
+      "binding_id",
+      "intent",
+      "key_digest",
+      "kind",
+      "original_created",
+      "revision"
+    ]
+  }
+}

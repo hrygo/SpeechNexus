@@ -1,21 +1,29 @@
-"""Runtime composition helpers and single-query batch privilege verification."""
+"""Runtime plane components: batch privilege preflight and multiplexed pool hubs."""
 
 from speechnexus_backend.runtimes.batch_privilege_verifier import (
-    ALLOWED_MUX_ROLES,
-    HIGH_SENSITIVITY_DEDICATED_ROLES,
+    API_READ_MUX_ROLES,
+    API_WRITE_MUX_ROLES,
+    BATCH_PRIVILEGE_PREFLIGHT_SQL,
+    FORBIDDEN_MUX_ROLES,
+    ROLE_GRANTS_SCHEMA_VERSION,
     ApiMultiplexedPools,
+    BatchPrivilegeError,
     BatchPrivilegeVerifier,
-    PrivilegePreflightReport,
-    enabled_api_mux_roles,
+    RoleGrantsManifest,
+    TableGrantSpec,
     load_role_grants_manifest,
 )
 
 __all__ = [
-    "ALLOWED_MUX_ROLES",
-    "HIGH_SENSITIVITY_DEDICATED_ROLES",
+    "API_READ_MUX_ROLES",
+    "API_WRITE_MUX_ROLES",
+    "BATCH_PRIVILEGE_PREFLIGHT_SQL",
+    "FORBIDDEN_MUX_ROLES",
+    "ROLE_GRANTS_SCHEMA_VERSION",
     "ApiMultiplexedPools",
+    "BatchPrivilegeError",
     "BatchPrivilegeVerifier",
-    "PrivilegePreflightReport",
-    "enabled_api_mux_roles",
+    "RoleGrantsManifest",
+    "TableGrantSpec",
     "load_role_grants_manifest",
 ]

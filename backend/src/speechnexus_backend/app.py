@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import copy
 import ssl
 from collections.abc import AsyncIterator, Callable
@@ -17,7 +18,7 @@ from starlette.responses import Response
 
 from speechnexus_backend import __version__
 from speechnexus_backend.artifact_runtime import ArtifactRuntime
-from speechnexus_backend.asset_runtime import AssetRuntime
+from speechnexus_backend.asset_runtime import AssetRuntime, _select_asset_inspector
 from speechnexus_backend.audit_reader_runtime import AuditReaderRuntime
 from speechnexus_backend.binding_list_runtime import BindingListRuntime
 from speechnexus_backend.binding_runtime import (
@@ -29,7 +30,7 @@ from speechnexus_backend.binding_runtime import (
 from speechnexus_backend.job_runtime import JobRuntime
 from speechnexus_backend.model_catalog_runtime import ModelCatalogRuntime
 from speechnexus_backend.model_instance_runtime import ModelInstanceRuntime
-from speechnexus_backend.profile_runtime import ProfileRuntime
+from speechnexus_backend.profile_runtime import ProfileRuntime, _publication_authority
 from speechnexus_backend.pronunciation_runtime import (
     PronunciationPublisherRuntime,
     PronunciationRuntime,
@@ -43,6 +44,7 @@ from speechnexus_backend.realtime_session_runtime import (
     require_realtime_api_role,
 )
 from speechnexus_backend.resource_pool_runtime import ResourcePoolRuntime
+from speechnexus_backend.runtimes.batch_privilege_verifier import ApiMultiplexedPools
 from speechnexus_backend.settings import Settings
 from speechnexus_backend.speech.application.artifacts import ArtifactService
 from speechnexus_backend.speech.application.assets import AssetService
@@ -58,8 +60,11 @@ from speechnexus_backend.speech.application.binding_publication import (
 )
 from speechnexus_backend.speech.application.binding_summaries import BindingSummaryService
 from speechnexus_backend.speech.application.capability_snapshot import CapabilityPolicy
-from speechnexus_backend.speech.application.deletions import DeletionPlanner
-from speechnexus_backend.speech.application.job_cancellation import JobCancellationService
+from speechnexus_backend.speech.application.deletions import DeletionPlanner, SpeechDeletions
+from speechnexus_backend.speech.application.job_cancellation import (
+    CancellationCapacity,
+    JobCancellationService,
+)
 from speechnexus_backend.speech.application.model_instances import ModelInstanceService
 from speechnexus_backend.speech.application.profile_drafts import ProfileDrafts
 from speechnexus_backend.speech.application.pronunciation_drafts import (
@@ -85,8 +90,35 @@ from speechnexus_backend.speech.application.voice_drafts import VoiceDrafts
 from speechnexus_backend.speech.application.voice_publications import VoicePublications
 from speechnexus_backend.speech.application.voice_retirements import VoiceRetirements
 from speechnexus_backend.speech.application.workspaces import WorkspaceService
+from speechnexus_backend.speech.domain.assets import AssetError, AssetPolicy
 from speechnexus_backend.speech.domain.gateway_origin import gateway_origin
+from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 from speechnexus_backend.speech.domain.job_prerequisites import WRITER_DSN
+from speechnexus_backend.speech.infrastructure.artifacts_minio import (
+    MinioArtifactObjects,
+    MinioArtifactRemoval,
+)
+from speechnexus_backend.speech.infrastructure.artifacts_postgres import PostgresArtifactMetadata
+from speechnexus_backend.speech.infrastructure.assets_minio import MinioAssetObjects
+from speechnexus_backend.speech.infrastructure.assets_postgres import PostgresAssetMetadata
+from speechnexus_backend.speech.infrastructure.audit_events_postgres import PostgresAuditEventReads
+from speechnexus_backend.speech.infrastructure.binding_admin_reader_postgres import (
+    PostgresBindingAdminReader,
+)
+from speechnexus_backend.speech.infrastructure.binding_defaults_postgres import (
+    PostgresBindingDefaults,
+)
+from speechnexus_backend.speech.infrastructure.binding_drafts_postgres import PostgresBindingDrafts
+from speechnexus_backend.speech.infrastructure.binding_lifecycle_postgres import (
+    PostgresBindingLifecycle,
+)
+from speechnexus_backend.speech.infrastructure.binding_summaries_postgres import (
+    PostgresBindingSummaryReads,
+)
+from speechnexus_backend.speech.infrastructure.deletion_executions_postgres import (
+    PostgresDeletionExecutions,
+)
+from speechnexus_backend.speech.infrastructure.deletion_plans_postgres import PostgresDeletionPlans
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
 )
@@ -96,17 +128,52 @@ from speechnexus_backend.speech.infrastructure.gateway_job_cancellation import (
 from speechnexus_backend.speech.infrastructure.gateway_realtime_stream import (
     GatewayRealtimeStreamClient,
 )
+from speechnexus_backend.speech.infrastructure.job_dispatch_postgres import PostgresLeaseSettler
+from speechnexus_backend.speech.infrastructure.model_catalog_postgres import PostgresModelCatalog
+from speechnexus_backend.speech.infrastructure.model_instances_postgres import (
+    PostgresModelInstanceReads,
+)
+from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_backend.speech.infrastructure.profile_publications_postgres import PostgresProfiles
+from speechnexus_backend.speech.infrastructure.pronunciation_drafts_postgres import (
+    PostgresPronunciationDrafts,
+)
+from speechnexus_backend.speech.infrastructure.public_jobs_postgres import PostgresPublicJobs
+from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
 from speechnexus_backend.speech.infrastructure.readiness import (
     CancellationDebtProbe,
     ObjectStorageReadinessProbe,
     PostgresReadinessProbe,
     StopEvidenceDebtProbe,
 )
+from speechnexus_backend.speech.infrastructure.realtime_admission_facts_postgres import (
+    PostgresRealtimeAdmissionPlanner,
+)
 from speechnexus_backend.speech.infrastructure.realtime_gateway_routes import (
     GATEWAY_ROUTES_KEY,
     RealtimeGatewayRoute,
     parse_realtime_gateway_routes,
     realtime_gateway_tls,
+)
+from speechnexus_backend.speech.infrastructure.realtime_sessions_postgres import (
+    PostgresRealtimeSessions,
+)
+from speechnexus_backend.speech.infrastructure.resource_pools_postgres import (
+    PostgresResourcePoolReads,
+)
+from speechnexus_backend.speech.infrastructure.voice_catalogue_postgres import (
+    PostgresVoiceCatalogue,
+)
+from speechnexus_backend.speech.infrastructure.voice_drafts_postgres import PostgresVoiceDrafts
+from speechnexus_backend.speech.infrastructure.voice_publications_postgres import (
+    PostgresVoicePublications,
+)
+from speechnexus_backend.speech.infrastructure.voice_retirements_postgres import (
+    PostgresVoiceRetirements,
+)
+from speechnexus_backend.speech.infrastructure.workspaces_postgres import (
+    PostgresWorkspaceReads,
+    PostgresWorkspaceWrites,
 )
 from speechnexus_backend.speech.interfaces.http.artifact_contract import artifact_http_contract
 from speechnexus_backend.speech.interfaces.http.artifact_errors import artifact_error
@@ -248,6 +315,27 @@ class _SpeechAPI(FastAPI):
         return document
 
 
+class _PooledPostgresReadinessProbe:
+    """Readiness probe borrowing from the bounded ``time_probe`` pool in multiplexed mode."""
+
+    def __init__(self, pool: SpeechPool, *, timeout_seconds: float) -> None:
+        self._pool = pool
+        self._timeout_seconds = timeout_seconds
+
+    @property
+    def name(self) -> str:
+        return "postgresql"
+
+    def _query_sync(self) -> None:
+        with self._pool.connection(timeout=max(0.1, self._timeout_seconds)) as connection:
+            row = connection.execute("SELECT 1 AS ok").fetchone()
+            if row is None or int(row["ok"]) != 1:
+                raise RuntimeError("PostgreSQL readiness query returned an unexpected result")
+
+    async def check(self) -> None:
+        await run_in_threadpool(self._query_sync)
+
+
 # A Job companion DSN selects a secondary pool that ``JobRuntime.open()`` builds;
 # nothing outside ``JobRuntime`` reads it. With the writer identity blank, the
 # companion key used to be accepted and ignored: the process started clean and the
@@ -276,7 +364,7 @@ def _refuse_job_companion_database_without_writer(settings: Settings) -> None:
     runtime. Naming both keys and the repair is what turns a silent 503 into an
     actionable startup error.
     """
-    if settings.job_writer_database_url is not None:
+    if settings.db_pool_mode == "multiplexed" or settings.job_writer_database_url is not None:
         return
     for field, variable, consequence in _JOB_COMPANION_DATABASES:
         if getattr(settings, field) is not None:
@@ -286,12 +374,24 @@ def _refuse_job_companion_database_without_writer(settings: Settings) -> None:
             )
 
 
-def _build_readiness(settings: Settings) -> ReadinessService:
-    probes: list[ReadinessProbe] = [
-        PostgresReadinessProbe(
+def _build_readiness(
+    settings: Settings,
+    *,
+    mux_pools: ApiMultiplexedPools | None = None,
+) -> ReadinessService:
+    pg_probe: ReadinessProbe = (
+        _PooledPostgresReadinessProbe(
+            mux_pools.time_probe_pool,
+            timeout_seconds=settings.readiness_timeout_seconds,
+        )
+        if mux_pools is not None
+        else PostgresReadinessProbe(
             settings.database_url.get_secret_value(),
             timeout_seconds=settings.readiness_timeout_seconds,
-        ),
+        )
+    )
+    probes: list[ReadinessProbe] = [
+        pg_probe,
         ObjectStorageReadinessProbe(
             settings.object_storage_healthcheck_url,
             timeout_seconds=settings.readiness_timeout_seconds,
@@ -434,10 +534,17 @@ def create_app(
     realtime_public_stream: RealtimePublicStream | None = None,
     quarantine_releases: QuarantineReleaseService | None = None,
     diagnostics_checks: Callable[[], tuple[dict[str, object], ...]] | None = None,
+    mux_pools: ApiMultiplexedPools | None = None,
 ) -> FastAPI:
     """Create an API instance with explicit dependencies for tests and deployment."""
 
     resolved_settings = settings or Settings()
+    if resolved_settings.process_role != "api" and (
+        resolved_settings.api_mux_database_url is not None
+        or resolved_settings.time_probe_database_url is not None
+    ):
+        raise ValueError("Configure an explicit API multiplexed carrier identity")
+    is_mux = resolved_settings.db_pool_mode == "multiplexed"
     _refuse_job_companion_database_without_writer(resolved_settings)
     require_realtime_api_role(resolved_settings)
     if resolved_settings.realtime_gateway_routes is not None and not realtime_sessions_enabled(
@@ -445,8 +552,33 @@ def create_app(
     ):
         raise ValueError(f"{GATEWAY_ROUTES_KEY} requires realtime sessions enabled on the API")
     sdk_defaults = realtime_asr_sdk_defaults(resolved_settings)
+
+    producer = (
+        binding_defaults is not None
+        or resolved_settings.binding_defaults_writer_database_url is not None
+    )
+    if producer and (
+        bindings is not None or resolved_settings.binding_writer_database_url is not None
+    ):
+        raise ValueError("Configure one explicit binding writer mode")
+
+    active_mux_pools: ApiMultiplexedPools | None = (
+        (mux_pools or ApiMultiplexedPools.from_settings(resolved_settings)) if is_mux else None
+    )
+    mux_closers: list[Callable[[], Any]] = []
+    mux_asset_startup: Callable[[], None] | None = None
+
+    realtime_settings_for_runtime = (
+        resolved_settings.model_copy(
+            update={"realtime_session_database_url": resolved_settings.api_mux_database_url}
+        )
+        if is_mux
+        and resolved_settings.realtime_session_database_url is None
+        and realtime_sessions_enabled(resolved_settings)
+        else resolved_settings
+    )
     realtime_runtime = (
-        RealtimeSessionRuntime(resolved_settings)
+        RealtimeSessionRuntime(realtime_settings_for_runtime)
         if realtime_sessions_enabled(resolved_settings)
         and (realtime_sessions is None or realtime_public_stream is None)
         else None
@@ -457,80 +589,210 @@ def create_app(
         else None
     )
     assembled_realtime_stream: RealtimePublicStream | None = None
+    mux_realtime_store: PostgresRealtimeSessions | None = None
+    mux_realtime_sessions: RealtimeSessions | None = None
+    if is_mux and realtime_runtime is not None:
+        assert active_mux_pools is not None
+        max_rt_cmd_bytes = 65_536
+        rt_pool = active_mux_pools.write_pool(
+            "sn_realtime_session",
+            timeout_seconds=resolved_settings.realtime_session_transaction_timeout_seconds,
+        )
+        mux_realtime_store = PostgresRealtimeSessions(
+            rt_pool,
+            realtime_runtime._resolve,
+            check_workspace=realtime_runtime._policy.check_workspace,
+            timeout_seconds=resolved_settings.realtime_session_transaction_timeout_seconds,
+            prepare_connection=PostgresRealtimeAdmissionPlanner(
+                realtime_runtime._recipes, max_command_bytes=max_rt_cmd_bytes
+            ),
+            max_command_bytes=max_rt_cmd_bytes,
+            shared_tts_slot=resolved_settings.speech_shared_tts_slot_enabled,
+        )
+        mux_realtime_sessions = RealtimeSessions(
+            mux_realtime_store,
+            deployment_id=realtime_runtime.deployment_id,
+            default_workspace_id=resolved_settings.capability_default_workspace_id,
+        )
 
     def get_realtime_sessions() -> RealtimeSessions | None:
         if realtime_sessions is not None:
             return realtime_sessions
+        if is_mux:
+            return mux_realtime_sessions
         return realtime_runtime.sessions if realtime_runtime is not None else None
 
     def get_realtime_stream() -> RealtimePublicStream | None:
         if realtime_public_stream is not None:
             return realtime_public_stream
+        if is_mux and mux_realtime_store is not None:
+            return assembled_realtime_stream
         if realtime_runtime is not None and realtime_runtime.store is not None:
             return assembled_realtime_stream
         return None
 
-    producer = (
-        binding_defaults is not None
-        or resolved_settings.binding_defaults_writer_database_url is not None
+    resolved_readiness = readiness or _build_readiness(
+        resolved_settings, mux_pools=active_mux_pools
     )
-    if producer and (
-        bindings is not None or resolved_settings.binding_writer_database_url is not None
-    ):
-        raise ValueError("Configure one explicit binding writer mode")
-    resolved_readiness = readiness or _build_readiness(resolved_settings)
-    runtime = (
-        AssetRuntime(resolved_settings)
-        if assets is None and resolved_settings.object_storage_access_key is not None
-        else None
-    )
-    asset_service = assets or (runtime.service if runtime is not None else None)
-    workspace_service = workspaces or (runtime.workspaces if runtime is not None else None)
-    workspace_writer_runtime = (
-        WorkspaceWriterRuntime(resolved_settings)
-        if workspaces is None
-        and workspace_service is not None
-        and resolved_settings.workspace_writer_database_url is not None
-        else None
-    )
-    if workspace_writer_runtime is not None and workspace_service is not None:
-        # Reads keep the asset role; only the two writes use the writer identity.
-        workspace_service = workspace_service.with_writes(workspace_writer_runtime)
-    resource_pool_runtime = (
-        ResourcePoolRuntime(resolved_settings)
-        if resource_pools is None
-        and resolved_settings.resource_pool_reader_database_url is not None
-        else None
-    )
+
+    runtime: AssetRuntime | None = None
+    workspace_writer_runtime: WorkspaceWriterRuntime | None = None
+    asset_service: AssetService | None = assets
+    workspace_service: WorkspaceService | None = workspaces
+
+    if is_mux:
+        assert active_mux_pools is not None
+        if assets is None and resolved_settings.object_storage_access_key is not None:
+            assert resolved_settings.object_storage_secret_key is not None
+            inspector, close_inspector = _select_asset_inspector(resolved_settings)
+            if close_inspector is not None:
+                mux_closers.append(close_inspector)
+            mux_asset_objects = MinioAssetObjects(
+                str(resolved_settings.object_storage_endpoint),
+                resolved_settings.object_storage_bucket,
+                resolved_settings.object_storage_access_key.get_secret_value(),
+                resolved_settings.object_storage_secret_key.get_secret_value(),
+            )
+            mux_closers.append(mux_asset_objects.close)
+            api_asset_pool = active_mux_pools.write_pool("sn_api")
+            mux_asset_metadata = PostgresAssetMetadata(
+                api_asset_pool, namespace_digest=mux_asset_objects.namespace_digest
+            )
+            asset_service = AssetService(
+                mux_asset_metadata,
+                mux_asset_objects,
+                inspector,
+                AssetPolicy(
+                    default_ttl_seconds=resolved_settings.asset_default_ttl_seconds,
+                    max_bytes=resolved_settings.asset_max_bytes,
+                    max_reference_duration_ms=(
+                        resolved_settings.audio_inspection_max_reference_duration_ms
+                    ),
+                ),
+            )
+
+            def _init_mux_asset_namespace() -> None:
+                try:
+                    mux_asset_metadata.check_namespace()
+                except AssetError as error:
+                    if error.code != "asset_storage_namespace_unbound":
+                        raise
+                    mux_asset_objects.check_writes_available()
+                    mux_asset_metadata.check_namespace(initialize=True)
+                else:
+                    mux_asset_objects.check_writes_available()
+
+            mux_asset_startup = _init_mux_asset_namespace
+            if workspace_service is None:
+                ws_reads = WorkspaceService(PostgresWorkspaceReads(api_asset_pool))
+                ws_writes = PostgresWorkspaceWrites(
+                    active_mux_pools.write_pool("sn_workspace_writer"),
+                    timeout_seconds=3.0,
+                )
+                workspace_service = ws_reads.with_writes(ws_writes)
+    else:
+        runtime = (
+            AssetRuntime(resolved_settings)
+            if assets is None and resolved_settings.object_storage_access_key is not None
+            else None
+        )
+        asset_service = assets or (runtime.service if runtime is not None else None)
+        workspace_service = workspaces or (runtime.workspaces if runtime is not None else None)
+        workspace_writer_runtime = (
+            WorkspaceWriterRuntime(resolved_settings)
+            if workspaces is None
+            and workspace_service is not None
+            and resolved_settings.workspace_writer_database_url is not None
+            else None
+        )
+        if workspace_writer_runtime is not None and workspace_service is not None:
+            # Reads keep the asset role; only the two writes use the writer identity.
+            workspace_service = workspace_service.with_writes(workspace_writer_runtime)
+
+    mux_resource_pools: ResourcePoolService | None = None
+    resource_pool_runtime: ResourcePoolRuntime | None = None
+    if is_mux and resource_pools is None:
+        assert active_mux_pools is not None
+        mux_resource_pools = ResourcePoolService(
+            PostgresResourcePoolReads(
+                active_mux_pools.read_pool(
+                    "sn_resource_pool_reader",
+                    timeout_seconds=resolved_settings.resource_pool_read_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.resource_pool_read_timeout_seconds,
+            )
+        )
+    elif not is_mux:
+        resource_pool_runtime = (
+            ResourcePoolRuntime(resolved_settings)
+            if resource_pools is None
+            and resolved_settings.resource_pool_reader_database_url is not None
+            else None
+        )
 
     def get_resource_pools() -> ResourcePoolService | None:
         if resource_pools is not None:
             return resource_pools
+        if is_mux:
+            return mux_resource_pools
         return resource_pool_runtime.service if resource_pool_runtime is not None else None
 
-    binding_list_runtime = (
-        BindingListRuntime(resolved_settings)
-        if binding_summaries is None
-        and resolved_settings.binding_list_reader_database_url is not None
-        else None
-    )
+    mux_binding_summaries: BindingSummaryService | None = None
+    binding_list_runtime: BindingListRuntime | None = None
+    if is_mux and binding_summaries is None:
+        assert active_mux_pools is not None
+        mux_binding_summaries = BindingSummaryService(
+            PostgresBindingSummaryReads(
+                active_mux_pools.read_pool(
+                    "sn_binding_list_reader",
+                    timeout_seconds=resolved_settings.binding_list_read_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.binding_list_read_timeout_seconds,
+            )
+        )
+    elif not is_mux:
+        binding_list_runtime = (
+            BindingListRuntime(resolved_settings)
+            if binding_summaries is None
+            and resolved_settings.binding_list_reader_database_url is not None
+            else None
+        )
 
     def get_binding_summaries() -> BindingSummaryService | None:
         if binding_summaries is not None:
             return binding_summaries
+        if is_mux:
+            return mux_binding_summaries
         return binding_list_runtime.service if binding_list_runtime is not None else None
 
-    audit_runtime = (
-        AuditReaderRuntime(resolved_settings)
-        if audit_events is None and resolved_settings.audit_reader_database_url is not None
-        else None
-    )
+    mux_audit_events: AuditEventService | None = None
+    audit_runtime: AuditReaderRuntime | None = None
+    if is_mux and audit_events is None:
+        assert active_mux_pools is not None
+        mux_audit_events = AuditEventService(
+            PostgresAuditEventReads(
+                active_mux_pools.read_pool(
+                    "sn_audit_reader",
+                    timeout_seconds=resolved_settings.audit_read_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.audit_read_timeout_seconds,
+            )
+        )
+    elif not is_mux:
+        audit_runtime = (
+            AuditReaderRuntime(resolved_settings)
+            if audit_events is None and resolved_settings.audit_reader_database_url is not None
+            else None
+        )
 
     def get_audit_events() -> AuditEventService | None:
         if audit_events is not None:
             return audit_events
+        if is_mux:
+            return mux_audit_events
         return audit_runtime.service if audit_runtime is not None else None
 
+    # High-sensitivity role: NEVER multiplexed onto sn_api_mux (WS-1 §2.1).
     quarantine_release_runtime = (
         QuarantineReleaseRuntime(resolved_settings)
         if quarantine_releases is None
@@ -545,91 +807,197 @@ def create_app(
             quarantine_release_runtime.service if quarantine_release_runtime is not None else None
         )
 
-    model_instance_runtime = (
-        ModelInstanceRuntime(resolved_settings)
-        if model_instances is None
-        and resolved_settings.model_instance_reader_database_url is not None
-        else None
-    )
+    mux_model_instances: ModelInstanceService | None = None
+    model_instance_runtime: ModelInstanceRuntime | None = None
+    if is_mux and model_instances is None:
+        assert active_mux_pools is not None
+        mux_model_instances = ModelInstanceService(
+            PostgresModelInstanceReads(
+                active_mux_pools.read_pool(
+                    "sn_model_instance_reader",
+                    timeout_seconds=resolved_settings.model_instance_read_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.model_instance_read_timeout_seconds,
+            )
+        )
+    elif not is_mux:
+        model_instance_runtime = (
+            ModelInstanceRuntime(resolved_settings)
+            if model_instances is None
+            and resolved_settings.model_instance_reader_database_url is not None
+            else None
+        )
 
     def get_model_instances() -> ModelInstanceService | None:
         if model_instances is not None:
             return model_instances
+        if is_mux:
+            return mux_model_instances
         return model_instance_runtime.service if model_instance_runtime is not None else None
 
-    artifact_runtime = (
-        ArtifactRuntime(resolved_settings)
-        if artifacts is None
-        and resolved_settings.artifact_reader_database_url is not None
-        and resolved_settings.object_storage_access_key is not None
-        else None
-    )
+    mux_artifacts: ArtifactService | None = None
+    artifact_runtime: ArtifactRuntime | None = None
+    if is_mux:
+        if (
+            artifacts is None
+            and resolved_settings.object_storage_access_key is not None
+            and resolved_settings.object_storage_secret_key is not None
+        ):
+            assert active_mux_pools is not None
+            mux_artifact_objects = MinioArtifactObjects(
+                str(resolved_settings.object_storage_endpoint),
+                resolved_settings.object_storage_bucket,
+                resolved_settings.object_storage_access_key.get_secret_value(),
+                resolved_settings.object_storage_secret_key.get_secret_value(),
+            )
+            mux_closers.append(mux_artifact_objects.close)
+            mux_artifacts = ArtifactService(
+                PostgresArtifactMetadata(
+                    active_mux_pools.read_pool(
+                        "sn_artifact_reader",
+                        timeout_seconds=resolved_settings.artifact_read_timeout_seconds,
+                    ),
+                    timeout_seconds=resolved_settings.artifact_read_timeout_seconds,
+                ),
+                mux_artifact_objects,
+                resolved_settings.capability_default_workspace_id,
+            )
+    else:
+        artifact_runtime = (
+            ArtifactRuntime(resolved_settings)
+            if artifacts is None
+            and resolved_settings.artifact_reader_database_url is not None
+            and resolved_settings.object_storage_access_key is not None
+            else None
+        )
 
     def get_artifacts() -> ArtifactService | None:
         if artifacts is not None:
             return artifacts
+        if is_mux:
+            return mux_artifacts
         return artifact_runtime.service if artifact_runtime is not None else None
 
-    # The reviewed publication authority is constructed together with the
-    # writer: an evidence path without a writer fails startup naming both keys
-    # instead of being silently ignored, and a writer without authority fails
-    # startup naming the evidence key.
-    profile_runtime = (
-        ProfileRuntime(resolved_settings)
-        if profiles is None
-        and (
+    mux_profiles: PostgresProfiles | None = None
+    profile_runtime: ProfileRuntime | None = None
+    if is_mux:
+        if profiles is None and (
             resolved_settings.profile_writer_database_url is not None
             or resolved_settings.profile_publication_evidence_file is not None
+        ):
+            assert active_mux_pools is not None
+            authority = _publication_authority(resolved_settings)
+            mux_profiles = PostgresProfiles(
+                active_mux_pools.write_pool(
+                    "sn_profile_writer",
+                    timeout_seconds=resolved_settings.profile_transaction_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.profile_transaction_timeout_seconds,
+                verifier=authority,
+            )
+    else:
+        profile_runtime = (
+            ProfileRuntime(resolved_settings)
+            if profiles is None
+            and (
+                resolved_settings.profile_writer_database_url is not None
+                or resolved_settings.profile_publication_evidence_file is not None
+            )
+            else None
         )
-        else None
-    )
 
     def get_profiles() -> ProfileDrafts | None:
         if profiles is not None:
             return profiles
+        if is_mux:
+            return mux_profiles
         return profile_runtime.provider if profile_runtime is not None else None
 
-    pronunciation_runtime = (
-        PronunciationRuntime(resolved_settings)
-        if pronunciations is None
-        and resolved_settings.pronunciation_reader_database_url is not None
-        else None
-    )
+    mux_pronunciation_reader: PostgresPronunciationDrafts | None = None
+    mux_pronunciation_writer: PostgresPronunciationDrafts | None = None
+    mux_pronunciation_publisher: PostgresPronunciationDrafts | None = None
+    pronunciation_runtime: PronunciationRuntime | None = None
+    pronunciation_writer_runtime: PronunciationWriterRuntime | None = None
+    pronunciation_publisher_runtime: PronunciationPublisherRuntime | None = None
+    if is_mux:
+        assert active_mux_pools is not None
+        if (
+            pronunciations is None
+            and resolved_settings.pronunciation_reader_database_url is not None
+        ):
+            mux_pronunciation_reader = PostgresPronunciationDrafts(
+                active_mux_pools.read_pool(
+                    "sn_pronunciation_reader",
+                    timeout_seconds=resolved_settings.pronunciation_read_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.pronunciation_read_timeout_seconds,
+                include_publication=True,
+            )
+        if (
+            pronunciation_writer is None
+            and resolved_settings.pronunciation_writer_database_url is not None
+        ):
+            mux_pronunciation_writer = PostgresPronunciationDrafts(
+                active_mux_pools.write_pool(
+                    "sn_pronunciation_writer",
+                    timeout_seconds=resolved_settings.pronunciation_transaction_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.pronunciation_transaction_timeout_seconds,
+                include_publication=False,
+            )
+        if (
+            pronunciation_publisher is None
+            and resolved_settings.pronunciation_publisher_database_url is not None
+        ):
+            mux_pronunciation_publisher = PostgresPronunciationDrafts(
+                active_mux_pools.write_pool(
+                    "sn_pronunciation_publisher",
+                    timeout_seconds=resolved_settings.pronunciation_transaction_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.pronunciation_transaction_timeout_seconds,
+                include_publication=False,
+            )
+    else:
+        pronunciation_runtime = (
+            PronunciationRuntime(resolved_settings)
+            if pronunciations is None
+            and resolved_settings.pronunciation_reader_database_url is not None
+            else None
+        )
+        pronunciation_writer_runtime = (
+            PronunciationWriterRuntime(resolved_settings)
+            if pronunciation_writer is None
+            and resolved_settings.pronunciation_writer_database_url is not None
+            else None
+        )
+        pronunciation_publisher_runtime = (
+            PronunciationPublisherRuntime(resolved_settings)
+            if pronunciation_publisher is None
+            and resolved_settings.pronunciation_publisher_database_url is not None
+            else None
+        )
 
     def get_pronunciations() -> PronunciationReader | None:
         if pronunciations is not None:
             return pronunciations
+        if is_mux:
+            return mux_pronunciation_reader
         return pronunciation_runtime.provider if pronunciation_runtime is not None else None
-
-    pronunciation_writer_runtime = (
-        PronunciationWriterRuntime(resolved_settings)
-        if pronunciation_writer is None
-        and resolved_settings.pronunciation_writer_database_url is not None
-        else None
-    )
 
     def get_pronunciation_sets() -> PronunciationSets | None:
         if pronunciations is not None:
-            # An explicit test port supplies the collection list too; a fake
-            # that only implements the fixed GET answers 503 instead of being
-            # silently substituted with the production reader.
             return cast(PronunciationSets, pronunciations)
+        if is_mux:
+            return mux_pronunciation_reader
         return pronunciation_runtime.provider if pronunciation_runtime is not None else None
-
-    pronunciation_publisher_runtime = (
-        PronunciationPublisherRuntime(resolved_settings)
-        if pronunciation_publisher is None
-        and resolved_settings.pronunciation_publisher_database_url is not None
-        else None
-    )
 
     def get_pronunciation_writer() -> PronunciationWriter | None:
         if pronunciation_writer is not None:
             return pronunciation_writer
+        if is_mux:
+            return mux_pronunciation_writer or mux_pronunciation_publisher
         if pronunciation_writer_runtime is not None:
             return pronunciation_writer_runtime.provider
-        # The publisher identity can also write drafts; a deployment that only
-        # configures atomic publication still serves explicit draft requests.
         return (
             pronunciation_publisher_runtime.provider
             if pronunciation_publisher_runtime is not None
@@ -639,26 +1007,50 @@ def create_app(
     def get_pronunciation_publisher() -> PronunciationWriter | None:
         if pronunciation_publisher is not None:
             return pronunciation_publisher
+        if is_mux:
+            return mux_pronunciation_publisher
         return (
             pronunciation_publisher_runtime.provider
             if pronunciation_publisher_runtime is not None
             else None
         )
 
-    catalogue_runtime = (
-        ModelCatalogRuntime(resolved_settings)
-        if catalogue is None and resolved_settings.model_catalog_reader_database_url is not None
-        else None
-    )
+    mux_catalogue: PostgresModelCatalog | None = None
+    mux_voices: PostgresVoiceCatalogue | None = None
+    catalogue_runtime: ModelCatalogRuntime | None = None
+    if is_mux:
+        assert active_mux_pools is not None
+        cat_pool = active_mux_pools.read_pool(
+            "sn_catalog_reader",
+            timeout_seconds=resolved_settings.model_catalog_read_timeout_seconds,
+        )
+        if catalogue is None:
+            mux_catalogue = PostgresModelCatalog(
+                cat_pool, timeout_seconds=resolved_settings.model_catalog_read_timeout_seconds
+            )
+        if voices is None:
+            mux_voices = PostgresVoiceCatalogue(
+                cat_pool, timeout_seconds=resolved_settings.model_catalog_read_timeout_seconds
+            )
+    else:
+        catalogue_runtime = (
+            ModelCatalogRuntime(resolved_settings)
+            if catalogue is None and resolved_settings.model_catalog_reader_database_url is not None
+            else None
+        )
 
     def get_catalogue() -> ModelCatalogue | None:
         if catalogue is not None:
             return catalogue
+        if is_mux:
+            return mux_catalogue
         return catalogue_runtime.catalogue if catalogue_runtime is not None else None
 
     def get_voices() -> VoiceCatalogue | None:
         if voices is not None:
             return voices
+        if is_mux:
+            return mux_voices
         return catalogue_runtime.voices if catalogue_runtime is not None else None
 
     capability_policy = CapabilityPolicy(
@@ -675,70 +1067,136 @@ def create_app(
         max_queue_wait_ms=resolved_settings.capability_max_queue_wait_ms,
     )
 
-    job_runtime = (
-        JobRuntime(resolved_settings)
-        if jobs is None and resolved_settings.job_writer_database_url is not None
-        else None
-    )
+    mux_jobs: PublicJobs | None = None
+    mux_deletion_plans: SpeechDeletions | None = None
+    mux_voice_drafts: VoiceDrafts | None = None
+    mux_voice_publications: VoicePublications | None = None
+    mux_capacity_release: CancellationCapacity | None = None
+    job_runtime: JobRuntime | None = None
+    if is_mux and jobs is None:
+        assert active_mux_pools is not None
+        raw_kinds = resolved_settings.job_dispatch_kinds
+        dispatch_kinds = None if raw_kinds is None else parse_dispatch_kinds(raw_kinds)
+        job_writer_pool = active_mux_pools.write_pool(
+            "sn_job_writer", timeout_seconds=resolved_settings.job_transaction_timeout_seconds
+        )
+        job_admission_pool = active_mux_pools.write_pool(
+            "sn_job_admission", timeout_seconds=resolved_settings.job_transaction_timeout_seconds
+        )
+        job_cancel_pool = active_mux_pools.write_pool(
+            "sn_api", timeout_seconds=resolved_settings.job_transaction_timeout_seconds
+        )
+        job_adapter = PostgresPublicJobs(
+            job_writer_pool,
+            admission_pool=job_admission_pool,
+            require_admission=True,
+            timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+            storage_bucket=resolved_settings.object_storage_bucket,
+            admission_unavailable_detail=None,
+        )
+        mux_jobs = PublicJobs(job_adapter, job_adapter, dispatch_kinds=dispatch_kinds)
+        mux_capacity_release = CancellationCapacity(
+            PostgresLeaseSettler(
+                job_cancel_pool,
+                timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+            ).release_sync
+        )
+        del_objects: MinioAssetObjects | None = None
+        art_del_objects: MinioArtifactRemoval | None = None
+        if (
+            resolved_settings.object_storage_access_key is not None
+            and resolved_settings.object_storage_secret_key is not None
+        ):
+            del_objects = MinioAssetObjects(
+                str(resolved_settings.object_storage_endpoint),
+                resolved_settings.object_storage_bucket,
+                resolved_settings.object_storage_access_key.get_secret_value(),
+                resolved_settings.object_storage_secret_key.get_secret_value(),
+            )
+            art_del_objects = MinioArtifactRemoval(
+                str(resolved_settings.object_storage_endpoint),
+                resolved_settings.object_storage_bucket,
+                resolved_settings.object_storage_access_key.get_secret_value(),
+                resolved_settings.object_storage_secret_key.get_secret_value(),
+            )
+            mux_closers.extend((del_objects.close, art_del_objects.close))
+        mux_deletion_plans = SpeechDeletions(
+            PostgresDeletionPlans(
+                job_writer_pool,
+                timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+                deployment_id=resolved_settings.realtime_deployment_id,
+            ),
+            workspace_id=resolved_settings.capability_default_workspace_id,
+            executions=PostgresDeletionExecutions(
+                job_writer_pool,
+                timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+                deployment_id=resolved_settings.realtime_deployment_id,
+            ),
+            purge=del_objects,
+            artifact_purge=art_del_objects,
+        )
+        mux_voice_drafts = VoiceDrafts(mux_jobs, PostgresVoiceDrafts(job_writer_pool))
+        if resolved_settings.voice_publisher_database_url is not None:
+            mux_voice_publications = VoicePublications(
+                PostgresVoicePublications(
+                    active_mux_pools.write_pool(
+                        "sn_voice_publisher",
+                        timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+                    ),
+                    timeout_seconds=resolved_settings.job_transaction_timeout_seconds,
+                )
+            )
+    elif not is_mux:
+        job_runtime = (
+            JobRuntime(resolved_settings)
+            if jobs is None and resolved_settings.job_writer_database_url is not None
+            else None
+        )
 
     def get_jobs() -> PublicJobs | None:
         if jobs is not None:
             return jobs
+        if is_mux:
+            return mux_jobs
         return job_runtime.jobs if job_runtime is not None else None
 
     def get_deletion_plans() -> DeletionPlanner | None:
         if deletions is not None:
             return deletions
+        if is_mux:
+            return mux_deletion_plans
         return job_runtime.deletion_plans if job_runtime is not None else None
 
     def job_unavailable_detail() -> str | None:
-        """Name the one prerequisite that leaves the whole Job surface unassembled.
-
-        The writer DSN is optional at the settings layer, so a deployment can start
-        without it. Every Job route then answered the same
-        ``503 job_unavailable`` / "Job storage is unavailable.", which names no
-        configuration item and reads like an outage (#877 item 1).
-
-        The answer names *one* key: the writer DSN is what assembles the surface, and
-        ``_refuse_job_companion_database_without_writer`` above already refuses an
-        admission DSN that could never be opened, so blaming the admission key here
-        would point an operator at a key that cannot change this refusal. A missing
-        admission DSN is named by the create answer instead, which is the operation it
-        actually blocks (#920). Values never leave the settings object.
-        """
-        if jobs is not None or job_runtime is not None:
-            # The surface is assembled; a request-time failure of this kind has no
-            # configuration cause to name.
+        if jobs is not None or job_runtime is not None or mux_jobs is not None:
             return None
         if resolved_settings.job_writer_database_url is not None:
-            # Defensive and currently unreachable: with the writer set, ``create_app``
-            # either assembles ``job_runtime`` or refuses the deployment
-            # (``_refuse_job_companion_database_without_writer``), so "writer set but
-            # no surface" has no shape to name here (#920 review R3). Kept so a future
-            # caller that returns None from ``get_jobs`` cannot fall through to the
-            # writer-key answer, which would be wrong for it.
             return None
         return WRITER_DSN.detail
 
     def get_voice_drafts() -> VoiceDrafts | None:
         if voice_drafts is not None:
             return voice_drafts
+        if is_mux:
+            return mux_voice_drafts
         return job_runtime.voice_drafts if job_runtime is not None else None
 
     def get_voice_publications() -> VoicePublications | None:
         if voice_publications is not None:
             return voice_publications
+        if is_mux:
+            return mux_voice_publications
         return job_runtime.voice_publications if job_runtime is not None else None
 
     def get_job_confirmation() -> JobCancellationService | None:
         if job_confirmation is not None:
             return job_confirmation
         jobs_service = get_jobs()
-        # A verified stop is also the authority to return capacity, so the
-        # confirmation needs the release object the Job runtime opened. Without it
-        # the answer would settle `cancelled` and leave the lease held, which is
-        # the defect this path exists to close (#852).
-        capacity = job_runtime.capacity_release if job_runtime is not None else None
+        capacity = (
+            mux_capacity_release
+            if is_mux
+            else (job_runtime.capacity_release if job_runtime is not None else None)
+        )
         if (
             jobs_service is None
             or capacity is None
@@ -750,99 +1208,201 @@ def create_app(
             jobs_service, GatewayJobCancellationStopper(resolved_settings), capacity
         )
 
-    binding_runtime = (
-        BindingRuntime(resolved_settings)
-        if bindings is None and resolved_settings.binding_writer_database_url is not None
-        else None
-    )
-    binding_defaults_runtime = (
-        BindingDefaultsRuntime(resolved_settings)
-        if binding_defaults is None
-        and resolved_settings.binding_defaults_writer_database_url is not None
-        else None
-    )
+    mux_bindings: PostgresBindingDrafts | None = None
+    mux_binding_defaults: PostgresBindingDefaults | None = None
+    binding_runtime: BindingRuntime | None = None
+    binding_defaults_runtime: BindingDefaultsRuntime | None = None
+    if is_mux:
+        assert active_mux_pools is not None
+        if producer and binding_defaults is None:
+            mux_binding_defaults = PostgresBindingDefaults(
+                active_mux_pools.write_pool(
+                    "sn_binding_defaults_writer",
+                    timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+            )
+        elif not producer and bindings is None:
+            mux_bindings = PostgresBindingDrafts(
+                active_mux_pools.write_pool(
+                    "sn_binding_writer",
+                    timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+                ),
+                timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+            )
+    else:
+        binding_runtime = (
+            BindingRuntime(resolved_settings)
+            if bindings is None and resolved_settings.binding_writer_database_url is not None
+            else None
+        )
+        binding_defaults_runtime = (
+            BindingDefaultsRuntime(resolved_settings)
+            if binding_defaults is None
+            and resolved_settings.binding_defaults_writer_database_url is not None
+            else None
+        )
 
     def get_bindings() -> BindingDrafts | BindingDefaultDrafts | None:
         if producer:
             if binding_defaults is not None:
                 return binding_defaults
+            if is_mux:
+                return mux_binding_defaults
             return (
                 binding_defaults_runtime.provider if binding_defaults_runtime is not None else None
             )
         if bindings is not None:
             return bindings
+        if is_mux:
+            return mux_bindings
         return binding_runtime.provider if binding_runtime is not None else None
 
-    binding_admin_runtime = (
-        BindingAdminReaderRuntime(resolved_settings)
-        if binding_publication_facts is None
-        and resolved_settings.binding_admin_reader_database_url is not None
-        else None
-    )
+    mux_binding_admin: PostgresBindingAdminReader | None = None
+    binding_admin_runtime: BindingAdminReaderRuntime | None = None
+    if is_mux and binding_publication_facts is None:
+        assert active_mux_pools is not None
+        mux_binding_admin = PostgresBindingAdminReader(
+            active_mux_pools.read_pool(
+                "sn_binding_admin_reader",
+                timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+            ),
+            timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+        )
+    elif not is_mux:
+        binding_admin_runtime = (
+            BindingAdminReaderRuntime(resolved_settings)
+            if binding_publication_facts is None
+            and resolved_settings.binding_admin_reader_database_url is not None
+            else None
+        )
 
     def get_binding_publication_facts() -> BindingPublicationFacts | None:
         if binding_publication_facts is not None:
             return binding_publication_facts
+        if is_mux:
+            return mux_binding_admin
         return binding_admin_runtime.provider if binding_admin_runtime is not None else None
 
     def get_binding_evidence() -> BindingEvidenceService | None:
         if binding_evidence is not None:
             return BindingEvidenceService(binding_evidence)
+        if is_mux and mux_binding_admin is not None:
+            return BindingEvidenceService(mux_binding_admin)
         if binding_admin_runtime is not None and binding_admin_runtime.provider is not None:
             return BindingEvidenceService(binding_admin_runtime.provider)
         return None
 
-    binding_lifecycle_runtime = (
-        BindingLifecycleRuntime(resolved_settings)
-        if binding_lifecycle is None
-        and resolved_settings.binding_lifecycle_database_url is not None
-        else None
-    )
+    mux_binding_lifecycle: PostgresBindingLifecycle | None = None
+    mux_voice_retirements: PostgresVoiceRetirements | None = None
+    binding_lifecycle_runtime: BindingLifecycleRuntime | None = None
+    if is_mux:
+        assert active_mux_pools is not None
+        lc_pool = active_mux_pools.write_pool(
+            "sn_binding_lifecycle",
+            timeout_seconds=resolved_settings.binding_transaction_timeout_seconds,
+        )
+        if binding_lifecycle is None:
+            mux_binding_lifecycle = PostgresBindingLifecycle(
+                lc_pool, timeout_seconds=resolved_settings.binding_transaction_timeout_seconds
+            )
+        if voice_retirements is None:
+            mux_voice_retirements = PostgresVoiceRetirements(
+                PostgresPublications(
+                    lc_pool, timeout_seconds=resolved_settings.binding_transaction_timeout_seconds
+                )
+            )
+    else:
+        binding_lifecycle_runtime = (
+            BindingLifecycleRuntime(resolved_settings)
+            if binding_lifecycle is None
+            and resolved_settings.binding_lifecycle_database_url is not None
+            else None
+        )
 
     def get_binding_lifecycle() -> BindingLifecycle | None:
         if binding_lifecycle is not None:
             return binding_lifecycle
+        if is_mux:
+            return mux_binding_lifecycle
         return binding_lifecycle_runtime.provider if binding_lifecycle_runtime is not None else None
 
     def get_voice_retirements() -> VoiceRetirements | None:
         if voice_retirements is not None:
             return voice_retirements
+        if is_mux:
+            return mux_voice_retirements
         return (
             binding_lifecycle_runtime.voice_retirements
             if binding_lifecycle_runtime is not None
             else None
         )
 
+    def _close_mux_resources() -> None:
+        for closer in reversed(mux_closers):
+            with contextlib.suppress(Exception):
+                closer()
+        if active_mux_pools is not None:
+            active_mux_pools.close()
+
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         nonlocal assembled_realtime_stream
         async with AsyncExitStack() as resources:
+            if active_mux_pools is not None:
+                resources.push_async_callback(run_in_threadpool, _close_mux_resources)
+                await run_in_threadpool(active_mux_pools.verify_once)
             if speech is not None:
                 resources.push_async_callback(run_in_threadpool, speech.close)
             if transcriptions is not None:
                 resources.push_async_callback(run_in_threadpool, transcriptions.close)
             if realtime_runtime is not None:
-                resources.push_async_callback(run_in_threadpool, realtime_runtime.close)
-                await run_in_threadpool(realtime_runtime.open)
-                if realtime_gateway_connection is not None:
-                    (first, *peers), tls = realtime_gateway_connection
-                    peer_clients = []
-                    for peer in peers:
-                        peer_clients.append(
-                            await _open_realtime_gateway(resources, resolved_settings, peer, tls)
+                if is_mux:
+                    if realtime_gateway_connection is not None:
+                        (first, *peers), tls = realtime_gateway_connection
+                        peer_clients = []
+                        for peer in peers:
+                            peer_clients.append(
+                                await _open_realtime_gateway(
+                                    resources, resolved_settings, peer, tls
+                                )
+                            )
+                        assert mux_realtime_store is not None
+                        assembled_realtime_stream = RealtimePublicStream(
+                            store=mux_realtime_store,
+                            deployment_id=realtime_runtime.deployment_id,
+                            gateway=await _open_realtime_gateway(
+                                resources,
+                                resolved_settings,
+                                first,
+                                tls,
+                                peer_clients=tuple(peer_clients),
+                            ),
                         )
-                    assert realtime_runtime.store is not None
-                    assembled_realtime_stream = RealtimePublicStream(
-                        store=realtime_runtime.store,
-                        deployment_id=realtime_runtime.deployment_id,
-                        gateway=await _open_realtime_gateway(
-                            resources,
-                            resolved_settings,
-                            first,
-                            tls,
-                            peer_clients=tuple(peer_clients),
-                        ),
-                    )
+                else:
+                    resources.push_async_callback(run_in_threadpool, realtime_runtime.close)
+                    await run_in_threadpool(realtime_runtime.open)
+                    if realtime_gateway_connection is not None:
+                        (first, *peers), tls = realtime_gateway_connection
+                        peer_clients = []
+                        for peer in peers:
+                            peer_clients.append(
+                                await _open_realtime_gateway(
+                                    resources, resolved_settings, peer, tls
+                                )
+                            )
+                        assert realtime_runtime.store is not None
+                        assembled_realtime_stream = RealtimePublicStream(
+                            store=realtime_runtime.store,
+                            deployment_id=realtime_runtime.deployment_id,
+                            gateway=await _open_realtime_gateway(
+                                resources,
+                                resolved_settings,
+                                first,
+                                tls,
+                                peer_clients=tuple(peer_clients),
+                            ),
+                        )
             if catalogue_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, catalogue_runtime.close)
                 await run_in_threadpool(catalogue_runtime.open)
@@ -896,6 +1456,11 @@ def create_app(
             if profile_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, profile_runtime.close)
                 await run_in_threadpool(profile_runtime.open)
+            if mux_asset_startup is not None and asset_service is not None:
+                await run_in_threadpool(mux_asset_startup)
+                await run_in_threadpool(
+                    asset_service.maintain, resolved_settings.asset_maintenance_batch_size
+                )
             if runtime is not None:
                 await run_in_threadpool(runtime.open)
                 resources.push_async_callback(run_in_threadpool, runtime.close)
@@ -964,17 +1529,6 @@ def create_app(
         allowed_origins=resolved_settings.asset_allowed_origins,
     )
     app.add_middleware(RequestIdMiddleware)
-    # Declared operations without an owning feature answer one stable 503
-    # instead of a framework 404 that reads like "unknown resource". Mounted
-    # before the feature routers because a declared literal path can share a
-    # prefix with a dynamic sibling: `GET /v1/nexus/jobs/admission-readiness`
-    # would otherwise be answered by `GET /v1/nexus/jobs/{job_id}`. That case is
-    # not left to this comment: the guard at the end of this function reads the
-    # assembled table in registration order and fails when an earlier route
-    # answers the concrete path a later one serves, which covers a placeholder
-    # swallowing a shipped literal route as well. When the report ships, its
-    # literal handler has to be registered before the `{job_id}` handler for the
-    # same reason (#863): a parameter matches any single segment.
     app.include_router(create_unimplemented_router())
     app.include_router(
         create_realtime_operation_router(
@@ -1068,16 +1622,8 @@ def create_app(
     )
 
     def allowed_methods(path: str, reported: str | None) -> dict[str, str]:
-        """Merge the framework's Allow with every method registered on this path.
-
-        One path can carry several implemented or placeholder methods, and
-        Starlette's 405 header only names the first partially matching route.
-        RFC 9110 wants all of
-        them, so the registered methods for the same template are merged in.
-        """
         methods = {item.strip().upper() for item in (reported or "").split(",") if item.strip()}
         methods.update(methods_for_path(app.router.routes, path))
-        # Both sources are filtered, so an implicit HEAD can never leak in.
         methods -= IMPLICIT_METHODS
         return {"Allow": ", ".join(sorted(methods))} if methods else {}
 
@@ -1127,8 +1673,6 @@ def create_app(
             reported = (
                 error.headers["Allow"] if error.headers and "Allow" in error.headers else None
             )
-            # The workspace surface now serves GET and POST at one template;
-            # Starlette names only the first partial route, so merge them all.
             headers = allowed_methods(path, reported) if error.status_code == 405 else {}
             return workspace_error(code, request.state.request_id, headers=headers)
         if (path == JOB_PREFIX or path.startswith(JOB_PREFIX + "/")) and error.status_code in (
@@ -1153,12 +1697,6 @@ def create_app(
                 headers=headers,
             )
         if error.status_code == 405:
-            # Every registered route answers a wrong method with the public
-            # envelope. The branches above choose a narrower code for their
-            # surface; anything else - including a route added later - falls
-            # back here instead of FastAPI's bare {"detail": ...}. Unregistered
-            # paths never reach this handler: they answer 404, so the widened
-            # fallback cannot advertise methods for an unknown resource.
             reported = (
                 error.headers["Allow"] if error.headers and "Allow" in error.headers else None
             )
@@ -1175,6 +1713,7 @@ def create_app(
         )
     )
     app.state.settings = resolved_settings
+    app.state.mux_pools = active_mux_pools
     app.state.profile_runtime = profile_runtime
     app.state.pronunciation_runtime = pronunciation_runtime
     app.state.pronunciation_writer_runtime = pronunciation_writer_runtime
@@ -1189,8 +1728,5 @@ def create_app(
     app.state.speech = speech
     app.state.transcriptions = transcriptions
     require_request_abort_capture(app)
-    # Checked last, once every router is mounted: ordering is load-bearing. A
-    # literal route registered after the template that matches it is unreachable
-    # whichever side of the placeholders it sits on.
     assert_placeholder_ownership(app.router.routes)
     return app

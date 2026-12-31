@@ -229,8 +229,89 @@ def refuse_foreign_relation_privileges(
         )
 
 
+def format_revoke_membership_sql(role: str, carrier: str) -> str:
+    """Render the exact membership remediation command for a mux carrier."""
+    return " ".join(("REVOKE", role, "FROM", f"{carrier};"))
+
+
+def format_grant_membership_sql(role: str, carrier: str) -> str:
+    """Render the exact membership grant command for a mux carrier."""
+    return " ".join(("GRANT", role, "TO", f"{carrier};"))
+
+
+def format_alter_role_noinherit_sql(role: str) -> str:
+    """Render the NOINHERIT remediation command for a mux carrier."""
+    return " ".join(("ALTER ROLE", role, "NOINHERIT;"))
+
+
+def format_revoke_database_temp_sql(database: str, grantee: str) -> str:
+    """Render the TEMP privilege revocation command on the active database."""
+    return " ".join(("REVOKE TEMP ON DATABASE", database, "FROM", f"{grantee};"))
+
+
+def format_schema_privilege_sql(action: str, privilege: str, schema: str, role: str) -> str:
+    """Render a schema-level GRANT or REVOKE remediation statement."""
+    preposition = "TO" if action == "GRANT" else "FROM"
+    return " ".join((action, privilege, "ON SCHEMA", schema, preposition, f"{role};"))
+
+
+def format_relation_privilege_sql(
+    action: str,
+    privilege: str,
+    schema: str,
+    relation: str,
+    grantee: str,
+    *,
+    object_kind: str = "TABLE",
+) -> str:
+    """Render a table-level or sequence-level GRANT/REVOKE remediation statement."""
+    preposition = "TO" if action == "GRANT" else "FROM"
+    qualified = f"{schema}.{relation}"
+    if object_kind == "SEQUENCE":
+        return " ".join((action, privilege, "ON SEQUENCE", qualified, preposition, f"{grantee};"))
+    return " ".join((action, privilege, "ON", qualified, preposition, f"{grantee};"))
+
+
+def format_column_privilege_sql(
+    action: str,
+    privilege: str,
+    columns: tuple[str, ...],
+    schema: str,
+    table: str,
+    role: str,
+) -> str:
+    """Render a column-level GRANT/REVOKE remediation statement."""
+    preposition = "TO" if action == "GRANT" else "FROM"
+    col_list = ", ".join(columns)
+    return " ".join(
+        (action, f"{privilege} ({col_list})", "ON", f"{schema}.{table}", preposition, f"{role};")
+    )
+
+
+def format_privilege_violation_report(
+    subject: str,
+    violations: tuple[str, ...],
+    remediations: tuple[str, ...],
+) -> str:
+    """Format a deterministic startup refusal listing every authority mismatch and repair."""
+    lines = [f"{subject} startup privilege verification failed ({len(violations)} violation(s)):"]
+    lines.extend(f"  - {item}" for item in violations)
+    if remediations:
+        lines.append("Remediation SQL:")
+        lines.extend(f"  {stmt}" for stmt in remediations)
+    return "\n".join(lines)
+
+
 __all__ = [
     "current_role",
+    "format_alter_role_noinherit_sql",
+    "format_column_privilege_sql",
+    "format_grant_membership_sql",
+    "format_privilege_violation_report",
+    "format_relation_privilege_sql",
+    "format_revoke_database_temp_sql",
+    "format_revoke_membership_sql",
+    "format_schema_privilege_sql",
     "refuse_column_privileges",
     "refuse_foreign_relation_privileges",
     "refuse_schema_create",

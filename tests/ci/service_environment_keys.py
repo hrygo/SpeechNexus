@@ -79,6 +79,20 @@ RUNTIME_REGISTRIES: dict[str, tuple[str, str]] = {
 }
 WORKBENCH_REGISTRY = (BACKEND_ENVIRONMENT, "WORKBENCH_PLANES")
 
+# Multiplexed pool dark-launch keys introduced in WS-1 / S1.2.
+BACKEND_MUX_SETTING_KEYS: tuple[str, ...] = (
+    "SPEECHNEXUS_DB_POOL_MODE",
+    "SPEECHNEXUS_READ_MUX_POOL_MAX_SIZE",
+    "SPEECHNEXUS_WRITE_MUX_POOL_MAX_SIZE",
+    "SPEECHNEXUS_TIME_PROBE_POOL_MAX_SIZE",
+    "SPEECHNEXUS_API_MUX_DATABASE_URL",
+    "SPEECHNEXUS_TIME_PROBE_DATABASE_URL",
+)
+BACKEND_MUX_PLANE_KEYS: tuple[str, ...] = (
+    "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL",
+    "SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL",
+)
+
 # The scan engine is duplicated on purpose (a package may not import another
 # service); these are the definitions that must stay identical.
 SHARED_DEFINITIONS = (

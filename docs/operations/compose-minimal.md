@@ -2235,8 +2235,8 @@ DSN）。健康检查打 `/v1/workbench/status`，它只在真实 lifespan 预�
 
 29 个透传键都有运行时消费者。以下配置由其他部署面提供。
 
-`SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL` 由显式启用实时 ASR 的部署提供。参考 Compose
-保持该功能关闭。部署需配置专用会话身份、已评审配方、公开 TLS 入口与执行网关 HTTPS 入口。
+`SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL`（显式启用实时 ASR 的部署提供，需专用会话身份、已评审配方、公开 TLS 与执行网关 HTTPS 入口）及
+`SPEECHNEXUS_API_MUX_DATABASE_URL`、`SPEECHNEXUS_TIME_PROBE_DATABASE_URL`（显式启用 `SPEECHNEXUS_DB_POOL_MODE=multiplexed` 的集群部署提供，对应 `sn_api_mux` 载体角色与独立主库时钟探针池）在默认 `dedicated` 的参考 Compose 中关闭而不转发；它们不是死键，只是不属于本部署面。
 
 `SPEECHNEXUS_PUBLICATION_WRITER_DATABASE_URL` 属于 host 侧 `speechnexus-publish-binding`
 CLI 的配置，不经过本 Compose；它不是死键，只是不属于本部署面。

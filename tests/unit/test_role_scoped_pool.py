@@ -800,3 +800,58 @@ def test_carrier_configuration_and_cursor_surface_and_connection_adapter() -> No
     with pytest.raises(StorageError), scoped_fail.transaction_as_role("sn_writer") as tx3:
         tx3.execute("SELECT bad")
     assert conn_fail_reset.closed is True
+
+
+def test_role_scoped_speech_pool_adapts_savepoint_deadline_timeout_probes() -> None:
+    from speechnexus_backend.speech.infrastructure.postgres_pool import RoleScopedSpeechPool
+    from speechnexus_portable_sql.transaction import is_savepoint_control
+
+    conn = _FakeConnection(mode="dict")
+    conn.items.add("already-present")
+    role_pool = PsycopgRoleScopedPool(
+        cast(Any, _FakePool(conn)),
+        allowed_roles=("sn_binding_writer",),
+    )
+    speech_adapter = RoleScopedSpeechPool(
+        role_pool,
+        role="sn_binding_writer",
+        read_only=False,
+        statement_timeout_ms=3000,
+    )
+
+    class _DeadlineCursor:
+        def __init__(self, raw: Any) -> None:
+            self.raw = raw
+
+        def execute(self, query: str, params: tuple[object, ...] = ()) -> Any:
+            if is_savepoint_control(query):
+                return self.raw.execute(query, params)
+            probe = self.raw.execute(
+                "SELECT set_config('statement_timeout', ?, true)",
+                ("2950",),
+            )
+            assert probe.fetchone() == {"set_config": "2950"}
+            return self.raw.execute(query, params)
+
+    with speech_adapter.connection(timeout=3.0) as connection:
+        with connection.cursor() as raw:
+            wrapped = _DeadlineCursor(raw)
+            assert (
+                insert_if_absent(wrapped, "INSERT INTO items (id) VALUES (?)", ("already-present",))
+                is False
+            )
+            assert (
+                insert_if_absent(wrapped, "INSERT INTO items (id) VALUES (?)", ("created-item",))
+                is True
+            )
+        # Nested connection.transaction() opens a savepoint; positive SET LOCAL timeout is elided,
+        # while invalid or non-LOCAL / role GUC mutations still fail closed with ContractError.
+        with connection.transaction(), connection.transaction():
+            res = connection.execute("SET LOCAL statement_timeout='3s'")
+            assert res.fetchone() is None
+            with pytest.raises(ContractError):
+                connection.execute("SELECT set_config('statement_timeout', '0', true)")
+            with pytest.raises(ContractError):
+                connection.execute("SELECT set_config('role', 'postgres', true)")
+
+    assert conn.items == {"already-present", "created-item"}

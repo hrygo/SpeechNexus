@@ -19,6 +19,7 @@ from speechnexus_backend.speech.infrastructure.runtime_codec import (
     validate_original_observation,
 )
 from speechnexus_backend.speech.infrastructure.statement_privileges import inserted_columns
+from speechnexus_portable_sql.claims import utc_from_epoch_us
 
 INSERT_RUNTIME_INTENT_DELIVERY = (
     "INSERT INTO runtime_intent_deliveries "
@@ -54,7 +55,7 @@ def _original(cursor: DeliveryCursor, event_id: str) -> tuple[RuntimeIntent, str
         "LEFT JOIN runtime_instance_heads h ON h.instance_id=r.instance_id "
         "LEFT JOIN engine_instances i ON i.instance_id=r.instance_id "
         "AND i.instance_generation=r.instance_generation "
-        "WHERE o.event_id=? AND o.event_kind='runtime' AND o.delivered_at_us IS NULL",
+        "WHERE o.event_id=? AND o.event_kind='runtime' AND o.delivered_at IS NULL",
         (event_id,),
     )
     if len(records) != 1:
@@ -147,51 +148,57 @@ def _owned(cursor: DeliveryCursor, ticket: DeliveryTicket, now_us: int) -> dict[
 def claim_in_transaction(
     cursor: DeliveryCursor, request: DeliveryClaimRequest, *, clock: Callable[[], int]
 ) -> DeliveryClaim:
-    now_us = clock()
-    parameters: tuple[object, ...] = (now_us, now_us, *request.target_node_ids)
+    read_us = clock()
+    parameters: tuple[object, ...] = (read_us, read_us, *request.target_node_ids)
     nodes = ",".join("?" for _ in request.target_node_ids)
-    # Only the outer ledger row is locked. The nested read does not grant the
-    # delivery worker UPDATE rights on immutable intents, heads or budgets.
-    rows = _rows(
+    # Lock-free due scan followed by optimistic version-fenced CAS on the outer
+    # delivery ledger row: no dialect lock branch and no UPDATE rights required
+    # on immutable intents, heads or budgets (#1176, #1224).
+    candidates = _rows(
         cursor,
         "SELECT d.* FROM runtime_intent_deliveries d "
         "WHERE d.delivery_phase IN ('unsent','unknown') AND d.next_attempt_at_us<=? "
         "AND d.claim_expires_at_us<=? AND EXISTS (SELECT 1 FROM coordination_outbox o "
-        "WHERE o.event_id=d.event_id AND o.event_kind='runtime' AND o.delivered_at_us IS NULL "
+        "WHERE o.event_id=d.event_id AND o.event_kind='runtime' AND o.delivered_at IS NULL "
         "AND o.target_node_id IN (" + nodes + ")) "
-        "ORDER BY d.next_attempt_at_us,d.event_id LIMIT 1 FOR UPDATE SKIP LOCKED",
+        "ORDER BY d.next_attempt_at_us,d.event_id",
         parameters,
     )
-    if not rows:
-        return DeliveryClaim("empty")
-    row = rows[0]
-    now_us = clock()  # Any wait precedes the new lease, not its expiration.
-    try:
-        original, request_digest, _ = _original(cursor, row["event_id"])
-    except ValueError, TypeError, KeyError:
+    for row in candidates:
+        now_us = clock()  # Any wait precedes the new lease, not its expiration.
+        try:
+            original, request_digest, _ = _original(cursor, row["event_id"])
+        except ValueError, TypeError, KeyError:
+            cursor.execute(
+                "UPDATE runtime_intent_deliveries SET delivery_phase='blocked', "
+                "claim_holder_id=NULL,claim_expires_at_us=0,last_failure_code='invalid_record', "
+                "updated_at_us=?,version=version+1 "
+                "WHERE event_id=? AND version=? AND delivery_phase IN ('unsent','unknown') "
+                "AND next_attempt_at_us<=? AND claim_expires_at_us<=?",
+                (now_us, row["event_id"], row["version"], now_us, now_us),
+            )
+            if cursor.rowcount == 1:
+                return DeliveryClaim("blocked")
+            continue
+        now_us = clock()
+        expires = integer(now_us + request.lease_us, minimum=1)
         cursor.execute(
-            "UPDATE runtime_intent_deliveries SET delivery_phase='blocked', "
-            "claim_holder_id=NULL,claim_expires_at_us=0,last_failure_code='invalid_record', "
-            "updated_at_us=?,version=version+1 WHERE event_id=? AND version=?",
-            (now_us, row["event_id"], row["version"]),
+            "UPDATE runtime_intent_deliveries SET claim_holder_id=?,claim_expires_at_us=?, "
+            "updated_at_us=?,version=version+1 "
+            "WHERE event_id=? AND version=? AND delivery_phase IN ('unsent','unknown') "
+            "AND next_attempt_at_us<=? AND claim_expires_at_us<=?",
+            (request.holder_id, expires, now_us, row["event_id"], row["version"], now_us, now_us),
         )
-        return DeliveryClaim("blocked")
-    now_us = clock()
-    expires = integer(now_us + request.lease_us, minimum=1)
-    cursor.execute(
-        "UPDATE runtime_intent_deliveries SET claim_holder_id=?,claim_expires_at_us=?, "
-        "updated_at_us=?,version=version+1 WHERE event_id=? AND version=?",
-        (request.holder_id, expires, now_us, row["event_id"], row["version"]),
-    )
-    if cursor.rowcount != 1:
-        raise ValueError("Runtime delivery claim lost its row version")
-    updated = {
-        **row,
-        "claim_holder_id": request.holder_id,
-        "claim_expires_at_us": expires,
-        "version": row["version"] + 1,
-    }
-    return DeliveryClaim("claimed", _ticket(updated, original, request_digest))
+        if cursor.rowcount != 1:
+            continue
+        updated = {
+            **row,
+            "claim_holder_id": request.holder_id,
+            "claim_expires_at_us": expires,
+            "version": row["version"] + 1,
+        }
+        return DeliveryClaim("claimed", _ticket(updated, original, request_digest))
+    return DeliveryClaim("empty")
 
 
 def start_in_transaction(
@@ -250,7 +257,7 @@ def acknowledge_in_transaction(
     events = _rows(
         cursor,
         "SELECT event_id FROM coordination_outbox WHERE event_id=? AND event_kind='runtime' "
-        "AND event_digest=? AND delivered_at_us IS NULL FOR UPDATE",
+        "AND event_digest=? AND delivered_at IS NULL FOR UPDATE",
         (ticket.event_id, request_digest),
     )
     if len(events) != 1:
@@ -260,10 +267,11 @@ def acknowledge_in_transaction(
     now_us = clock()
     if row["claim_expires_at_us"] <= now_us:
         return DeliveryWrite("stale")
+    delivered_at = utc_from_epoch_us(now_us, field="delivered_at")
     cursor.execute(
-        "UPDATE coordination_outbox SET delivered_at_us=? WHERE event_id=? "
-        "AND event_kind='runtime' AND event_digest=? AND delivered_at_us IS NULL",
-        (now_us, ticket.event_id, request_digest),
+        "UPDATE coordination_outbox SET delivered_at=? WHERE event_id=? "
+        "AND event_kind='runtime' AND event_digest=? AND delivered_at IS NULL",
+        (delivered_at, ticket.event_id, request_digest),
     )
     if cursor.rowcount != 1:
         return DeliveryWrite("stale")

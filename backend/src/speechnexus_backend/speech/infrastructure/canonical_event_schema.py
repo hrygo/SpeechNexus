@@ -190,9 +190,8 @@ def job_event_grants(schema: str, role: str) -> tuple[str, ...]:
 def canonical_event_grants(schema: str, role: str) -> tuple[str, ...]:
     """canonical 事件侧的完整授权面:``job_event_grants`` 加 outbox 的那一列。
 
-    事件追加/续读那一半来自 ``job_event_grants``,不在这里重写列清单。outbox 上只授
-    ``delivered_at``:``delivered_at_us`` 仍是草案列,它的授权面归 ``job_runtime_grants``,
-    本函数不重复声明别人的列。
+    事件追加/续读那一半来自 ``job_event_grants``,不在这里重写列清单。outbox 上授
+    canonical ``delivered_at``(草案列 ``delivered_at_us`` 已由 ``0094`` 退役)。
     """
 
     schema, role = _checked(schema, role)

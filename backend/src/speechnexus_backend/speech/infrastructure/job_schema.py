@@ -39,13 +39,12 @@ JOB_DDL: tuple[str, ...] = (
         event_id VARCHAR(128) COLLATE "C" PRIMARY KEY,
         job_id VARCHAR(128) COLLATE "C" NOT NULL,
         event_digest VARCHAR(71) COLLATE "C" NOT NULL,
-        delivered_at_us BIGINT CHECK (delivered_at_us >= 0),
         FOREIGN KEY (job_id) REFERENCES coordination_jobs (job_id)
     )""",
 )
 
 
-#: 加在 ``JOB_DDL`` 之后的 canonical 列增量。生产由 alembic ``0064`` 加列,InnoDB 验证
+#: 加在 ``JOB_DDL`` 之后的 canonical 列增量。生产由 alembic ``0064``/``0068`` 加列,InnoDB 验证
 #: schema 由 ``JOB_DDL`` 直接建表,所以需要同一份增量,否则「PG 有列、InnoDB 没有」会让
 #: 同一段写入代码只在一边可用——那正是 #1176 段 B1 在 CI 上撞到的东西。
 #: 单独成元组而不是改 ``JOB_DDL``:``JOB_DDL`` 被历史迁移 ``0001_jobs.py`` 引用,改它等于
@@ -62,6 +61,8 @@ CANONICAL_JOB_DDL: tuple[str, ...] = (
     # the same 派发 code would work on a migrated PostgreSQL and fail on the verification
     # schema with an unknown column (#1176 段 B2).
     "ALTER TABLE coordination_jobs ADD COLUMN claim_expires_at TIMESTAMP(6)",
+    # 0068 added canonical ``delivered_at`` and 0094 retired draft ``delivered_at_us`` (#1224).
+    "ALTER TABLE coordination_outbox ADD COLUMN delivered_at TIMESTAMP(6)",
 )
 
 

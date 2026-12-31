@@ -369,7 +369,7 @@ def test_boundary_returns_the_complete_contract_snapshot(database: JobDatabase) 
     [
         "UPDATE coordination_jobs SET request_digest = 'sha256:" + "b" * 64 + "'",
         "UPDATE coordination_jobs SET claim_version = 1",
-        "UPDATE coordination_outbox SET delivered_at_us = 1",
+        "UPDATE coordination_outbox SET delivered_at = CURRENT_TIMESTAMP",
         "DELETE FROM coordination_jobs",
         "DELETE FROM coordination_outbox",
         "CREATE TABLE forbidden_table (id INTEGER)",

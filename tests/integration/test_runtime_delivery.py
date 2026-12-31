@@ -42,6 +42,7 @@ from speechnexus_backend.speech.infrastructure.runtime_delivery_schema import (
     runtime_delivery_grants,
 )
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import prepare_observation
+from speechnexus_portable_sql.claims import utc_from_epoch_us
 
 pytestmark = pytest.mark.integration
 CLAIM = DeliveryClaimRequest("delivery-test", ("host-test",), 30000000)
@@ -164,7 +165,9 @@ def test_before_wire_marker_and_ack_change_only_transport_ledger(
     row = db.query("SELECT * FROM runtime_intent_deliveries")[0]
     event = db.query("SELECT * FROM coordination_outbox WHERE event_kind='runtime'")[0]
     assert row["delivery_phase"] == "acknowledged"
-    assert event["delivered_at_us"] == row["acknowledged_at_us"]
+    assert event["delivered_at"] == utc_from_epoch_us(
+        row["acknowledged_at_us"], field="delivered_at"
+    )
     assert (
         delivery.physical() == before
     )  # Ready-shaped transport never reduces peak or marks ready.
@@ -300,7 +303,7 @@ def test_ack_rechecks_expiration_after_the_actual_outbox_row_lock(
             assert pending.result(timeout=5).outcome == "stale"
     finally:
         blocker.close()
-    assert db.query("SELECT delivered_at_us FROM coordination_outbox")[0]["delivered_at_us"] is None
+    assert db.query("SELECT delivered_at FROM coordination_outbox")[0]["delivered_at"] is None
     assert (
         db.query("SELECT delivery_phase FROM runtime_intent_deliveries")[0]["delivery_phase"]
         == "unknown"
@@ -379,7 +382,7 @@ def test_corrupt_original_is_blocked_without_reconstructing_a_request_or_releasi
     assert ledger["delivery_phase"] == "blocked"
     assert ledger["last_failure_code"] == "invalid_record"
     assert ledger["claim_holder_id"] is None and ledger["submission_started_at_us"] is None
-    assert db.query("SELECT delivered_at_us FROM coordination_outbox")[0]["delivered_at_us"] is None
+    assert db.query("SELECT delivered_at FROM coordination_outbox")[0]["delivered_at"] is None
     assert delivery.port.claim(CLAIM).outcome == "empty"
     assert delivery.physical() == corrupt
 
@@ -434,8 +437,8 @@ async def test_deeply_nested_original_is_blocked_and_the_next_healthy_event_is_d
     assert blocked["submission_started_at_us"] is blocked["acknowledged_at_us"] is None
     assert records[good_event]["delivery_phase"] == "acknowledged"
     events = {
-        row["event_id"]: row["delivered_at_us"]
-        for row in db.query("SELECT event_id,delivered_at_us FROM coordination_outbox")
+        row["event_id"]: row["delivered_at"]
+        for row in db.query("SELECT event_id,delivered_at FROM coordination_outbox")
     }
     assert events[bad_event] is None and events[good_event] is not None
     assert delivery.physical() == before  # Includes the exact corrupt/healthy commands and budgets.
@@ -443,3 +446,62 @@ async def test_deeply_nested_original_is_blocked_and_the_next_healthy_event_is_d
     assert again.claimed == again.blocked == 0
     controller.submit.assert_awaited_once_with(healthy)
     controller.query.assert_not_awaited()
+
+
+def test_non_utc_session_ack_writes_naive_utc_and_null_reset_reenables_delivery(
+    delivery: DeliveryDatabase,
+) -> None:
+    """#1224: ACK writes naive UTC ``delivered_at`` regardless of session TZ, and NULL re-queues."""
+    db = delivery.runtime.foundation.database
+    ticket = delivery.ticket()
+    started = delivery.port.start(ticket)
+    assert started.outcome == "committed" and started.ticket is not None
+    response = json.dumps(_wire(delivery.runtime))
+
+    if db.dialect == "postgresql" and delivery.pool is not None:
+        with delivery.pool.connection() as connection:
+            connection.execute("SET TIME ZONE 'Asia/Shanghai'")
+            with connection.cursor() as raw:
+                from typing import cast
+
+                from speechnexus_backend.speech.infrastructure.leases_postgres import (
+                    _DeadlineCursor,
+                )
+                from speechnexus_backend.speech.infrastructure.leases_sql import LeaseCursor
+                from speechnexus_backend.speech.infrastructure.runtime_delivery_sql import (
+                    acknowledge_in_transaction,
+                )
+
+                cursor = _DeadlineCursor(cast(LeaseCursor, raw), time.monotonic() + 5)
+                outcome = acknowledge_in_transaction(
+                    cursor, started.ticket, response, clock=cursor.clock
+                )
+                assert outcome.outcome == "committed"
+    else:
+        assert delivery.port.acknowledge(started.ticket, response).outcome == "committed"
+
+    ledger = db.query("SELECT * FROM runtime_intent_deliveries")[0]
+    outbox = db.query("SELECT * FROM coordination_outbox WHERE event_kind='runtime'")[0]
+    expected_utc = utc_from_epoch_us(ledger["acknowledged_at_us"], field="delivered_at")
+    assert outbox["delivered_at"] is not None
+    assert outbox["delivered_at"].tzinfo is None
+    assert outbox["delivered_at"] == expected_utc
+    assert delivery.port.claim(CLAIM).outcome == "empty"
+
+    # Pending status is judged solely by canonical `delivered_at IS NULL`: resetting
+    # `delivered_at` to NULL (with an eligible `unknown` ledger row) puts it back in
+    # the deliverable set.
+    db.query(
+        "UPDATE runtime_intent_deliveries "
+        "SET delivery_phase='unknown', acknowledged_at_us=NULL "
+        "WHERE event_id=%s",
+        (started.ticket.event_id,),
+    )
+    assert delivery.port.claim(CLAIM).outcome == "empty"
+    db.query(
+        "UPDATE coordination_outbox SET delivered_at=NULL WHERE event_id=%s",
+        (started.ticket.event_id,),
+    )
+    reclaimed = delivery.port.claim(CLAIM)
+    assert reclaimed.outcome == "claimed" and reclaimed.ticket is not None
+    assert reclaimed.ticket.event_id == started.ticket.event_id

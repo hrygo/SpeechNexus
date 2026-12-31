@@ -8,11 +8,14 @@ concrete fact an operator can act on; nothing here authorizes a release.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from speechnexus_portable_sql.clock import now_us
 from speechnexus_portable_sql.psycopg_driver import connect as portable_connect
 from speechnexus_portable_sql.vendor import dict_row
+
+if TYPE_CHECKING:
+    from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
 
 _NOW = "CAST(? AS BIGINT)"
 _LIMIT = 200
@@ -97,6 +100,7 @@ def read_asr_settlement_debt(
     route: tuple[str, str] | None,
     *,
     timeout_seconds: float = 3,
+    pool: SpeechPool | None = None,
 ) -> AsrSettlementDebt:
     if not 0 < timeout_seconds <= 30:
         raise ValueError("ASR debt query requires a bounded timeout")
@@ -131,6 +135,14 @@ def read_asr_settlement_debt(
         "AND NOT EXISTS (SELECT 1 FROM speech_asr_settlement s WHERE s.lease_id=l.lease_id) "
         "ORDER BY l.lease_id"
     )
+    if pool is not None:
+        with pool.connection(timeout=timeout_seconds) as pooled_conn:
+            now = now_us(pooled_conn)
+            rows = [
+                *pooled_conn.execute(rooted, (now, now)).fetchmany(_LIMIT),
+                *pooled_conn.execute(redacted, (now,)).fetchmany(_LIMIT),
+            ]
+        return summarize(rows, route)
     with portable_connect(
         dsn, connect_timeout=int(timeout_seconds), row_factory=dict_row
     ) as connection:

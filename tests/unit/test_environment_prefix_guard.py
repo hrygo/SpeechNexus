@@ -239,7 +239,7 @@ def test_candidates_are_ranked_and_bounded() -> None:
     assert len(close_candidates("SPEECHNEXUS_DATABASE_URLL", known)) <= 3
     assert close_candidates("SPEECHNEXUS_DATABASE_URLL", known, limit=2) == (
         "SPEECHNEXUS_DATABASE_URL",
-        "SPEECHNEXUS_DATABASE_SCHEMA",
+        "SPEECHNEXUS_API_MUX_DATABASE_URL",
     )
 
 

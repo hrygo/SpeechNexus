@@ -49,6 +49,12 @@ class Settings(BaseSettings):
     log_level: Literal["debug", "info", "warning", "error", "critical"] = "info"
 
     database_url: SecretStr
+    db_pool_mode: Literal["dedicated", "multiplexed"] = "dedicated"
+    read_mux_pool_max_size: int = Field(default=4, ge=1, le=64)
+    write_mux_pool_max_size: int = Field(default=4, ge=1, le=64)
+    time_probe_pool_max_size: int = Field(default=4, ge=1, le=64)
+    api_mux_database_url: SecretStr | None = Field(default=None, min_length=1)
+    time_probe_database_url: SecretStr | None = Field(default=None, min_length=1)
     object_storage_endpoint: AnyHttpUrl
     object_storage_healthcheck_url: AnyHttpUrl
     object_storage_bucket: str = Field(min_length=3, max_length=63)
@@ -262,6 +268,8 @@ class Settings(BaseSettings):
         )
 
     @field_validator(
+        "api_mux_database_url",
+        "time_probe_database_url",
         "profile_writer_database_url",
         "model_catalog_reader_database_url",
         "artifact_reader_database_url",
@@ -309,6 +317,11 @@ class Settings(BaseSettings):
     def empty_profile_writer_is_disabled(cls, value: Any) -> Any:
         raw = value.get_secret_value() if isinstance(value, SecretStr) else value
         return None if isinstance(raw, str) and not raw.strip() else value
+
+    @field_validator("db_pool_mode", mode="before")
+    @classmethod
+    def empty_db_pool_mode_is_dedicated(cls, value: Any) -> Any:
+        return "dedicated" if isinstance(value, str) and not value.strip() else value
 
     @field_validator("job_dispatch_kinds")
     @classmethod
@@ -381,6 +394,30 @@ class Settings(BaseSettings):
             f"the speech backend process (SPEECHNEXUS_PROCESS_ROLE={self.process_role})",
             planes=PLANES,
         )
+        return self
+
+    @model_validator(mode="after")
+    def validate_multiplexed_pool_bounds(self) -> Self:
+        # Portable data contract §7.1 / WS-1 §2.3: probe pool capacity must at
+        # least cover the allowed concurrent write transactions.
+        if self.time_probe_pool_max_size < self.write_mux_pool_max_size:
+            raise ValueError(
+                "SPEECHNEXUS_TIME_PROBE_POOL_MAX_SIZE must be >= "
+                "SPEECHNEXUS_WRITE_MUX_POOL_MAX_SIZE "
+                f"(got time_probe_pool_max_size={self.time_probe_pool_max_size} < "
+                f"write_mux_pool_max_size={self.write_mux_pool_max_size})"
+            )
+        if self.db_pool_mode == "multiplexed":
+            if self.api_mux_database_url is None:
+                raise ValueError(
+                    "SPEECHNEXUS_API_MUX_DATABASE_URL is required when "
+                    "SPEECHNEXUS_DB_POOL_MODE=multiplexed"
+                )
+            if self.process_role != "api":
+                raise ValueError(
+                    "SPEECHNEXUS_DB_POOL_MODE=multiplexed on Settings requires "
+                    "SPEECHNEXUS_PROCESS_ROLE=api"
+                )
         return self
 
     @model_validator(mode="after")

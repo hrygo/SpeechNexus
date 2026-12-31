@@ -706,6 +706,21 @@ ROWS: tuple[Row, ...] = (
 # they either take effect or fail their own startup self-check.
 EXEMPT: dict[tuple[str, str], str] = {
     (
+        BACKEND,
+        "api_mux_database_url",
+    ): (
+        "单开关成对守卫：SPEECHNEXUS_DB_POOL_MODE=multiplexed 时由 "
+        "Settings.validate_multiplexed_pool_bounds 强制必填；"
+        "dedicated 暗发布/回退模式下允许预置不阻塞"
+    ),
+    (
+        BACKEND,
+        "time_probe_database_url",
+    ): (
+        "独立可选探针端点：multiplexed 模式下缺省复用 SPEECHNEXUS_API_MUX_DATABASE_URL，"
+        "显式配置即切分独立探针连接源；无第二键前置"
+    ),
+    (
         WORKBENCH,
         "cleanup_database_url",
     ): "独立开关：缺省即不重放删除账本，显式配置后由启动身份校验拒绝越权；无配对前置",

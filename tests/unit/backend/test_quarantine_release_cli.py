@@ -93,7 +93,7 @@ class PreflightRefusalTests(unittest.TestCase):
         )
 
         with self.assertRaises(ValueError) as raised:
-            require_complete_tts_roots(_PreflightPool(HELD_LEASE))  # type: ignore[arg-type]
+            require_complete_tts_roots(_PreflightPool(HELD_LEASE))
         message = str(raised.exception)
         self.assertIn("operation_id=operation-abc", message)
         self.assertIn("lease_id=lease-abc", message)

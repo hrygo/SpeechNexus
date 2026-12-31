@@ -789,6 +789,21 @@ def main(argv: list[str]) -> int:
         ):
             if value := env.get(key):
                 api[key] = value
+        if api_mux_dsn := env.get("SPEECHNEXUS_API_MUX_DATABASE_URL", "").strip():
+            api["SPEECHNEXUS_API_MUX_DATABASE_URL"] = api_mux_dsn
+        elif env.get("SPEECHNEXUS_API_MUX_ROLE_PASSWORD", "").strip():
+            api["SPEECHNEXUS_API_MUX_DATABASE_URL"] = role_dsn(
+                env, "sn_api_mux", "SPEECHNEXUS_API_MUX_ROLE_PASSWORD"
+            )
+        for pool_knob in (
+            "SPEECHNEXUS_DB_POOL_MODE",
+            "SPEECHNEXUS_READ_MUX_POOL_MAX_SIZE",
+            "SPEECHNEXUS_WRITE_MUX_POOL_MAX_SIZE",
+            "SPEECHNEXUS_TIME_PROBE_POOL_MAX_SIZE",
+            "SPEECHNEXUS_TIME_PROBE_DATABASE_URL",
+        ):
+            if knob_val := env.get(pool_knob, "").strip():
+                api[pool_knob] = knob_val
         if release is not None:
             api.update(release.api)
         if tts:
@@ -933,6 +948,16 @@ def main(argv: list[str]) -> int:
             "workbench-migrate-env": workbench_migrate,
             "workbench-api-env": workbench_api,
         }
+        if role_admin_dsn := env.get("SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL", "").strip():
+            sources["role-admin-credentials"] = {
+                "SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL": role_admin_dsn,
+            }
+        elif env.get("SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD", "").strip():
+            sources["role-admin-credentials"] = {
+                "SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL": role_dsn(
+                    env, "sn_role_admin", "SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD"
+                ),
+            }
         if release is not None:
             sources[_REALTIME_CLEANUP_SECRET] = release.cleanup_env
         if topology == "tunnel":

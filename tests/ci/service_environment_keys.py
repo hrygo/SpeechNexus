@@ -91,6 +91,7 @@ BACKEND_MUX_SETTING_KEYS: tuple[str, ...] = (
 BACKEND_MUX_PLANE_KEYS: tuple[str, ...] = (
     "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL",
     "SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL",
+    "SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL",
 )
 
 # The scan engine is duplicated on purpose (a package may not import another

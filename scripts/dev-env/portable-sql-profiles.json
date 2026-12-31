@@ -65,6 +65,8 @@
     "backend/src/speechnexus_backend/workbench/infrastructure/version_schema.py"
   ],
   "deploy": [
+    "backend/src/speechnexus_backend/ops/role_reconcile_cli.py",
+    "backend/src/speechnexus_backend/ops/role_verify_cli.py",
     "backend/src/speechnexus_backend/speech/infrastructure/admission_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/builtin_voice_grants.py",
     "backend/src/speechnexus_backend/speech/infrastructure/coordination_grants.py",

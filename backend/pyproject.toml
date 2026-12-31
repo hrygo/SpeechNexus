@@ -53,6 +53,8 @@ speechnexus-publish-builtin-voice = "speechnexus_backend.publish_builtin_voice:m
 speechnexus-revoke-builtin-voice = "speechnexus_backend.revoke_builtin_voice:main"
 speechnexus-publish-binding = "speechnexus_backend.publish_binding:main"
 speechnexus-backfill-binding-evidence = "speechnexus_backend.backfill_binding_evidence:main"
+speechnexus-reconcile-roles = "speechnexus_backend.ops.role_reconcile_cli:main"
+speechnexus-verify-roles = "speechnexus_backend.ops.role_verify_cli:main"
 
 [project.optional-dependencies]
 migrations = ["alembic>=1.18,<2"]

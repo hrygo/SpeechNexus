@@ -81,6 +81,9 @@ spec:
         - name: api
           image: ${PYTHON_IMAGE}
           command: ["speechnexus-api"]
+          env:
+            - name: SPEECHNEXUS_DB_POOL_MODE
+              value: multiplexed
           envFrom:
             - secretRef:
                 name: api-env

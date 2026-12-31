@@ -19,6 +19,12 @@ guard uses to prove every declared grant group is still named.
 The worker's deployment-side startup gate (``deploy/job-startup-gate.py``) checks
 the same surface before the dispatcher starts, so a role provisioned with one
 group missing stops at container start instead of failing after the first claim.
+
+For cluster-wide upgrades across all runtime roles and multiplexed carriers,
+``speechnexus-reconcile-roles --grants-only`` (or ``deploy/cluster/provision-roles.py
+--grants-only``) is the unified single upgrade command backed by ``role_grants.json``
+(#1230); this script remains the Compose minimal Job bootstrap entry point and runs
+the same non-owner object-ownership preflight before applying any grant.
 """
 
 from __future__ import annotations
@@ -245,6 +251,15 @@ def main(argv: list[str] | None = None) -> int:
                         sql.Identifier(role), sql.Literal(password)
                     )
                 )
+        from speechnexus_backend.ops.role_reconcile_cli import (
+            RoleOwnershipViolationError,
+            check_roles_own_no_objects,
+        )
+
+        try:
+            check_roles_own_no_objects(connection, (*passwords, gateway))
+        except RoleOwnershipViolationError as error:
+            raise SystemExit(str(error)) from None
         for statement in grants:
             connection.execute(statement)
         for role in (*passwords, gateway):

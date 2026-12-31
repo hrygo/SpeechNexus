@@ -100,6 +100,7 @@ for table coordination_jobs`（见下节），所以迁移与授权重放必须�
 | `managed_pcm_reader_grants` | 实时入口按批准范围读取发布的 PCM 资格。 |
 | `realtime_tts_qualification_profile_grants` | 资格执行身份读取原实时 TTS 观察所需的配置投影。 |
 | `0001_jobs` | 行为不变，把已退役的草案 epoch 列 `claim_expires_at_us` 与 `delivered_at_us` 从 `JOB_DDL` 移到本修订自己的 `_LEGACY_DRAFT_COLUMNS` 里补 `ALTER`：`JOB_DDL` 描述 head 形状（也是 InnoDB 验证 schema 的来源），历史列留在已发布修订里供 `0005`/`0008`/`0064`/`0065` 重放，分别由 `0070` 与 `0094` 删除 |
+| `0005_runtime_intents` | 行为不变，冻结 `0005` 当时建在草案列 `delivered_at_us` 上的历史 `idx_outbox_pending_kind` 定义；head 上的 `RUNTIME_INTENT_DDL` 与 `0094` 一致切至 `(event_kind, delivered_at, event_id)` |
 | `0008_runtime_delivery` | 冻结 `0008` 当时按 `delivered_at_us IS NULL` 的历史采用语句，并将占位符内联成迁移事务时间戳；head 上的 `ADOPT_RUNTIME_DELIVERIES_SQL` 切至 `delivered_at IS NULL` |
 | `0023_publication_lifecycle`（视图定义） | 视图里的 `::numeric` 改成标准 `CAST(... AS numeric)`，语义等价；只在重新 bootstrap 时生效，不新增迁移 |
 

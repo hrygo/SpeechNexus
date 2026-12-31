@@ -407,6 +407,15 @@ def create_app_from_env() -> FastAPI:
     transcriptions = None
     speech = None
     try:
+        if mux_pools is None:
+            transcriptions = build_transcription(settings)
+            speech = build_speech(settings)
+            return create_app(
+                settings=settings,
+                transcriptions=transcriptions,
+                speech=speech,
+                diagnostics_checks=_debt_checks(settings),
+            )
         transcriptions = build_transcription(settings, mux_pools=mux_pools)
         speech = build_speech(settings, mux_pools=mux_pools)
         return create_app(

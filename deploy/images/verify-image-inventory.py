@@ -55,6 +55,11 @@ DIGEST_KINDS = {
     "docker": ("docker_config", "docker_image_id"),
     "containerd": ("containerd_manifest", "containerd_pod_image_id"),
 }
+PAIRED_RUNTIMES: tuple[str, str] = ("containerd", "docker")
+# Cross-plane shared images (built from python.Dockerfile and trimmed siblings) run
+# under containerd on the app plane and under docker Compose on the compute plane, so
+# the inventory must carry paired approvals for both runtimes (WS-4 S2.3 / #1244).
+PAIRED_RUNTIME_REPOSITORIES: tuple[str, ...] = ("speechnexus-python",)
 DIGEST_LENGTH = len("sha256:") + 64
 DIGEST_HEX = frozenset("0123456789abcdef")
 
@@ -69,6 +74,22 @@ def normalize_reference(reference: str) -> str:
     return reference
 
 
+def repository_name(reference: str) -> str:
+    """Short repository name without registry prefix, tag, or digest."""
+    without_digest = normalize_reference(reference).split("@", 1)[0]
+    last_segment = without_digest.rsplit("/", 1)[-1]
+    return last_segment.split(":", 1)[0]
+
+
+def requires_paired_runtimes(
+    reference: str,
+    paired_repositories: Iterable[str] = PAIRED_RUNTIME_REPOSITORIES,
+) -> bool:
+    """Whether ``reference`` belongs to a cross-plane dual-runtime image family."""
+    repo = repository_name(reference)
+    return any(repo == family or repo.startswith(f"{family}-") for family in paired_repositories)
+
+
 def load_json(path: Path) -> dict[str, Any]:
     document = json.loads(path.read_text())
     if not isinstance(document, dict):
@@ -79,26 +100,34 @@ def load_json(path: Path) -> dict[str, Any]:
 def verify(
     inventory: dict[str, Any],
     templates: dict[str, Any],
-    observations: dict[str, dict[str, str | list[str]]],
+    observations: dict[str, Any],
+    *,
+    paired_repositories: Iterable[str] = PAIRED_RUNTIME_REPOSITORIES,
 ) -> list[str]:
     """Every disagreement the deployment-time check can name, in reading order."""
     problems: list[str] = []
+    if "schema" in inventory and inventory.get("schema") != 1:
+        problems.append(f"inventory schema is {inventory.get('schema')!r}; expected 1")
     # Compare in the shortened form: whoever captured the report may have kept the
     # cluster's fully qualified spelling.
     evidence: dict[tuple[str, str], set[str]] = {}
-    for reference, value in observations.items():
+    for obs_ref, value in observations.items():
         if not isinstance(value, dict):
-            problems.append(f"{reference}: runtime observations must be an object")
+            problems.append(f"{obs_ref}: runtime observations must be an object")
             continue
-        for runtime, reported in value.items():
+        for obs_runtime, reported in value.items():
             digests = [reported] if isinstance(reported, str) else reported
             if not isinstance(digests, list) or not all(isinstance(d, str) for d in digests):
-                problems.append(f"{reference} ({runtime}): expected observed image ID strings")
+                problems.append(f"{obs_ref} ({obs_runtime}): expected observed image ID strings")
                 continue
-            evidence.setdefault((normalize_reference(reference), runtime), set()).update(digests)
+            evidence.setdefault((normalize_reference(obs_ref), obs_runtime), set()).update(digests)
     approved: dict[str, dict[str, str]] = {}
+    display_references: dict[str, str] = {}
     seen: set[tuple[str, str]] = set()
     for entry in inventory.get("images", []):
+        if not isinstance(entry, dict):
+            problems.append(f"inventory entry must be an object: {entry!r}")
+            continue
         reference = entry.get("reference")
         runtime = entry.get("runtime")
         kind = entry.get("digest_kind")
@@ -106,10 +135,12 @@ def verify(
         if not isinstance(reference, str) or runtime not in DIGEST_KINDS:
             problems.append(f"inventory entry has no usable reference/runtime: {entry!r}")
             continue
-        if (normalize_reference(reference), runtime) in seen:
+        normalized = normalize_reference(reference)
+        display_references.setdefault(normalized, reference)
+        if (normalized, runtime) in seen:
             problems.append(f"{reference} ({runtime}): approved twice; keep one row")
             continue
-        seen.add((normalize_reference(reference), runtime))
+        seen.add((normalized, runtime))
         expected_kinds = DIGEST_KINDS[runtime]
         if kind not in expected_kinds:
             problems.append(
@@ -125,8 +156,8 @@ def verify(
         ):
             problems.append(f"{reference} ({runtime}): digest {digest!r} is not a sha256 digest")
             continue
-        approved.setdefault(normalize_reference(reference), {})[runtime] = digest
-        observed = evidence.get((normalize_reference(reference), runtime), set())
+        approved.setdefault(normalized, {})[runtime] = digest
+        observed = evidence.get((normalized, runtime), set())
         if not observed:
             problems.append(
                 f"{reference} ({runtime}): the {runtime} runtime never reported this image, "
@@ -137,6 +168,18 @@ def verify(
             problems.append(
                 f"{reference} ({runtime}): the runtime reports {', '.join(sorted(observed))}, "
                 f"the inventory approves {digest}"
+            )
+
+    for normalized, raw_reference in display_references.items():
+        if not requires_paired_runtimes(raw_reference, paired_repositories):
+            continue
+        present = approved.get(normalized, {})
+        missing = [runtime for runtime in PAIRED_RUNTIMES if runtime not in present]
+        if missing:
+            problems.append(
+                f"{raw_reference}: cross-plane shared image requires paired "
+                f"('containerd', 'docker') approvals in the inventory; missing "
+                f"{', '.join(missing)}"
             )
 
     for template in templates.get("templates", []):
@@ -161,6 +204,57 @@ def verify(
                 f"template {name}: image_digest {digest} is not what containerd reports for "
                 f"{reference}{hint}; containerd reports {containerd}"
             )
+    return problems
+
+
+def verify_committed_inventory(
+    inventory: dict[str, Any],
+    templates: dict[str, Any],
+    *,
+    paired_repositories: Iterable[str] = PAIRED_RUNTIME_REPOSITORIES,
+) -> list[str]:
+    """Offline structural, template-parity, and paired-runtime gate for CI ``guards``."""
+    problems: list[str] = []
+    if inventory.get("schema") != 1:
+        problems.append(f"inventory schema is {inventory.get('schema')!r}; expected 1")
+    images = inventory.get("images")
+    if not isinstance(images, list) or not images:
+        problems.append("inventory must declare a non-empty 'images' list")
+        return problems
+    self_observations: dict[str, dict[str, str | list[str]]] = {}
+    has_paired_family = False
+    for entry in images:
+        if not isinstance(entry, dict):
+            continue
+        reference = entry.get("reference")
+        runtime = entry.get("runtime")
+        digest = entry.get("digest")
+        observed_from = entry.get("observed_from")
+        if not isinstance(observed_from, str) or not observed_from.strip():
+            problems.append(
+                f"{reference or '<unknown>'} ({runtime}): missing non-empty 'observed_from'"
+            )
+        if "unit" in entry and (not isinstance(entry["unit"], str) or not entry["unit"].strip()):
+            problems.append(f"{reference or '<unknown>'} ({runtime}): 'unit' must not be empty")
+        if isinstance(reference, str) and requires_paired_runtimes(reference, paired_repositories):
+            has_paired_family = True
+        if isinstance(reference, str) and isinstance(runtime, str) and isinstance(digest, str):
+            self_observations.setdefault(reference, {})[runtime] = digest
+    if tuple(paired_repositories) and not has_paired_family:
+        problems.append(
+            "inventory declares no image for required dual-runtime families: "
+            + ", ".join(paired_repositories)
+        )
+    schema_free_inventory = dict(inventory)
+    schema_free_inventory.pop("schema", None)
+    problems.extend(
+        verify(
+            schema_free_inventory,
+            templates,
+            self_observations,
+            paired_repositories=paired_repositories,
+        )
+    )
     return problems
 
 
@@ -285,6 +379,11 @@ def main(argv: Iterable[str] | None = None) -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--observations", help="captured snapshot of runtime reports")
     source.add_argument("--live", action="store_true", help="ask this host's runtimes")
+    source.add_argument(
+        "--check-inventory",
+        action="store_true",
+        help="verify committed inventory schema, template parity, and paired dual-runtime entries",
+    )
     parser.add_argument("--namespace", default="speechnexus", help="with --live: Pod namespace")
     parser.add_argument(
         "--expect-context",
@@ -312,6 +411,18 @@ def main(argv: Iterable[str] | None = None) -> int:
     try:
         inventory = load_json(Path(options.inventory))
         templates = load_json(Path(options.templates))
+        if options.check_inventory:
+            problems = verify_committed_inventory(inventory, templates)
+            for problem in problems:
+                print(f"mismatch: {problem}")
+            if problems:
+                return 1
+            count = len(inventory.get("images", []))
+            print(
+                f"ok: {count} committed inventory approval(s) "
+                "and paired runtime invariants verified"
+            )
+            return 0
         observations = (
             load_json(Path(options.observations))
             if options.observations
@@ -328,9 +439,6 @@ def main(argv: Iterable[str] | None = None) -> int:
         return 2
     except (OSError, ValueError, RuntimeError) as error:
         print(f"cannot read the inputs: {error}", file=sys.stderr)
-        return 2
-    if not isinstance(observations, dict):
-        print("cannot read the inputs: observations must be a JSON object", file=sys.stderr)
         return 2
 
     problems = verify(inventory, templates, observations)

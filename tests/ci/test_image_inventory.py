@@ -279,3 +279,147 @@ class LiveContextTests(unittest.TestCase):
         self.assertEqual(code, 2, (out.getvalue(), message))
         self.assertIn("--expect-context", message)
         self.assertEqual(calls, [])
+
+
+# --- cross-plane dual-runtime paired inventory gate (WS-4 S2.3 / #1244) ----------
+
+PYTHON_REFERENCE = "speechnexus-python:4e0fb74c-r1"
+PYTHON_CONTAINERD_DIGEST = "sha256:" + "f6c1c4eb" + "1" * 56
+PYTHON_DOCKER_DIGEST = "sha256:" + "b13954bc" + "2" * 56
+
+PAIRED_PYTHON_INVENTORY: dict[str, Any] = {
+    "schema": 1,
+    "images": [
+        {
+            "unit": "api / workers / migrate (k3s)",
+            "reference": PYTHON_REFERENCE,
+            "runtime": "containerd",
+            "digest_kind": "containerd_manifest",
+            "digest": PYTHON_CONTAINERD_DIGEST,
+            "observed_from": "pod/api status.containerStatuses[0].imageID",
+        },
+        {
+            "unit": "gateway / binding-disable-worker (docker)",
+            "reference": PYTHON_REFERENCE,
+            "runtime": "docker",
+            "digest_kind": "docker_config",
+            "digest": PYTHON_DOCKER_DIGEST,
+            "observed_from": "docker image inspect .Id",
+        },
+    ],
+}
+PAIRED_PYTHON_OBSERVATIONS: dict[str, dict[str, str]] = {
+    PYTHON_REFERENCE: {
+        "containerd": PYTHON_CONTAINERD_DIGEST,
+        "docker": PYTHON_DOCKER_DIGEST,
+    }
+}
+
+
+class PairedRuntimeInventoryTests(unittest.TestCase):
+    def test_committed_inventory_passes_offline_schema_and_paired_runtime_gate(self) -> None:
+        checker = _checker()
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = checker.main(["--check-inventory"])
+        self.assertEqual(code, 0, (out.getvalue(), err.getvalue()))
+        self.assertIn("paired runtime invariants verified", out.getvalue())
+
+        committed = checker.load_json(ROOT / "deploy/cluster/image-inventory.json")
+        python_rows = [
+            entry
+            for entry in committed["images"]
+            if checker.requires_paired_runtimes(entry["reference"])
+        ]
+        self.assertGreaterEqual(len(python_rows), 2)
+        by_ref: dict[str, dict[str, dict[str, Any]]] = {}
+        for row in python_rows:
+            by_ref.setdefault(checker.normalize_reference(row["reference"]), {})[row["runtime"]] = (
+                row
+            )
+        for ref, runtimes in by_ref.items():
+            self.assertEqual(set(runtimes), {"containerd", "docker"}, ref)
+            self.assertIn(runtimes["containerd"]["digest_kind"], checker.DIGEST_KINDS["containerd"])
+            self.assertIn(runtimes["docker"]["digest_kind"], checker.DIGEST_KINDS["docker"])
+            self.assertNotEqual(runtimes["containerd"]["digest"], runtimes["docker"]["digest"])
+
+    def test_paired_speechnexus_python_entries_pass_when_both_runtimes_match(self) -> None:
+        self.assertEqual(
+            _checker().verify(
+                PAIRED_PYTHON_INVENTORY, {"templates": []}, PAIRED_PYTHON_OBSERVATIONS
+            ),
+            [],
+        )
+
+    def test_missing_docker_half_of_speechnexus_python_turns_red(self) -> None:
+        checker = _checker()
+        only_containerd = {
+            "schema": 1,
+            "images": [PAIRED_PYTHON_INVENTORY["images"][0]],
+        }
+        problems = checker.verify(
+            only_containerd,
+            {"templates": []},
+            {PYTHON_REFERENCE: {"containerd": PYTHON_CONTAINERD_DIGEST}},
+        )
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(PYTHON_REFERENCE, problems[0])
+        self.assertIn("missing docker", problems[0])
+
+        committed_problems = checker.verify_committed_inventory(only_containerd, {"templates": []})
+        self.assertTrue(
+            any("missing docker" in item for item in committed_problems),
+            committed_problems,
+        )
+
+    def test_missing_containerd_half_of_speechnexus_python_turns_red(self) -> None:
+        checker = _checker()
+        only_docker = {
+            "schema": 1,
+            "images": [PAIRED_PYTHON_INVENTORY["images"][1]],
+        }
+        problems = checker.verify(
+            only_docker,
+            {"templates": []},
+            {PYTHON_REFERENCE: {"docker": PYTHON_DOCKER_DIGEST}},
+        )
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(PYTHON_REFERENCE, problems[0])
+        self.assertIn("missing containerd", problems[0])
+
+    def test_trimmed_speechnexus_python_variant_requires_paired_runtimes(self) -> None:
+        slim_ref = "ghcr.io/hrygo/speechnexus-python-slim:4e0fb74c-r1"
+        only_containerd = {
+            "schema": 1,
+            "images": [
+                dict(PAIRED_PYTHON_INVENTORY["images"][0], reference=slim_ref),
+            ],
+        }
+        problems = _checker().verify(
+            only_containerd,
+            {"templates": []},
+            {slim_ref: {"containerd": PYTHON_CONTAINERD_DIGEST}},
+        )
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn(slim_ref, problems[0])
+        self.assertIn("missing docker", problems[0])
+
+    def test_mutating_either_runtime_digest_of_speechnexus_python_turns_red(self) -> None:
+        checker = _checker()
+        mutated = "sha256:" + "9" * 64
+        for idx, runtime in ((0, "containerd"), (1, "docker")):
+            with self.subTest(runtime=runtime):
+                images = [dict(row) for row in PAIRED_PYTHON_INVENTORY["images"]]
+                images[idx]["digest"] = mutated
+                problems = checker.verify(
+                    {"schema": 1, "images": images},
+                    {"templates": []},
+                    PAIRED_PYTHON_OBSERVATIONS,
+                )
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn(f"{PYTHON_REFERENCE} ({runtime})", problems[0])
+                self.assertIn(mutated, problems[0])
+
+    def test_ci_guards_workflow_runs_offline_inventory_check(self) -> None:
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        self.assertIn("python deploy/images/verify-image-inventory.py --check-inventory", workflow)

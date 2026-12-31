@@ -148,7 +148,7 @@
     "version": null
   },
   "speech-openapi.yaml": {
-    "sha256": "62a6ba92d2a09c2d35026bc21584b7ff0fbec383b7ac0bfb160479254edcc497",
+    "sha256": "6b68a93216cfb761cc085b0bf48773205eb2504c2ad8e0bb5681a5e28268d644",
     "version": "0.1.0.dev18"
   },
   "voice-resource.schema.json": {

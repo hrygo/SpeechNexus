@@ -642,8 +642,9 @@ export interface paths {
      *     Receipt identity is not classified: a receipt that names another fencing
      *     token answers 503 `engine_state_mismatch` from a create and is reported here
      *     as the instance's readiness *window* state. The per-instance rows carry the
-     *     same `valid`/`expiring`/`expired`/`missing`/`invalid` vocabulary the read-only
-     *     `speechnexus-engine-readiness` report prints, plus the slot counters, and
+     *     same `valid`/`expiring`/`unobserved`/`expired`/`missing`/`invalid` vocabulary
+     *     the read-only `speechnexus-engine-readiness` report prints, plus the slot
+     *     counters, and
      *     `capacity` carries the quota counters, so a degraded answer names the lever
      *     to move.
      */
@@ -2726,11 +2727,13 @@ export interface components {
       /**
        * @description The readiness *window*, the same vocabulary the read-only
        *     `speechnexus-engine-readiness` report prints. `expiring` is inside the
-       *     warning interval but still admits work; `missing` and `invalid` are
-       *     receipts admission cannot read at all.
+       *     warning interval but still admits work; `unobserved` holds a declared
+       *     expiry in the future whose latest probe signature is older than the
+       *     freshness window (refusing creation with `engine_not_ready`); `missing`
+       *     and `invalid` are receipts admission cannot read at all.
        * @enum {string}
        */
-      readiness_state: "valid" | "expiring" | "expired" | "missing" | "invalid";
+      readiness_state: "valid" | "expiring" | "unobserved" | "expired" | "missing" | "invalid";
       readiness_expires_at: string | null;
       /** @description Whole seconds left before `readiness_expires_at`; negative once elapsed. */
       remaining_seconds: number | null;

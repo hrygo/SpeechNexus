@@ -38,6 +38,12 @@ from speechnexus_contracts import parse
 from speechnexus_backend.app import create_app
 from speechnexus_backend.speech.domain.job_admission_readiness import (
     CAUSE_CODES,
+    READINESS_EXPIRED,
+    READINESS_EXPIRING,
+    READINESS_INVALID,
+    READINESS_MISSING,
+    READINESS_UNOBSERVED,
+    READINESS_VALID,
     AdmissionReadinessCause,
     AdmissionReadinessStatus,
 )
@@ -276,6 +282,14 @@ def test_the_contract_cause_enum_is_the_frozen_cause_vocabulary() -> None:
     assert set(_report_schema()["properties"]["status"]["enum"]) == {
         status.value for status in AdmissionReadinessStatus
     }
+    assert _schema("AdmissionReadinessInstance")["properties"]["readiness_state"]["enum"] == [
+        READINESS_VALID,
+        READINESS_EXPIRING,
+        READINESS_UNOBSERVED,
+        READINESS_EXPIRED,
+        READINESS_MISSING,
+        READINESS_INVALID,
+    ]
 
 
 def test_every_cause_names_one_declared_create_code() -> None:

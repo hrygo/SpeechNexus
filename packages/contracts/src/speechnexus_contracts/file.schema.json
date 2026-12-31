@@ -3930,8 +3930,8 @@
         },
         "readiness_state": {
           "type": "string",
-          "enum": ["valid", "expiring", "expired", "missing", "invalid"],
-          "description": "The readiness *window*, the same vocabulary the read-only\n`speechnexus-engine-readiness` report prints. `expiring` is inside the\nwarning interval but still admits work; `missing` and `invalid` are\nreceipts admission cannot read at all.\n"
+          "enum": ["valid", "expiring", "unobserved", "expired", "missing", "invalid"],
+          "description": "The readiness *window*, the same vocabulary the read-only\n`speechnexus-engine-readiness` report prints. `expiring` is inside the\nwarning interval but still admits work; `unobserved` holds a declared\nexpiry in the future whose latest probe signature is older than the\nfreshness window (refusing creation with `engine_not_ready`); `missing`\nand `invalid` are receipts admission cannot read at all.\n"
         },
         "readiness_expires_at": {
           "oneOf": [

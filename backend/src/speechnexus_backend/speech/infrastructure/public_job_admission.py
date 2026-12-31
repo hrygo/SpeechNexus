@@ -64,6 +64,9 @@ from speechnexus_backend.speech.domain.runtime_intents import (
     RuntimeHost,
     RuntimeRejectedError,
 )
+from speechnexus_backend.speech.domain.runtime_observations import (
+    DEFAULT_READINESS_FRESHNESS_US,
+)
 from speechnexus_backend.speech.domain.speech_synthesis import (
     MAX_SPEECH_TEXT_CHARS,
     PLANNER_CHARS_MAX,
@@ -1555,6 +1558,7 @@ def _readiness_runtime(
                 plan=stored_plan,
                 now_us=now_us,
                 warning_us=window,
+                freshness_us=DEFAULT_READINESS_FRESHNESS_US,
             )
             readiness_state = verdict.state
             reason = verdict.reason
@@ -1928,8 +1932,9 @@ def load_admission_readiness(
         instances=tuple(reports),
         quota=quota,
         workspace_state=state,
-        # The report's per-instance state is the declared window; the refusal code is
-        # the fact admission actually refused on, so the sentence can name it exactly.
+        # Per-instance readiness_state and refusal_code use the same freshness and
+        # declared-window judgement; refusal_code distinguishes unobserved from expired
+        # so the detail sentence names the exact recovery (#1325).
         refusal_code=refusal,
         quarantine=quarantine,
     )

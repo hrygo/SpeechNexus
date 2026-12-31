@@ -52,10 +52,30 @@ def _reserve(duplex: DuplexAdmission) -> None:
     store.reserve_connection(session.deployment_id, session.session_id, _CONNECTION)
 
 
-# 0094_retire_delivered_at_us is a one-way column retirement (`downgrade` raises
-# RuntimeError, mirroring 0070). Start at 0093 to exercise 0086's reversible
-# 0085 <-> 0086 view downgrade/upgrade, then advance to head to confirm parity.
-@pytest.mark.parametrize("database", [_PRE_OUTBOX_RETIREMENT_REVISION], indirect=True)
+def _step_below_outbox_retirement(admin: psycopg.Connection[dict[str, Any]], schema: str) -> None:
+    # 0094_retire_delivered_at_us is a one-way column retirement (downgrade raises
+    # RuntimeError, mirroring 0070). Reconstruct 0093's outbox column/index shape
+    # before exercising 0086's reversible 0085 <-> 0086 view downgrade/upgrade.
+    schema_id = sql.Identifier(schema)
+    admin.execute(sql.SQL("DROP INDEX {}.idx_outbox_pending_kind").format(schema_id))
+    admin.execute(
+        sql.SQL(
+            "ALTER TABLE {}.coordination_outbox "
+            "ADD COLUMN delivered_at_us BIGINT CHECK (delivered_at_us >= 0)"
+        ).format(schema_id)
+    )
+    admin.execute(
+        sql.SQL(
+            "CREATE INDEX idx_outbox_pending_kind "
+            "ON {}.coordination_outbox (event_kind, delivered_at_us, event_id)"
+        ).format(schema_id)
+    )
+    admin.execute(
+        sql.SQL("UPDATE {}.alembic_version SET version_num = %s").format(schema_id),
+        (_PRE_OUTBOX_RETIREMENT_REVISION,),
+    )
+
+
 def test_duplex_gateway_profiles_keep_pre_upgrade_acl_and_project_only_their_stage(
     duplex_admission: DuplexAdmission,
 ) -> None:
@@ -80,6 +100,7 @@ def test_duplex_gateway_profiles_keep_pre_upgrade_acl_and_project_only_their_sta
     config.attributes["schema"] = db.schema
     created_role = False
     try:
+        _step_below_outbox_retirement(db.admin, db.schema)
         with engine.connect() as migration:
             config.attributes["connection"] = migration
             command.downgrade(config, _PREVIOUS_REVISION)

@@ -34,6 +34,7 @@ pytestmark = pytest.mark.integration
 _CONNECTION = "conn-profile-original"
 _PREVIOUS_REVISION = "0085_realtime_tts_unit_redaction"
 _DUPLEX_REVISION = "0086_realtime_duplex_profiles"
+_PRE_OUTBOX_RETIREMENT_REVISION = "0093_runtime_budget_revisions"
 
 
 def _profiles(
@@ -51,6 +52,10 @@ def _reserve(duplex: DuplexAdmission) -> None:
     store.reserve_connection(session.deployment_id, session.session_id, _CONNECTION)
 
 
+# 0094_retire_delivered_at_us is a one-way column retirement (`downgrade` raises
+# RuntimeError, mirroring 0070). Start at 0093 to exercise 0086's reversible
+# 0085 <-> 0086 view downgrade/upgrade, then advance to head to confirm parity.
+@pytest.mark.parametrize("database", [_PRE_OUTBOX_RETIREMENT_REVISION], indirect=True)
 def test_duplex_gateway_profiles_keep_pre_upgrade_acl_and_project_only_their_stage(
     duplex_admission: DuplexAdmission,
 ) -> None:
@@ -148,6 +153,8 @@ def test_duplex_gateway_profiles_keep_pre_upgrade_acl_and_project_only_their_sta
                 command.downgrade(config, _PREVIOUS_REVISION)
                 assert _profiles(gateway) == ([], [])
                 command.upgrade(config, _DUPLEX_REVISION)
+                assert _profiles(gateway) == (pcm, synthesis)
+                command.upgrade(config, "head")
                 assert _profiles(gateway) == (pcm, synthesis)
     finally:
         if created_role:

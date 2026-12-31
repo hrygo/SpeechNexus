@@ -62,10 +62,11 @@ class Database:
 
 
 @pytest.fixture
-def database() -> Iterator[Database]:
+def database(request: pytest.FixtureRequest) -> Iterator[Database]:
     url = os.environ.get("SPEECHNEXUS_TEST_DATABASE_URL")
     if not url:
         pytest.fail("Configure an isolated PostgreSQL DSN; skip is not migration evidence")
+    revision: str = getattr(request, "param", "head")
     suffix = uuid.uuid4().hex[:12]
     schema = f"sn_rt_{suffix}"
     role = f"sn_rt_writer_{suffix}"
@@ -80,7 +81,7 @@ def database() -> Iterator[Database]:
         admin.execute(f"CREATE ROLE \"{role}\" LOGIN PASSWORD '{password}'")
         with engine.connect() as connection:
             config.attributes["connection"] = connection
-            command.upgrade(config, "head")
+            command.upgrade(config, revision)
         for grant in coordination_keyed_lock_grants(schema, role):
             admin.execute(grant)
         admin.execute(

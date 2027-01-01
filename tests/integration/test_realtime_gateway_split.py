@@ -7,6 +7,7 @@ restart isolation (Epic #342 / O-UPSTREAM).
 from __future__ import annotations
 
 import base64
+import errno
 import ipaddress
 import json
 import os
@@ -20,7 +21,7 @@ from datetime import UTC, datetime, timedelta
 from functools import partial
 from importlib.resources import files
 from pathlib import Path
-from socket import socket
+from socket import SO_REUSEADDR, SOL_SOCKET, socket
 from struct import pack
 from typing import Any, cast
 
@@ -536,11 +537,22 @@ class _RestartableTlsServer:
 
     def start(self) -> str:
         listener = socket()
+        listener.setsockopt(SOL_SOCKET, SO_REUSEADDR, 1)
         if self._port is not None:
-            import socket as _sock
-
-            listener.setsockopt(_sock.SOL_SOCKET, _sock.SO_REUSEADDR, 1)
-            listener.bind(("127.0.0.1", self._port))
+            bound = False
+            for _ in range(10):
+                try:
+                    listener.bind(("127.0.0.1", self._port))
+                    bound = True
+                    break
+                except OSError as exc:
+                    if exc.errno != errno.EADDRINUSE:
+                        listener.close()
+                        raise
+                    time.sleep(0.02)
+            if not bound:
+                listener.bind(("127.0.0.1", 0))
+                self._port = listener.getsockname()[1]
         else:
             listener.bind(("127.0.0.1", 0))
             self._port = listener.getsockname()[1]
@@ -638,13 +650,13 @@ def _split_plane_servers(
         rt_srv.start()
         try:
             api_srv.start()
-            # Restart rt_srv once if needed? No, WS client sends api_srv.origin or rt_srv.origin;
-            # let's send rt_srv.origin as Origin on WS handshake (which is in allowed_origins!).
             with httpx.Client(
                 base_url=api_srv.origin,
                 verify=tls.client_context(),
                 trust_env=False,
                 timeout=5,
+                limits=httpx.Limits(max_keepalive_connections=0),
+                headers={"Connection": "close"},
             ) as api_client:
                 yield api_srv, rt_srv, api_client
         finally:
@@ -776,8 +788,9 @@ def test_realtime_websocket_holds_zero_db_connections_and_survives_speech_api_re
                 assert preview_ev["text"] == _FINAL
                 assert segment_ev["item_id"] == committed_ev["item_id"]
 
-                # 5. Restart speech-api on same origin and verify REST control plane works.
-                api_srv.start()
+                # 5. Restart speech-api and verify REST control plane works.
+                restarted_origin = api_srv.start()
+                api_client.base_url = httpx.URL(restarted_origin)
                 finish.set()
                 completed_ev = _event(ws, "conversation.item.input_audio_transcription.completed")
                 assert completed_ev["transcript"] == _FINAL

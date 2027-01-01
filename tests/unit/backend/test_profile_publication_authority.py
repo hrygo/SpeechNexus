@@ -11,9 +11,9 @@ from pathlib import Path
 import pytest
 from pydantic import SecretStr
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.profile_runtime import ProfileRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.profile_runtime import ProfileRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.profile_publication_evidence import (
     EVIDENCE_FILE_VARIABLE,
     EVIDENCE_FORMAT,

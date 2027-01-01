@@ -22,11 +22,11 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-from speechnexus_backend.job_cancellation_worker import _pass_summary
 from speechnexus_backend.speech.application.job_cancellation_reconciliation import (
     BlockedJudgment,
     ReconciliationBatch,
 )
+from speechnexus_backend.workers.job_cancellation_worker import _pass_summary
 
 
 class PassSummaryTests(unittest.TestCase):
@@ -63,7 +63,7 @@ class PassSummaryTests(unittest.TestCase):
 
 WORKER = (
     Path(__file__).resolve().parents[3]
-    / "backend/src/speechnexus_backend/job_cancellation_worker.py"
+    / "backend/src/speechnexus_backend/workers/job_cancellation_worker.py"
 )
 
 

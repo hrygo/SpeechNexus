@@ -45,7 +45,7 @@ from tests.integration.test_realtime_session_admission_pg import (
 from tests.support.runtime_controller_tls import tls_files
 from websockets.exceptions import InvalidStatus
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.realtime_public_stream import RealtimePublicStream
 from speechnexus_backend.speech.domain.realtime_sessions import (
     CancelMode,

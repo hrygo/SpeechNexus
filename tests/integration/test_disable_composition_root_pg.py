@@ -260,7 +260,6 @@ async def test_worker_composition_root_opens_two_restricted_roles(
 ) -> None:
     import asyncio
 
-    from speechnexus_backend.binding_disable_worker import BindingDisableWorkerSettings, run
     from speechnexus_backend.speech.application.binding_disable_coordinator import (
         BindingDisableCoordinator,
         DisablePassResult,
@@ -269,6 +268,7 @@ async def test_worker_composition_root_opens_two_restricted_roles(
         disable_coordinator_grants,
         disable_settlement_grants,
     )
+    from speechnexus_backend.workers.binding_disable_worker import BindingDisableWorkerSettings, run
 
     db = foundation.database
     scanner, settlement = db.schema + "_scan", db.schema + "_settle"
@@ -333,7 +333,6 @@ async def test_worker_restarts_original_abort_via_real_gateway(
 
     import uvicorn
 
-    from speechnexus_backend.binding_disable_worker import BindingDisableWorkerSettings, run
     from speechnexus_backend.speech.application.binding_disable_coordinator import (
         BindingDisableCoordinator,
         DisablePassResult,
@@ -354,6 +353,7 @@ async def test_worker_restarts_original_abort_via_real_gateway(
     from speechnexus_backend.speech.infrastructure.publication_lifecycle_schema import (
         binding_lifecycle_grants,
     )
+    from speechnexus_backend.workers.binding_disable_worker import BindingDisableWorkerSettings, run
 
     db = foundation.database
     seed_second_attempt(foundation)

@@ -34,7 +34,7 @@ the columns this build reads, not the views, tables, indexes or other columns a
 migration may add.
 
 The SELECT probes and the role guard come from the running production code
-(`speechnexus_backend.job_dispatch_runtime`); the Artifact INSERT columns
+(`speechnexus_backend.runtimes.job_dispatch_runtime`); the Artifact INSERT columns
 (`artifact_schema.ARTIFACT_INSERT_COLUMNS`) and the release-path UPDATE columns
 (`coordination_grants.SPEECH_UPDATES`) are imported from the declarations the
 publisher and the bindings own, and the migration head is resolved from the
@@ -71,7 +71,7 @@ from urllib.parse import unquote, urlsplit
 
 from minio.commonconfig import ENABLED
 
-from speechnexus_backend.job_dispatch_runtime import (
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
     DISPATCH_ROLE_GUARD_SQL,
     DISPATCH_STARTUP_PROBES,
     DISPATCH_VOICE_VALIDATION_PROBES,

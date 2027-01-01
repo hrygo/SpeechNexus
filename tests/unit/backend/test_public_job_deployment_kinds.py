@@ -10,8 +10,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from speechnexus_contracts import parse
 
-from speechnexus_backend import job_runtime
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes import job_runtime
 from speechnexus_backend.speech.application.public_jobs import (
     BindingFact,
     JobKindNotDispatchableError,

@@ -18,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from openapi_spec_validator import validate
 from speechnexus_contracts.admin_http import contract, validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.workspaces import (
     WorkspaceReads,
     WorkspaceService,

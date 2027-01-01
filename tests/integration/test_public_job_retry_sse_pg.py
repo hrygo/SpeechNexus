@@ -13,7 +13,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.test_public_jobs_http import PREFIX, JobSandbox
 from tests.integration.test_public_jobs_http import jobs_db as jobs_db
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 
 pytestmark = pytest.mark.integration
 RETRY = PREFIX + "/{job_id}/retries"

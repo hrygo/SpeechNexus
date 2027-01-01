@@ -54,8 +54,8 @@ from websockets.exceptions import ConnectionClosedOK, InvalidStatus
 from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Origin
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.realtime_session_cleanup import (
     CleanupSweep,
     RealtimeSessionCleanup,

@@ -28,7 +28,7 @@ from sqlalchemy.pool import NullPool
 from tests.support.binding_examples import binding_request
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.publish_binding import (
+from speechnexus_backend.ops.publish_binding import (
     EXIT_CONFLICT,
     EXIT_NOT_STORED,
     main,
@@ -762,7 +762,7 @@ def test_observe_cli_reports_read_failures_without_tracebacks_or_secrets(sandbox
             [
                 sys.executable,
                 "-m",
-                "speechnexus_backend.publish_binding",
+                "speechnexus_backend.ops.publish_binding",
                 "observe",
                 "--binding-id",
                 binding_id,

@@ -39,7 +39,7 @@ date: 2026-10-28
 `SPEECHNEXUS_TRANSCRIPTION_TIMEOUT_SECONDS`、`SPEECHNEXUS_TRANSCRIPTION_MAX_COMMAND_BYTES`、
 `SPEECHNEXUS_TRANSCRIPTION_STORAGE_TIMEOUT_SECONDS`。
 
-入口为 `speechnexus_backend.transcription_runtime:create_app_from_env`（`main.py` 默认
+入口为 `speechnexus_backend.composition.transcription_runtime:create_app_from_env`（`main.py` 默认
 `uvicorn` factory）。`create_app` 仍只接受注入的 `transcriptions=`，不自行创建运行时。
 所需配置齐全并开始装配时，配方文件结构错误、摘要不符或权限不符使启动失败；如果
 其他必需配置缺失，装配会先返回未配置，此时不会读取或验证配方。缺失配置不会静默降级为假引擎。

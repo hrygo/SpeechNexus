@@ -5,7 +5,7 @@ from typing import Any, cast
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.voice_publications import (
     VoicePublicationConflictError,
     VoicePublicationNotEligibleError,

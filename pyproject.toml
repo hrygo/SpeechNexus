@@ -102,6 +102,7 @@ src = [
 "scripts/dev-env/ci-entry-guard.py" = "py312"
 "scripts/dev-env/check-doc-statements.py" = "py312"
 "scripts/dev-env/check-doc-refs.py" = "py312"
+"scripts/dev-env/check-docker-context.py" = "py312"
 "scripts/dev-env/ci-routing.py" = "py312"
 "scripts/dev-env/prepare-ci-browser.py" = "py312"
 "scripts/dev-env/download-integration-evidence.py" = "py312"
@@ -245,3 +246,56 @@ source_modules = [
   "speechnexus_node_controller.domain",
 ]
 forbidden_modules = ["speechnexus_contracts"]
+
+[[tool.importlinter.contracts]]
+name = "No backend layer imports composition"
+type = "forbidden"
+source_modules = [
+  "speechnexus_backend.speech",
+  "speechnexus_backend.workbench",
+  "speechnexus_backend.runtimes",
+  "speechnexus_backend.workers",
+  "speechnexus_backend.ops",
+]
+forbidden_modules = ["speechnexus_backend.composition"]
+
+[[tool.importlinter.contracts]]
+name = "Composition ASGI entrypoints are independent"
+type = "independence"
+modules = [
+  "speechnexus_backend.composition.transcription_runtime",
+  "speechnexus_backend.composition.realtime_gateway",
+]
+
+[[tool.importlinter.contracts]]
+name = "Long-running composition, workers and runtimes never import offline ops"
+type = "forbidden"
+source_modules = [
+  "speechnexus_backend.composition",
+  "speechnexus_backend.workers",
+  "speechnexus_backend.runtimes",
+]
+forbidden_modules = ["speechnexus_backend.ops"]
+
+[[tool.importlinter.contracts]]
+name = "Workers and runtimes never import HTTP route interfaces"
+type = "forbidden"
+source_modules = [
+  "speechnexus_backend.workers",
+  "speechnexus_backend.runtimes",
+]
+forbidden_modules = [
+  "speechnexus_backend.speech.interfaces.http",
+  "speechnexus_backend.workbench.interfaces",
+  "fastapi",
+]
+
+[[tool.importlinter.contracts]]
+name = "Lower layers never import workers"
+type = "forbidden"
+source_modules = [
+  "speechnexus_backend.speech",
+  "speechnexus_backend.workbench",
+  "speechnexus_backend.runtimes",
+]
+forbidden_modules = ["speechnexus_backend.workers"]

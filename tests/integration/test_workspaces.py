@@ -21,7 +21,7 @@ from tests.integration.test_assets import assets as assets
 from tests.integration.test_production_jobs import JobDatabase
 from tests.integration.test_production_jobs import database as database
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.application.workspaces import WorkspaceService
 from speechnexus_backend.speech.domain.workspaces import (

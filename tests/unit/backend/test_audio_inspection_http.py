@@ -458,8 +458,8 @@ def test_the_composed_runtime_inspects_a_reference_with_its_configured_ceiling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The configured key reaches a real reference inspection, not just a policy."""
-    from speechnexus_backend import asset_runtime as asset_runtime_module
-    from speechnexus_backend.asset_runtime import AssetRuntime
+    from speechnexus_backend.runtimes import asset_runtime as asset_runtime_module
+    from speechnexus_backend.runtimes.asset_runtime import AssetRuntime
     from tests.unit.backend.test_asset_inspector_wiring import _audio_settings
 
     seen: list[httpx.Request] = []

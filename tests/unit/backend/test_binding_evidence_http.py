@@ -17,8 +17,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import AnyHttpUrl, SecretStr
 from speechnexus_contracts.admin_http import validate_response
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.binding_evidence import EvidenceKind
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.domain.binding_drafts import BindingUnavailableError

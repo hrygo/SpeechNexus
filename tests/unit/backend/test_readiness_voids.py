@@ -23,12 +23,13 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend import engine_readiness
+from speechnexus_backend.ops import engine_readiness
 from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt
 from speechnexus_backend.speech.infrastructure import (
     admission_sql,
     effective_readiness,
     public_job_admission,
+    readiness_inspection,
     readiness_void_schema,
 )
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
@@ -89,9 +90,10 @@ def test_the_report_and_admission_share_one_reading_of_which_void_applies() -> N
     for module in (engine_readiness, admission_sql, public_job_admission):
         source = inspect.getsource(module)
         assert "READINESS_PROJECTION_" in source, module.__name__
+    assert engine_readiness.readiness_report is readiness_inspection.readiness_report
     assert (
         "from speechnexus_backend.speech.domain.readiness_void import void_invalidates_receipt"
-        in inspect.getsource(engine_readiness)
+        in inspect.getsource(readiness_inspection)
     )
     # 「哪一次作废仍然有效」的 SQL 文本只在 schema 模块里出现一次。
     schema_source = inspect.getsource(readiness_void_schema)

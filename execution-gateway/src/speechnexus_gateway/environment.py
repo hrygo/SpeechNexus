@@ -7,7 +7,7 @@ believing execution control is configured. ``extra="forbid"`` cannot be used --
 the process environment also holds ``PATH``, ``HOSTNAME`` and CI variables -- so
 the scan is limited to the prefix this surface declares.
 
-The engine is a verbatim copy of ``speechnexus_backend.environment``; the
+The engine is a verbatim copy of ``speechnexus_backend.runtimes.environment``; the
 gateway package may not import the backend, and ``tests/ci`` compares the copies
 by AST so the duplication cannot rot. Only the registry below is package-local.
 """

@@ -18,7 +18,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.test_public_jobs_http import PREFIX, JobSandbox
 from tests.integration.test_public_jobs_http import jobs_db as jobs_db
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.domain.job_dispatch import ClaimedJob
 from speechnexus_backend.speech.infrastructure.job_dispatch_postgres import (

@@ -14,7 +14,7 @@ slices: "S1.1, S1.2"
 
 ## 1. 现状诊断与根因
 
-`backend/src/speechnexus_backend/settings.py` 当前声明了 23 个独立 DSN 字段，在全特性单进程装配链（`main.py` → `transcription_runtime.py` → `speech_runtime.py` → `app.py`）下打开 17 个独立 `PsycopgPool`，单副本峰值连接数约 76 条；同时 `startup_privileges.py` 在冷启动阶段逐表逐列调用 `pg_catalog.has_*_privilege`，产生数百次串行数据库往返。在多副本水平扩容或 [双中心主备架构](../2026-11-21-architecture-optimization.md) 下，物理连接数与冷启动耗时直接挤压 PostgreSQL `max_connections=200` 预算。
+`backend/src/speechnexus_backend/runtimes/settings.py` 当前声明了 23 个独立 DSN 字段，在全特性单进程装配链（`main.py` → `transcription_runtime.py` → `speech_runtime.py` → `app.py`）下打开 17 个独立 `PsycopgPool`，单副本峰值连接数约 76 条；同时 `startup_privileges.py` 在冷启动阶段逐表逐列调用 `pg_catalog.has_*_privilege`，产生数百次串行数据库往返。在多副本水平扩容或 [双中心主备架构](../2026-11-21-architecture-optimization.md) 下，物理连接数与冷启动耗时直接挤压 PostgreSQL `max_connections=200` 预算。
 
 ## 2. 目标架构与契约设计
 

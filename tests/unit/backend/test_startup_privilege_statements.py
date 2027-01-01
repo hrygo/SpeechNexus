@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from speechnexus_backend import startup_privileges as module
+from speechnexus_backend.runtimes import startup_privileges as module
 
 _PAIRS = (
     ("_SCHEMA_USAGE_CURRENT", "_SCHEMA_USAGE_NAMED"),

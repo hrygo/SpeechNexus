@@ -59,8 +59,7 @@ from tests.integration.test_realtime_sessions_pg import database as session_data
 from tests.support.execution_reader_database import isolated_reader_database
 from tests.unit.gateway.test_vllm_asr import response_bytes
 
-from speechnexus_backend import lease_reconciler
-from speechnexus_backend.realtime_cleanup_privileges import realtime_cleanup_grants
+from speechnexus_backend.runtimes.realtime_cleanup_privileges import realtime_cleanup_grants
 from speechnexus_backend.speech.application.binding_release_evidence import (
     ReleaseStagePin,
     VerifiedBindingRelease,
@@ -140,6 +139,7 @@ from speechnexus_backend.speech.infrastructure.realtime_submit import build_real
 from speechnexus_backend.speech.infrastructure.runtime_codec import request_to_wire
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import prepare_observation
 from speechnexus_backend.speech.infrastructure.runtime_postgres import PostgresRuntimeTransactions
+from speechnexus_backend.workers import lease_reconciler
 from speechnexus_gateway.app import create_app as create_gateway_app
 from speechnexus_gateway.application.abort_execution import ExecutionAbortService
 from speechnexus_gateway.application.barrier_control import GatewayBarrierService
@@ -1346,7 +1346,7 @@ def test_realtime_cleanup_cli_advances_past_pending_and_rediscovers_it_after_res
     command = [
         sys.executable,
         "-m",
-        "speechnexus_backend.lease_reconciler",
+        "speechnexus_backend.workers.lease_reconciler",
         "--realtime-deployment-id",
         _DEPLOYMENT,
         "--limit",

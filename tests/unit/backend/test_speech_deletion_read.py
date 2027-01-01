@@ -14,7 +14,7 @@ from typing import Any, cast
 import httpx
 import pytest
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.deletions import SpeechDeletions
 from speechnexus_backend.speech.domain.deletion import (
     DeletionLedgerUnavailableError,

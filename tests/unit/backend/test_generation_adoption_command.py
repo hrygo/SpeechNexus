@@ -13,18 +13,18 @@ import json
 
 import pytest
 
-from speechnexus_backend import generation_adoption
-from speechnexus_backend.controller_head import (
+from speechnexus_backend.ops import generation_adoption
+from speechnexus_backend.ops.controller_head import (
     ControllerConsultationError,
     ControllerEndpoint,
     NodeInstanceHead,
 )
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops.engine_registration import (
     EXIT_CONFLICT,
     EXIT_UNAVAILABLE,
     RegistrationError,
 )
-from speechnexus_backend.generation_adoption import AdoptionResult, main
+from speechnexus_backend.ops.generation_adoption import AdoptionResult, main
 
 INSTANCE = "instance-asr-1"
 NODE = "node-megacube-1"

@@ -29,7 +29,7 @@ from typing import Protocol, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = "speechnexus-job-cancellation-reconciler"
-WORKER_MODULE = "speechnexus_backend.job_cancellation_worker:main"
+WORKER_MODULE = "speechnexus_backend.workers.job_cancellation_worker:main"
 
 SETTINGS_ALIASES = (
     "SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_ENABLED",

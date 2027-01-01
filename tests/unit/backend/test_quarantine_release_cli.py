@@ -122,7 +122,7 @@ class ConsoleScriptRegistrationTests(unittest.TestCase):
         scripts = project["project"]["scripts"]
         self.assertEqual(
             scripts.get("speechnexus-quarantine-release"),
-            "speechnexus_backend.quarantine_release_cli:main",
+            "speechnexus_backend.ops.quarantine_release_cli:main",
         )
 
 
@@ -187,7 +187,7 @@ class CliTests(unittest.TestCase):
     """``--check`` never writes; ``--confirm`` is the only write path."""
 
     def setUp(self) -> None:
-        from speechnexus_backend import quarantine_release_cli as cli
+        from speechnexus_backend.ops import quarantine_release_cli as cli
 
         self.cli = cli
         self.calls: list[object] = []

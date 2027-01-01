@@ -440,8 +440,8 @@ SPEECHNEXUS_VOICE_EVIDENCE_DATABASE_URL='postgresql://…' \
   --measured-by validation-worker
 ```
 
-等价入口是 `python -m speechnexus_backend.record_voice_capability_evidence`；常驻入口是
-`python -m speechnexus_backend.voice_evidence_worker`。默认 Compose 面不启动该 worker，
+等价入口是 `python -m speechnexus_backend.ops.record_voice_capability_evidence`；常驻入口是
+`python -m speechnexus_backend.workers.voice_evidence_worker`。默认 Compose 面不启动该 worker，
 需要部署在本机显式装配 recorder DSN、对象存储凭据与轮询参数；未配置或未启动时不会产生
 自动证据，发布会保持 422 `evidence_missing`。旧 Job writer 不因迁移自动获得新权限。
 

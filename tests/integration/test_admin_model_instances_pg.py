@@ -37,9 +37,9 @@ from tests.fake.readiness import StaticProbe
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.model_instance_runtime import ModelInstanceRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.model_instance_runtime import ModelInstanceRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.model_instances import ModelInstanceService
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.domain.model_instances import InstancePosition

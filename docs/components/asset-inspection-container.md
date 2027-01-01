@@ -165,7 +165,7 @@ API 已经把上传内容完整收进私有、非链接的临时文件（`backen
 - 内容只经部署内网；检查容器无出站网络，因此不存在把内容带出部署的路径；
 - 检查器在读取时按 `Content-Length` 与实际字节数双重核对，短读立即失败，不进入解码；
 - 回执的 `sha256`/`encoded_bytes` 由解码器对**实际收到的字节**重新计算，API 再与自己那份比对，因此传输层无法替换内容而不被发现；
-- 上限是 `asset_max_bytes`（默认 4 MiB，`backend/src/speechnexus_backend/settings.py:52`），一次请求的内存与带宽开销有界。
+- 上限是 `asset_max_bytes`（默认 4 MiB，`backend/src/speechnexus_backend/runtimes/settings.py:52`），一次请求的内存与带宽开销有界。
 
 失败模式：
 
@@ -262,14 +262,14 @@ API 已经把上传内容完整收进私有、非链接的临时文件（`backen
 
 `api` 不建立 `depends_on: asset-inspector`。启动期校验的对象是配置（URL 形态、token 是否存在、预算关系），不是可达性：检查器停机时 API 照常启动，`asr_input`/`voice_reference` 在请求期返回 `503 asset_inspection_unavailable`，文本资产、健康检查与保留期维护路径不受影响（§8 A2/A6）。反向的硬 `service_healthy` 门控会把检查器故障升级为 API 全量不可用，让不需要解码能力的路径一起不可用，因此不采用。
 
-token 的强制点同理不在 Compose 层：Compose 对所有服务（含未启用 profile 的服务）做插值，`${VAR:?}` 会让从不启用该 profile 的部署在 `config`/`up` 阶段失败；给示例文件填占位符又会让 `text` 模式启动失败（「配置了 token 但选择器是 `text`」是防降级校验，见 §7.3）。因此 Compose 层保留空白默认值，强制点在启动期，且**空值与全空白值一律按未配置处理**：检查器进程以自己的变量名退出，`audio` 选择下 API 在装配检查器时以 `SPEECHNEXUS_ASSET_INSPECTION_TOKEN` 拒绝启动（`backend/src/speechnexus_backend/asset_runtime.py` 的 `_build_http_audio_inspector`）。该检查刻意不依赖 `Settings` 中「空串归一为 `None`」的共享校验器——那个校验器同时服务二十多个无关字段，一旦收窄，全空白 token 会让进程启动成功、每请求发出非法的 `Authorization` 头并被报成运行期 503；装配点的本地判空保证错误始终停在启动期。与 `SPEECHNEXUS_JOB_DISPATCH_DATABASE_URL` 留空即失败的形态一致。
+token 的强制点同理不在 Compose 层：Compose 对所有服务（含未启用 profile 的服务）做插值，`${VAR:?}` 会让从不启用该 profile 的部署在 `config`/`up` 阶段失败；给示例文件填占位符又会让 `text` 模式启动失败（「配置了 token 但选择器是 `text`」是防降级校验，见 §7.3）。因此 Compose 层保留空白默认值，强制点在启动期，且**空值与全空白值一律按未配置处理**：检查器进程以自己的变量名退出，`audio` 选择下 API 在装配检查器时以 `SPEECHNEXUS_ASSET_INSPECTION_TOKEN` 拒绝启动（`backend/src/speechnexus_backend/runtimes/asset_runtime.py` 的 `_build_http_audio_inspector`）。该检查刻意不依赖 `Settings` 中「空串归一为 `None`」的共享校验器——那个校验器同时服务二十多个无关字段，一旦收窄，全空白 token 会让进程启动成功、每请求发出非法的 `Authorization` 头并被报成运行期 503；装配点的本地判空保证错误始终停在启动期。与 `SPEECHNEXUS_JOB_DISPATCH_DATABASE_URL` 留空即失败的形态一致。
 
 ## 5. 容量与并发
 
 | 参数 | 默认 | 依据 |
 | --- | --- | --- |
 | 并发槽 `SPEECHNEXUS_INSPECTION_CONCURRENCY` | 2 | API 单进程上传并发上限为 4（`backend/src/speechnexus_backend/speech/interfaces/http/asset_ingress.py:28`）；2 槽覆盖常见单请求节奏；4 个上传同时到达时其中 2 个立即 429，而不是挂起等 10 s |
-| 单子进程地址空间 | 256 MiB | 与旧默认一致（`backend/src/speechnexus_backend/settings.py:69`） |
+| 单子进程地址空间 | 256 MiB | 与旧默认一致（`backend/src/speechnexus_backend/runtimes/settings.py:69`） |
 | 输入上限 | `min(SPEECHNEXUS_ASSET_MAX_BYTES, SPEECHNEXUS_AUDIO_INSPECTION_MAX_INPUT_BYTES)` = 4 MiB | API 先按自己的上限拒绝 |
 | 容器内存 | 768 MiB | 2 × 256 MiB 地址空间 + 2 × 4 MiB 输入 + 运行时开销，留余量 |
 | 容器 CPU | 2.0 | 2 槽、单线程解码 |
@@ -306,11 +306,11 @@ token 的强制点同理不在 Compose 层：Compose 对所有服务（含未启
 
 API 侧衔接：
 
-- `AssetRuntime.close()` 现有顺序是「先关检查器监督器，再关对象存储与连接池」（`backend/src/speechnexus_backend/asset_runtime.py:269`），目的有二：让关闭标志在传输仍在时生效，使新检查无法进入正在拆除的运行时；并让唯一可能「未确认停止」的步骤先报告。新形态保持该顺序与返回值语义：
+- `AssetRuntime.close()` 现有顺序是「先关检查器监督器，再关对象存储与连接池」（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:269`），目的有二：让关闭标志在传输仍在时生效，使新检查无法进入正在拆除的运行时；并让唯一可能「未确认停止」的步骤先报告。新形态保持该顺序与返回值语义：
   - `close()` 置关闭标志、拒绝新的检查、关闭 HTTP 客户端连接池；
   - 返回值 `True`，因为不存在需要确认停止的本地进程；检查容器由部署单元自己管理，API 不声称停止过它；
   - 在途检查运行在线程池中，关闭后其调用失败即返回 `503`；由于检查发生在任何 PG 事务与对象写入之前，关闭不会留下半完成状态。
-- `open()` 失败路径已经调用 `close()`（`backend/src/speechnexus_backend/asset_runtime.py:266`），新实现必须保证未使用过的客户端也可以安全关闭。
+- `open()` 失败路径已经调用 `close()`（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:266`），新实现必须保证未使用过的客户端也可以安全关闭。
 - API 不 `depends_on` 检查器：一个能力的可用性不应该阻塞整个 API 启动；启动时做一次有界（2 s）的能力探测，连不上只记警告，**连上但契约/上限不兼容则启动失败并点名两侧变量**。
 
 ## 7. 配置
@@ -347,9 +347,9 @@ API 侧：
 
 `_MEMORY_BYTES`、`_CPU_SECONDS`、`_OUTPUT_BYTES` 同样没有消费者：它们迁到检查器的 `SPEECHNEXUS_INSPECTION_*`，语义不变。
 
-这 8 个字段仍声明在 `Settings`，且只用于**拒绝**：前 5 个任一被显式设为非空值、后 3 个任一偏离默认值时，`audio` 与 `text` 都启动失败，错误消息点名旧键并指向 `SPEECHNEXUS_ASSET_INSPECTION_URL`/`_TOKEN` 或检查器侧新键（`backend/src/speechnexus_backend/asset_runtime.py:101` 的 `_refuse_retired_inspector_settings`）。空值（Compose 转发空串）按未配置处理（`backend/src/speechnexus_backend/asset_runtime.py:80` 的既有判定）。删除这些字段会让残留配置被静默忽略，因此它们不随旧路径代码一起删除。
+这 8 个字段仍声明在 `Settings`，且只用于**拒绝**：前 5 个任一被显式设为非空值、后 3 个任一偏离默认值时，`audio` 与 `text` 都启动失败，错误消息点名旧键并指向 `SPEECHNEXUS_ASSET_INSPECTION_URL`/`_TOKEN` 或检查器侧新键（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:101` 的 `_refuse_retired_inspector_settings`）。空值（Compose 转发空串）按未配置处理（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:80` 的既有判定）。删除这些字段会让残留配置被静默忽略，因此它们不随旧路径代码一起删除。
 
-「配了音频前置但选择器是 `text`」的反向校验（`backend/src/speechnexus_backend/asset_runtime.py:200`）覆盖 §7.1 的新增键，防止静默降级。
+「配了音频前置但选择器是 `text`」的反向校验（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:200`）覆盖 §7.1 的新增键，防止静默降级。
 
 ## 8. 验收条件
 

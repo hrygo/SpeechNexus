@@ -9,8 +9,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from speechnexus_contracts.binding_defaults_http import validate_response
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.binding_defaults import (
     BindingDefaultsDraftResult,
     BindingDefaultsSnapshot,

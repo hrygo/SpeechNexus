@@ -32,8 +32,8 @@ from tests.support.portable_pg import connect as portable_pg_connect
 from tests.support.pronunciation_examples import pronunciation_request
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechConnection, speech_pool
 from speechnexus_backend.speech.interfaces.http.pronunciations import OPERATION, PATH
 from speechnexus_backend.speech.interfaces.pronunciation_drafts import prepare_pronunciation_draft
@@ -302,7 +302,7 @@ def test_later_startup_failure_closes_reader_and_removes_diagnostic_filter(
     read_db: ReadDatabase,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from speechnexus_backend.asset_runtime import AssetRuntime
+    from speechnexus_backend.runtimes.asset_runtime import AssetRuntime
 
     def fail(_: AssetRuntime) -> None:
         raise RuntimeError("synthetic later startup failure")

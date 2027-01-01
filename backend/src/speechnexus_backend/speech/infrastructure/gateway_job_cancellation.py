@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.job_cancellation import StopObservation
 from speechnexus_backend.speech.domain.job_dispatch import (
     VERIFIED_STOP_EVIDENCE_KINDS,

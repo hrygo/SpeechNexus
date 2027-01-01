@@ -138,6 +138,11 @@ jobs:
           python scripts/dev-env/check-logical-schema.py --selftest
           python scripts/dev-env/check-logical-schema.py
 
+      - name: Verify multi-target Docker build context and optional dependency isolation
+        run: |
+          python scripts/dev-env/check-docker-context.py --selftest
+          python scripts/dev-env/check-docker-context.py
+
       - name: Set up Node.js for dependency-free design checks
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:

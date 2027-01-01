@@ -54,18 +54,18 @@ from tests.integration.test_realtime_tts_stream_pg import (
 )
 from tests.unit.gateway.test_vllm_tts import SPEECH_DONE, _speech_pcm
 
-from speechnexus_backend.builtin_voice_publication import BuiltinVoicePublicationRejectedError
-from speechnexus_backend.managed_realtime_pcm_approval import (
+from speechnexus_backend.ops.builtin_voice_publication import BuiltinVoicePublicationRejectedError
+from speechnexus_backend.ops.managed_realtime_pcm_approval import (
     ManagedRealtimePcmApprovalError,
     approve_managed_realtime_pcm,
 )
-from speechnexus_backend.realtime_pcm_observation import observe_probe
-from speechnexus_backend.realtime_qualification_probe import (
+from speechnexus_backend.ops.realtime_pcm_observation import observe_probe
+from speechnexus_backend.ops.realtime_qualification_probe import (
     PROBE_TEXT,
     RealtimePcmProbeEvidence,
     RealtimeQualificationProbe,
 )
-from speechnexus_backend.run_realtime_tts_qualification import main as probe_cli
+from speechnexus_backend.ops.run_realtime_tts_qualification import main as probe_cli
 from speechnexus_backend.speech.application.profile_documents import encode_document
 from speechnexus_backend.speech.application.realtime_session_cleanup import RealtimeSessionCleanup
 from speechnexus_backend.speech.domain.configuration import document_digest

@@ -51,12 +51,12 @@ GPU 主机、不发布 binding，也不代表模型/硬件资格。
 
    ```bash
    PYTHONPATH=backend/src:execution-gateway/src:packages/contracts/src \
-     uv run python -m speechnexus_backend.engine_registration --help
+     uv run python -m speechnexus_backend.ops.engine_registration --help
    ```
 
    两种入口走同一个 `main()`；在仓库根目录执行时，可将下面命令里的
    `speechnexus-register-engine` 替换为
-   `PYTHONPATH=backend/src:execution-gateway/src:packages/contracts/src uv run python -m speechnexus_backend.engine_registration`，
+   `PYTHONPATH=backend/src:execution-gateway/src:packages/contracts/src uv run python -m speechnexus_backend.ops.engine_registration`，
    并保留后续参数。
 
 ## 推荐命令（配方模式）

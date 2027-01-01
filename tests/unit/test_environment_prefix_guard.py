@@ -21,10 +21,10 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.environment import (
+from speechnexus_backend.runtimes.environment import (
     PLANES as BACKEND_PLANES,
 )
-from speechnexus_backend.environment import (
+from speechnexus_backend.runtimes.environment import (
     WORKBENCH_PLANES,
     close_candidates,
     declared_environment_keys,
@@ -32,7 +32,7 @@ from speechnexus_backend.environment import (
     refuse_unrecognised_prefixed_environment,
     unknown_prefixed_variables,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.workbench.runtime_settings import WorkbenchSettings
 from speechnexus_gateway.environment import PLANES as GATEWAY_PLANES
 from speechnexus_gateway.settings import Settings as GatewaySettings

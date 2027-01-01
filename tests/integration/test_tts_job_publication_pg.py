@@ -42,8 +42,11 @@ from tests.integration.test_result_publication_real_storage import (
 )
 from tests.unit.gateway.test_tts_results_minio import prepared
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_dispatch_runtime import JobDispatchRuntime, build_dispatch_dependencies
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
+    JobDispatchRuntime,
+    build_dispatch_dependencies,
+)
 from speechnexus_backend.speech.application.assets import AssetService
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.application.readiness import ReadinessService

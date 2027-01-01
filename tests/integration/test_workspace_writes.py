@@ -29,8 +29,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
+from speechnexus_backend.runtimes.workspace_writer_runtime import WorkspaceWriterRuntime
 from speechnexus_backend.speech.application.workspaces import WorkspaceService
 from speechnexus_backend.speech.domain.assets import hash_bytes
 from speechnexus_backend.speech.domain.workspaces import (
@@ -47,7 +48,6 @@ from speechnexus_backend.speech.infrastructure.workspaces_postgres import (
     PostgresWorkspaceReads,
     PostgresWorkspaceWrites,
 )
-from speechnexus_backend.workspace_writer_runtime import WorkspaceWriterRuntime
 
 pytestmark = pytest.mark.integration
 ROOT = Path(__file__).resolve().parents[2]

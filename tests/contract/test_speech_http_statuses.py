@@ -12,7 +12,7 @@ import httpx
 import pytest
 from jsonschema import ValidationError
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.assets import AssetService
 from tests.support.contracts import validator
 from tests.unit.backend.test_artifact_http import ARTIFACT_ID, CONTENT, service

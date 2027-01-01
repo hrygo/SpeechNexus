@@ -7,7 +7,7 @@ import sys
 
 import uvicorn
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.realtime_sessions import REALTIME_PUBLIC_MAX_MESSAGE_BYTES
 from speechnexus_backend.speech.infrastructure.tts_settlement_preflight import (
     SettlementPreflightUnavailableError,
@@ -18,7 +18,7 @@ def resolve_app_factory(process_role: str) -> str:
     """Resolve the ASGI factory import path for ``SPEECHNEXUS_PROCESS_ROLE``."""
     normalized = process_role.strip() or "api"
     if normalized in ("api", "speech-api"):
-        return "speechnexus_backend.transcription_runtime:create_app_from_env"
+        return "speechnexus_backend.composition.transcription_runtime:create_app_from_env"
     if normalized == "realtime-gateway":
         return "speechnexus_backend.composition.realtime_gateway:create_app_from_env"
     if normalized == "workbench-api":

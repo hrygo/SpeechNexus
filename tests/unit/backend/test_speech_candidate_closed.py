@@ -3,7 +3,7 @@
 import httpx
 import pytest
 
-from speechnexus_backend import transcription_runtime
+from speechnexus_backend.composition import transcription_runtime
 from tests.unit.backend.test_health import _settings
 
 
@@ -11,7 +11,7 @@ from tests.unit.backend.test_health import _settings
 async def test_production_factory_keeps_historical_tts_configuration_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from speechnexus_backend import speech_runtime
+    from speechnexus_backend.composition import speech_runtime
 
     monkeypatch.setenv("SPEECHNEXUS_TTS_RECIPE_FILE", "/synthetic/nonexistent-recipe.json")
     monkeypatch.setenv("SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL", "http://127.0.0.1:9")

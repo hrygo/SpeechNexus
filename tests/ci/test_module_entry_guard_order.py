@@ -3,7 +3,7 @@
 ``if __name__ == "__main__":`` runs while the module body is still executing, so
 any top-level ``def``/``async def``/``class`` below it does not exist yet. In
 ``asr_settlement_worker`` the guard sat above ``check``, and
-``python -m speechnexus_backend.asr_settlement_worker --check`` died with
+``python -m speechnexus_backend.workers.asr_settlement_worker --check`` died with
 ``NameError: name 'check' is not defined`` while the imported-``main`` test kept
 passing. This guard is structural: it reads the sources, it does not import
 them, so it needs no project dependency and no service.
@@ -110,7 +110,7 @@ class GuardOrderTests(unittest.TestCase):
 
     def test_the_settlement_worker_guard_is_last(self) -> None:
         """The regression this guard exists for, pinned by name."""
-        worker = SOURCE / "asr_settlement_worker.py"
+        worker = SOURCE / "workers/asr_settlement_worker.py"
         self.assertEqual(late_definitions(worker.read_text(encoding="utf-8")), [])
 
 

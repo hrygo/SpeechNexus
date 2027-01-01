@@ -26,10 +26,6 @@ from tests.integration.test_transcription_admission_pg import (
     _recipe,
 )
 
-from speechnexus_backend.asr_settlement_worker import (
-    AsrSettlementWorkerSettings,
-    run_once,
-)
 from speechnexus_backend.speech.application.admission import AdmissionService
 from speechnexus_backend.speech.infrastructure.asr_settlement_debt import (
     read_asr_settlement_debt,
@@ -55,6 +51,10 @@ from speechnexus_backend.speech.infrastructure.transcription_admission_postgres 
 )
 from speechnexus_backend.speech.infrastructure.tts_settlement_preflight import (
     SettlementPreflightUnavailableError,
+)
+from speechnexus_backend.workers.asr_settlement_worker import (
+    AsrSettlementWorkerSettings,
+    run_once,
 )
 
 pytestmark = [

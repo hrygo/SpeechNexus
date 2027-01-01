@@ -43,8 +43,8 @@
 [deploy/README.md](../../deploy/README.md) 的「Synchronous TTS assembly」。装配不等于可用：
 真实引擎、已发布且合格的内建声音版本和一次公开 `200` 仍需单独窗口。
 
-准入同事务写入不含内容的 settlement 根；取消意图与 admission 按 operation 锁关联并固定首次原因，后台扫描原身份，由 LeaseService 核验停止证据后释放。该链路已接入应用生命周期；API 停止或工厂未启用时，内嵌循环不会继续处理待结算记录。独立入口 `python -m speechnexus_backend.tts_settlement_worker` 可按部署配置运行，要求独立数据库身份和明确的网关、节点，不能仅凭 API 停止推断结算完成。资格的网关策略摘要与 native speaker 随私有命令固定，首次提交或 404 重放前与认证网关现场配置比对；已存在的提交继续按原身份恢复。此检查依赖运行窗口内同一 gateway、instance 和 generation 使用同一进程中不可变的配置快照；网关重启或复用同一身份更换配置属于部署边界，须重新取得资格。不能以合成测试替代真实引擎停止、多机或高可用验证。
+准入同事务写入不含内容的 settlement 根；取消意图与 admission 按 operation 锁关联并固定首次原因，后台扫描原身份，由 LeaseService 核验停止证据后释放。该链路已接入应用生命周期；API 停止或工厂未启用时，内嵌循环不会继续处理待结算记录。独立入口 `python -m speechnexus_backend.workers.tts_settlement_worker` 可按部署配置运行，要求独立数据库身份和明确的网关、节点，不能仅凭 API 停止推断结算完成。资格的网关策略摘要与 native speaker 随私有命令固定，首次提交或 404 重放前与认证网关现场配置比对；已存在的提交继续按原身份恢复。此检查依赖运行窗口内同一 gateway、instance 和 generation 使用同一进程中不可变的配置快照；网关重启或复用同一身份更换配置属于部署边界，须重新取得资格。不能以合成测试替代真实引擎停止、多机或高可用验证。
 
-正式原身份恢复入口为 `python -m speechnexus_backend.recover_tts REQUEST_ID --timeout-seconds N --output-file /absolute/private/path`，使用独立配置的数据库、执行网关及版本化对象存储连接，不读取当前配方、声音资格或语言默认值。`REQUEST_ID` 是原私有命令中的服务端生成身份，可由有权检查原 intent 的操作者按 operation 定位；它不是客户端提供的追踪头。命令将音频写入用户指定的绝对路径；父目录须归当前用户且仅其可访问，文件以 0600 创建且不覆盖，标准输出仅含脱敏摘要。恢复调用预算从入口计时，不延长原执行截止时间；执行已存在时按原身份读取结果，404 重放仍须现场证据匹配原固定策略。
+正式原身份恢复入口为 `python -m speechnexus_backend.ops.recover_tts REQUEST_ID --timeout-seconds N --output-file /absolute/private/path`，使用独立配置的数据库、执行网关及版本化对象存储连接，不读取当前配方、声音资格或语言默认值。`REQUEST_ID` 是原私有命令中的服务端生成身份，可由有权检查原 intent 的操作者按 operation 定位；它不是客户端提供的追踪头。命令将音频写入用户指定的绝对路径；父目录须归当前用户且仅其可访问，文件以 0600 创建且不覆盖，标准输出仅含脱敏摘要。恢复调用预算从入口计时，不延长原执行截止时间；执行已存在时按原身份读取结果，404 重放仍须现场证据匹配原固定策略。
 
 启动前对未释放的原 TTS 与资格探测租约进行有界只读检查；如升级前任务缺少对应 settlement 根，拒绝启动并要求按原身份协调，不自动创建新执行或批量补写。检查同时覆盖公开 asr/tts：这类租约不需要 settlement 根，由派发器在终态释放；冻结期限过后再留 60 秒结算窗口，仍被持有且无根时拒绝启动。此检查不替代已有集群恢复与生产数据迁移演练。

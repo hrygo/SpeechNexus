@@ -21,8 +21,8 @@ from tests.integration.test_public_jobs_http import (
 )
 from tests.integration.test_public_jobs_http import jobs_db as jobs_db
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_cancellation_runtime import (
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_cancellation_runtime import (
     JobCancellationRuntime,
     JobCancellationSettings,
     _PublicJobsSettlement,

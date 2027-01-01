@@ -4,7 +4,7 @@ import httpx
 import pytest
 from speechnexus_contracts.voice_catalogue_http import validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from tests.unit.backend.test_health import _settings
 
 

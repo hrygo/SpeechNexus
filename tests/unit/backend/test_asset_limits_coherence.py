@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import math
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.assets import AssetPolicy
 
 # The frozen inspection recipe decodes WAV PCM; the documented worst case a caller may

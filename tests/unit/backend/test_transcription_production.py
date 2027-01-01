@@ -13,7 +13,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 from speechnexus_contracts.execution_models import ArtifactStorageReference
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.composition.transcription_runtime import build_transcription
 from speechnexus_backend.speech.application.transcription import (
     AdmittedExecution,
     StagedAudio,
@@ -38,7 +39,6 @@ from speechnexus_backend.speech.infrastructure.transcription_recipe import AsrPa
 from speechnexus_backend.speech.infrastructure.transcription_submit import (
     TranscriptionCommandPlanner,
 )
-from speechnexus_backend.transcription_runtime import build_transcription
 from tests.unit.backend.test_gateway_execution_client import (
     DIGEST,
     TOKEN,

@@ -10,7 +10,6 @@ from typing import Any, Literal
 import httpx
 import pytest
 
-from speechnexus_backend import lease_reconciler
 from speechnexus_backend.speech.application.leases import LeaseTransactions
 from speechnexus_backend.speech.domain.owners import REALTIME_ASR_POOL, REALTIME_TTS_POOL
 from speechnexus_backend.speech.domain.realtime_sessions import (
@@ -22,6 +21,7 @@ from speechnexus_backend.speech.domain.realtime_sessions import (
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
 )
+from speechnexus_backend.workers import lease_reconciler
 
 from .test_gateway_execution_client import DIGEST, status_response
 

@@ -14,9 +14,9 @@ from typing import Any, cast
 import pytest
 from pydantic import SecretStr
 
-from speechnexus_backend import audit_reader_runtime
-from speechnexus_backend.audit_reader_runtime import AuditReaderRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes import audit_reader_runtime
+from speechnexus_backend.runtimes.audit_reader_runtime import AuditReaderRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from tests.unit.backend.test_health import _settings
 
 URL = "postgresql://audit_reader@127.0.0.1/unused"

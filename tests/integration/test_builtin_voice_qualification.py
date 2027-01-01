@@ -340,7 +340,7 @@ def test_publication_requires_approval_and_replays_original(
     from psycopg.conninfo import make_conninfo
     from tests.unit.backend.test_binding_release_evidence import packet
 
-    from speechnexus_backend.builtin_voice_publication import (
+    from speechnexus_backend.ops.builtin_voice_publication import (
         BuiltinVoicePublicationRejectedError,
         publish_builtin_voice,
     )

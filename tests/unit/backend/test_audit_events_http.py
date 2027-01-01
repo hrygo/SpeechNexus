@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient
 from speechnexus_contracts import ContractValidationError
 from starlette.requests import Request
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.audit_events import AuditEventService
 from speechnexus_backend.speech.domain.audit_events import (
     AuditChangeSummary,

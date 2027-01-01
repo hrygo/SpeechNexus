@@ -13,7 +13,7 @@ import pytest
 import yaml
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.speech_synthesis import (
     BindingFact,
     SpeechDeadlineExceededError,

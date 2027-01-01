@@ -23,9 +23,9 @@ from tests.integration.test_assets import Assets
 from tests.integration.test_assets import assets as assets
 from tests.integration.test_production_jobs import database as database
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.asset_runtime import AssetRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.asset_runtime import AssetRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.domain.assets import (
     AssetError,
@@ -322,7 +322,7 @@ def test_installed_worker_replays_pinned_retention_ledger(assets: Assets) -> Non
         "SPEECHNEXUS_OBJECT_STORAGE_SECRET_KEY": os.environ["SPEECHNEXUS_TEST_MINIO_SECRET_KEY"],
     }
     result = subprocess.run(
-        [sys.executable, "-m", "speechnexus_backend.asset_worker", "--once"],
+        [sys.executable, "-m", "speechnexus_backend.workers.asset_worker", "--once"],
         env=worker_env,
         capture_output=True,
         text=True,
@@ -411,7 +411,7 @@ def test_daemon_sigterm_stops_after_observed_retention_work(assets: Assets) -> N
 
     worker_env["SPEECHNEXUS_ASSET_MAINTENANCE_INTERVAL_SECONDS"] = "300"
     process = subprocess.Popen(
-        [sys.executable, "-m", "speechnexus_backend.asset_worker"],
+        [sys.executable, "-m", "speechnexus_backend.workers.asset_worker"],
         env=worker_env,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

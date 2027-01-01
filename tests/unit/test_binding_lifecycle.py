@@ -7,7 +7,7 @@ from typing import Any, Literal, TypedDict, cast
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.binding_documents import encode_document
 from speechnexus_backend.speech.domain.binding_lifecycle import (
     BindingActivationCommand,

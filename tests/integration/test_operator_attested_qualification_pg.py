@@ -32,18 +32,18 @@ from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_binding_release_evidence import packet
 
-from speechnexus_backend.builtin_voice_publication import (
+from speechnexus_backend.ops.builtin_voice_publication import (
     BuiltinVoicePublicationRejectedError,
     _recorded_source,
     publish_builtin_voice,
 )
-from speechnexus_backend.operator_attested_qualification import (
+from speechnexus_backend.ops.operator_attested_qualification import (
     record_operator_attestation,
 )
-from speechnexus_backend.qualification_provenance import (
+from speechnexus_backend.ops.qualification_provenance import (
     REPORT_SQL,
 )
-from speechnexus_backend.qualification_provenance import (
+from speechnexus_backend.ops.qualification_provenance import (
     main as provenance_main,
 )
 from speechnexus_backend.speech.domain.admission import AdmissionRejectedError

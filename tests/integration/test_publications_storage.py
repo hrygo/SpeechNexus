@@ -20,9 +20,9 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.model_catalog_runtime import ModelCatalogRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.model_catalog_runtime import ModelCatalogRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.binding_documents import encode_document
 from speechnexus_backend.speech.domain.publications import Publication
 from speechnexus_backend.speech.infrastructure.binding_draft_schema import binding_draft_grants

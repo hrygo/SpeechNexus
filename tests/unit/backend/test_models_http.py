@@ -9,8 +9,8 @@ from typing import Any, cast
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.model_catalog import (
     ModelCatalogueSnapshot,
     capability_model,

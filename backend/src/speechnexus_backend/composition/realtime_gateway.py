@@ -20,13 +20,13 @@ from pydantic import AnyHttpUrl
 from starlette.concurrency import run_in_threadpool
 
 from speechnexus_backend import __version__
-from speechnexus_backend.realtime_session_runtime import (
+from speechnexus_backend.composition.realtime_session_runtime import (
     RealtimeSessionRuntime,
     realtime_asr_sdk_defaults,
     realtime_sessions_enabled,
 )
 from speechnexus_backend.runtimes.batch_privilege_verifier import RealtimeMultiplexedPools
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.gateway_lane_catalog import (
     GATEWAY_LANE_CATALOG_KEY,
 )

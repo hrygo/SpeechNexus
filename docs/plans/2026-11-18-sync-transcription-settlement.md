@@ -81,7 +81,7 @@ Slice A = U1–U3；Slice B = U4–U7。U0 已由本切片完成。U2 与 U3 可
     DO NOTHING` 后在同一事务回读并逐列比对；冲突抛 `AdmissionRejectedError("reconciliation_required")`。
     同文件放 `PostgresTranscriptionAdmissionTransactions(PostgresAdmissionTransactions)`：覆写
     `_record_settlement`，`asr_file` 走 root 插入，其它 kind 调 `super()`，基类与 TTS 分支不动）。
-  - `backend/src/speechnexus_backend/transcription_runtime.py`（把 `AdmissionService` 的
+  - `backend/src/speechnexus_backend/composition/transcription_runtime.py`（把 `AdmissionService` 的
     `PostgresAdmissionTransactions` 换成上面的子类；`PostgresTranscriptionAdmission` 的字段不变）。
   - `tests/integration/test_asr_settlement_pg.py`（同事务 root、晚失败回滚、回填）与
     `tests/unit/backend/test_asr_settlement_sql.py`（回读冲突的 fake cursor）。
@@ -113,7 +113,7 @@ Slice A = U1–U3；Slice B = U4–U7。U0 已由本切片完成。U2 与 U3 可
   - `backend/src/speechnexus_backend/speech/infrastructure/asr_settlement_postgres.py`（`due` 只读、
     `intent(lease_id)` 读取本租约唯一的 `submit_intent_id`、`defer`、`mark_settled`；全部用
     `clock_timestamp()`，`SET TRANSACTION READ ONLY` 用于只读查询）。
-  - `backend/src/speechnexus_backend/asr_settlement_worker.py` 的 `--once` 入口（此单元只放一次性运行所需
+  - `backend/src/speechnexus_backend/workers/asr_settlement_worker.py` 的 `--once` 入口（此单元只放一次性运行所需
     的设置读取与连接池，周期循环留到 U4）。
   - `tests/unit/backend/test_asr_settlement_worker.py`（照 `test_tts_settlement_worker.py` 的 fake 形态）；
     `tests/integration/test_asr_settlement_pg.py::test_once_settles_the_held_asr_lease_without_double_accounting`
@@ -144,14 +144,14 @@ Slice A = U1–U3；Slice B = U4–U7。U0 已由本切片完成。U2 与 U3 可
 ### U4 运行时装配 + fail-closed
 
 - 文件：
-  - `backend/src/speechnexus_backend/asr_settlement_worker.py` 追加 `AsrSettlementWorkerSettings`、
+  - `backend/src/speechnexus_backend/workers/asr_settlement_worker.py` 追加 `AsrSettlementWorkerSettings`、
     `AsrSettlementRuntime`（线程 + 事件循环，照 `TtsSettlementRuntime` 的形态）、`run` 循环与
     `__main__`。
-  - `backend/src/speechnexus_backend/transcription_runtime.py`：在 `build_transcription` 成功链里打开
+  - `backend/src/speechnexus_backend/composition/transcription_runtime.py`：在 `build_transcription` 成功链里打开
     settlement 运行时；结算 DSN 缺失/为空时把 `SPEECHNEXUS_SPEECH_SETTLEMENT_DATABASE_URL` 并入
     `missing` 列表，返回 `None` 并点名（转写 `503`）；运行时启动失败则让 `build_transcription` 抛出
     （API 启动失败）。
-  - `backend/src/speechnexus_backend/settings.py`：复用现有 `speech_settlement_database_url`，不新增键；
+  - `backend/src/speechnexus_backend/runtimes/settings.py`：复用现有 `speech_settlement_database_url`，不新增键；
     不新增 `ENABLED` 开关。
   - `tests/unit/backend/test_transcription_production.py` 追加缺 DSN 用例（`503` 且点名键）；
     启动失败由 `test_asr_settlement_pg.py` 的预检用例与 `--check` 启动门用例覆盖。
@@ -174,11 +174,11 @@ Slice A = U1–U3；Slice B = U4–U7。U0 已由本切片完成。U2 与 U3 可
     （`require_complete_asr_roots`：held sync-ASR lease 必须有 root；settled root 必须对应 released lease；
     缺表时抛命名错误并给出迁移命令。复用 `SettlementPreflightUnavailableError` 与 `MIGRATION_COMMAND`；
     不改 `require_complete_tts_roots` 的两个分支）。
-  - `backend/src/speechnexus_backend/tts_settlement_worker.py`：把 `_verify_worker` 泛化为两个 worker
+  - `backend/src/speechnexus_backend/workers/tts_settlement_worker.py`：把 `_verify_worker` 泛化为两个 worker
     共用的 `_verify_settlement_worker`；允许集合扩为三张表
     `{speech_tts_settlement, speech_tts_cancellation, speech_asr_settlement}`，ASR 表只允许
     `SELECT` 与列级 `UPDATE (next_check_at_us, settled_at_us)`，其余列/表/破坏性权限仍逐列拒绝。
-  - `backend/src/speechnexus_backend/asr_settlement_worker.py`：打开两个池后核对同库同 schema、不同角色、
+  - `backend/src/speechnexus_backend/workers/asr_settlement_worker.py`：打开两个池后核对同库同 schema、不同角色、
     无 `SET ROLE`/角色管理/预定义角色；调用共用的列核对与 preflight。
   - `tests/integration/test_asr_settlement_pg.py` 的预检用例；共享列核对由
     `tests/integration/test_tts_durable_pg.py` 的真实 PG 角色用例覆盖。
@@ -230,7 +230,7 @@ Slice A = U1–U3；Slice B = U4–U7。U0 已由本切片完成。U2 与 U3 可
     `redacted_held`，detail 最多 3 条样本并按 512 字符截断。
   - `backend/src/speechnexus_backend/speech/interfaces/http/diagnostics.py`：`diagnostics_body` 接受
     `extra_checks`；路由用 `asyncio.to_thread` 调用同步查询，避免阻塞事件循环。
-  - `backend/src/speechnexus_backend/transcription_runtime.py`：`_debt_checks` 缓存
+  - `backend/src/speechnexus_backend/composition/transcription_runtime.py`：`_debt_checks` 缓存
     `worker_settings` 派生的 route；DSN 缺失报 `unavailable (not configured)`，查询失败报带类别名的
     `unavailable (...)`，都不抛。
   - `tests/unit/backend/test_asr_settlement_debt.py` 与

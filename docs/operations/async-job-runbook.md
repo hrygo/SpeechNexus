@@ -488,12 +488,12 @@ curl -sS http://127.0.0.1:8000/v1/models
 `{"id": …, "revision": "<十进制文本>"}`（`publication.reference`，`speech/domain/publications.py:61`；**没有
 `revision_id`**，`revision_id` 只在 `speech_publication_heads` 与私有输入里用）。
 `nexus.readiness` 是**静态投影**（fail-closed），不是实时状态。生产装配不传 readiness 事实
-（见 `backend/src/speechnexus_backend/model_catalog_runtime.py:92` 起的装配注释，构造点在 `:112-114`
+（见 `backend/src/speechnexus_backend/runtimes/model_catalog_runtime.py:92` 起的装配注释，构造点在 `:112-114`
 的 `PostgresModelCatalog(...)`，签名里没有 `readiness=`），缺少证据一律保守取 `false` / `unavailable`，
 四项恒为 `configured=true`、`engine_ready=false`、`quality_qualified=false`、
 `admission_state=unavailable`，**不随实例注册、实例 `ready` 或 Job `202` 变化**；`unavailable`
 只表示该目录没有建立这项事实，不表示引擎故障或不可准入。这套实现也没有可读的实时事实：该 reader
-的授权只准入已发布表（`READABLE`，`backend/src/speechnexus_backend/model_catalog_runtime.py:35`），
+的授权只准入已发布表（`READABLE`，`backend/src/speechnexus_backend/runtimes/model_catalog_runtime.py:35`），
 准入依赖的 `engine_instances`、`workspace_quotas`、`speech_assets` 都在其外，放宽授权会在启动时被拒，
 而现场只见通用文案（具体原因被 `from None` 吞掉，见装配注释）。
 
@@ -935,7 +935,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 检查器，上传是确定失败而不是降级。
 
 默认装配的面貌：选择器 `SPEECHNEXUS_ASSET_INSPECTOR` 默认 `text`
-（`backend/src/speechnexus_backend/settings.py:68`），`text` 检查器只校验 `text_input`，
+（`backend/src/speechnexus_backend/runtimes/settings.py:68`），`text` 检查器只校验 `text_input`，
 两个音频用途一律判为不可用（`backend/src/speechnexus_backend/speech/application/assets.py:92`），
 `reserve_asset()` 于是在写入任何记录之前抛出 `asset_inspection_unavailable`
 （`backend/src/speechnexus_backend/speech/domain/assets.py:277`）。这就是"按文档走到第 7 步却
@@ -951,7 +951,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 | 健康检查 | `GET /healthz`（未鉴权、不写盘），`start_period 5s`、`interval 5s`、`timeout 3s`、`retries 20`（`deploy/compose.yaml:291`） |
 | 加固 | `read_only`、`cap_drop: [ALL]`、`no-new-privileges`、`pids_limit: 64`、`mem_limit: 768m`、`cpus: 2.0`、`user 10001:10001` |
 | 与 API 的关系 | API 不 `depends_on` 检查器（`deploy/compose.yaml:196`）：检查器停着只让检查类请求失败，API 照常启动，文本资产、`/readyz` 与保留期维护不受影响 |
-| 选择键 | `SPEECHNEXUS_ASSET_INSPECTOR`，取值域恰为 `text` \| `audio`，默认 `text`，空值按 `text` 处理（`backend/src/speechnexus_backend/settings.py:68`） |
+| 选择键 | `SPEECHNEXUS_ASSET_INSPECTOR`，取值域恰为 `text` \| `audio`，默认 `text`，空值按 `text` 处理（`backend/src/speechnexus_backend/runtimes/settings.py:68`） |
 | 端点 / 令牌 | `SPEECHNEXUS_ASSET_INSPECTION_URL` 只写 origin，不带路径、查询参数或内嵌凭据；令牌以 `SPEECHNEXUS_ASSET_INSPECTION_TOKEN` 注入 API，同一值以 `SPEECHNEXUS_INSPECTION_TOKEN` 注入容器（`deploy/compose.yaml:264`） |
 
 组件设计、协议与验收条件见[音频检查容器](../components/asset-inspection-container.md)；本节只给
@@ -1057,7 +1057,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 
 ### 10.5 键写错时的启动期拒绝
 
-装配点在选择器上做校验：先跑退役键检查（`backend/src/speechnexus_backend/asset_runtime.py:216`
+装配点在选择器上做校验：先跑退役键检查（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:216`
 调用 `_refuse_retired_inspector_settings`），再由 `_build_http_audio_inspector` 校验 URL 与
 令牌。配错不会变成运行期 503，而是 API 起不来并点名变量：
 
@@ -1079,7 +1079,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 
 旧的本机进程检查器已删除，它用过的键仍声明在 `Settings` 里，**只用于拒绝**。任何选择器下
 （`text` 或 `audio`）命中都会让 API 启动失败，所以从旧部署升级必须删掉这些变量，不能指望
-它们被忽略（`backend/src/speechnexus_backend/asset_runtime.py:122`）：
+它们被忽略（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:122`）：
 
 | 键 | 现状 | 处置 |
 | --- | --- | --- |
@@ -1096,7 +1096,7 @@ ValueError: SPEECHNEXUS_AUDIO_INSPECTION_RUNTIME_ROOT no longer select a local i
 ValueError: SPEECHNEXUS_AUDIO_INSPECTION_MEMORY_BYTES is owned by the inspector container now, set SPEECHNEXUS_INSPECTION_MEMORY_BYTES
 ```
 
-拒绝发生在创建连接池与对象存储客户端之前（`backend/src/speechnexus_backend/asset_runtime.py:252`
+拒绝发生在创建连接池与对象存储客户端之前（`backend/src/speechnexus_backend/runtimes/asset_runtime.py:252`
 的 `AssetRuntime.__init__`），因此不会留下半装配状态：API 进程直接退出，
 `restart: unless-stopped` 下表现为重启循环，`logs api` 的首条即点名该键。
 
@@ -1359,7 +1359,7 @@ worker。拿不到停止证据时受理只写受理事实，Job 停在 `cancelli
 2. **推进**：先跑一轮有界 pass（不需要常驻，也不需要新依赖）：
 
    ```bash
-   SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_ENABLED=true    SPEECHNEXUS_DATABASE_URL=postgresql:///speech    SPEECHNEXUS_DATABASE_SCHEMA=speech    SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL=http://gateway:8010    SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL=...    python -m speechnexus_backend.job_cancellation_worker --once
+   SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_ENABLED=true    SPEECHNEXUS_DATABASE_URL=postgresql:///speech    SPEECHNEXUS_DATABASE_SCHEMA=speech    SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL=http://gateway:8010    SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL=...    python -m speechnexus_backend.workers.job_cancellation_worker --once
    ```
 
    一轮之后重读 detail：`never claimed` 消失，该受理按 `next_check_at_us` 变成 `due now`

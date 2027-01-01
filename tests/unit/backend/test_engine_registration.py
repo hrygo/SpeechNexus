@@ -19,9 +19,9 @@ import psycopg
 import pytest
 import rfc8785
 
-from speechnexus_backend import engine_registration as registration
-from speechnexus_backend.controller_head import NodeInstanceHead as _NodeInstanceHead
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops import engine_registration as registration
+from speechnexus_backend.ops.controller_head import NodeInstanceHead as _NodeInstanceHead
+from speechnexus_backend.ops.engine_registration import (
     EXIT_CONFLICT,
     EXIT_INVALID,
     EXIT_UNAVAILABLE,
@@ -1227,10 +1227,10 @@ def test_main_reads_the_schema_and_workspace_from_flags(
 def test_the_documented_module_entry_point_prints_help(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    monkeypatch.setattr(sys, "argv", ["speechnexus_backend.engine_registration", "--help"])
-    monkeypatch.delitem(sys.modules, "speechnexus_backend.engine_registration", raising=False)
+    monkeypatch.setattr(sys, "argv", ["speechnexus_backend.ops.engine_registration", "--help"])
+    monkeypatch.delitem(sys.modules, "speechnexus_backend.ops.engine_registration", raising=False)
     with pytest.raises(SystemExit) as exited:
-        runpy.run_module("speechnexus_backend.engine_registration", run_name="__main__")
+        runpy.run_module("speechnexus_backend.ops.engine_registration", run_name="__main__")
     assert exited.value.code == 0
     assert "--generation" in capsys.readouterr().out
 

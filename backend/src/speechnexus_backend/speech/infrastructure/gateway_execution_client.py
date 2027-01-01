@@ -50,7 +50,7 @@ from speechnexus_contracts.execution_models import (
 )
 from urllib3.response import BaseHTTPResponse
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.binding_disable_intent import DisableExecutionTarget
 from speechnexus_backend.speech.domain.tts_settlement import AbortReason, TtsSettlementTarget
 from speechnexus_backend.speech.infrastructure.assets_minio import _FixedOriginHTTP

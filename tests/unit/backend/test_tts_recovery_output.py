@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from speechnexus_backend import recover_tts
+from speechnexus_backend.ops import recover_tts
 from speechnexus_backend.speech.domain.speech_synthesis import SpeechAudio, SpeechFormat
 
 
@@ -49,7 +49,7 @@ def test_failed_write_removes_only_its_own_incomplete_file(
     def fail(fd: int) -> None:
         raise OSError("synthetic failure")
 
-    monkeypatch.setattr("speechnexus_backend.recover_tts.os.fsync", fail)
+    monkeypatch.setattr("speechnexus_backend.ops.recover_tts.os.fsync", fail)
     with pytest.raises(OSError):
         recover_tts.write_private_audio(target, audio)
     assert not target.exists()

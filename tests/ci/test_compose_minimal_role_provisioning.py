@@ -87,7 +87,7 @@ def named_grant_functions(document: str) -> set[str]:
 
 
 def model_instance_reader_relations() -> list[str]:
-    source = read(BACKEND / "speechnexus_backend/model_instance_runtime.py")
+    source = read(BACKEND / "speechnexus_backend/runtimes/model_instance_runtime.py")
     declaration = READABLE.search(source)
     if declaration is None:
         raise AssertionError("model_instance_runtime.py declares no READABLE tuple")

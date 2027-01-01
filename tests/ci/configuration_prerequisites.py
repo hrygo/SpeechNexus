@@ -72,18 +72,18 @@ WARNED = "启动告警点名"
 BEHAVIOURS = (NAMED, SILENT, DOCUMENTED, WARNED)
 
 DOC = "docs/operations/configuration-prerequisites.md"
-BACKEND = "backend/src/speechnexus_backend/settings.py"
+BACKEND = "backend/src/speechnexus_backend/runtimes/settings.py"
 WORKBENCH = "backend/src/speechnexus_backend/workbench/runtime_settings.py"
 GATEWAY = "execution-gateway/src/speechnexus_gateway/settings.py"
 CONTROLLER = "node-controller/src/speechnexus_node_controller/settings.py"
 COMPOSE = "deploy/compose.yaml"
 COMPOSE_ENV = "deploy/compose.env.example"
-JOB_RUNTIME = "backend/src/speechnexus_backend/job_runtime.py"
-APP = "backend/src/speechnexus_backend/app.py"
-ASSET_RUNTIME = "backend/src/speechnexus_backend/asset_runtime.py"
-PROFILE_RUNTIME = "backend/src/speechnexus_backend/profile_runtime.py"
-TRANSCRIPTION_RUNTIME = "backend/src/speechnexus_backend/transcription_runtime.py"
-SPEECH_RUNTIME = "backend/src/speechnexus_backend/speech_runtime.py"
+JOB_RUNTIME = "backend/src/speechnexus_backend/runtimes/job_runtime.py"
+APP = "backend/src/speechnexus_backend/composition/app.py"
+ASSET_RUNTIME = "backend/src/speechnexus_backend/runtimes/asset_runtime.py"
+PROFILE_RUNTIME = "backend/src/speechnexus_backend/runtimes/profile_runtime.py"
+TRANSCRIPTION_RUNTIME = "backend/src/speechnexus_backend/composition/transcription_runtime.py"
+SPEECH_RUNTIME = "backend/src/speechnexus_backend/composition/speech_runtime.py"
 GATEWAY_SETTINGS = "execution-gateway/src/speechnexus_gateway/settings.py"
 CONTROLLER_APP = "node-controller/src/speechnexus_node_controller/app.py"
 JOB_GATE = "deploy/job-startup-gate.py"
@@ -100,7 +100,7 @@ CONTROLLER_PAIRS = "tests/unit/controller/test_composition_prerequisites.py"
 WORKBENCH_PAIRS = "tests/unit/backend/test_workbench_prerequisites.py"
 JOB_PG = "tests/integration/test_job_database_pair_pg.py"
 GATE = "tests/unit/test_job_startup_gate.py"
-REALTIME_RUNTIME = "backend/src/speechnexus_backend/realtime_session_runtime.py"
+REALTIME_RUNTIME = "backend/src/speechnexus_backend/composition/realtime_session_runtime.py"
 REALTIME_ROUTES = "backend/src/speechnexus_backend/speech/infrastructure/realtime_gateway_routes.py"
 REALTIME_DSN = "SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL"
 GATEWAY_ROUTES = "SPEECHNEXUS_REALTIME_GATEWAY_ROUTES"
@@ -166,10 +166,16 @@ API_ROLE_IDENTITIES = (
 API_ROLE_PROBES = (
     (JOB_RUNTIME, ("JobRuntime.__init__",)),
     (PROFILE_RUNTIME, ("ProfileRuntime.__init__",)),
-    ("backend/src/speechnexus_backend/model_catalog_runtime.py", ("ModelCatalogRuntime.__init__",)),
-    ("backend/src/speechnexus_backend/resource_pool_runtime.py", ("ResourcePoolRuntime.__init__",)),
     (
-        "backend/src/speechnexus_backend/binding_runtime.py",
+        "backend/src/speechnexus_backend/runtimes/model_catalog_runtime.py",
+        ("ModelCatalogRuntime.__init__",),
+    ),
+    (
+        "backend/src/speechnexus_backend/runtimes/resource_pool_runtime.py",
+        ("ResourcePoolRuntime.__init__",),
+    ),
+    (
+        "backend/src/speechnexus_backend/runtimes/binding_runtime.py",
         (
             "_BindingRuntime.__init__",
             "BindingRuntime.__init__",
@@ -178,21 +184,24 @@ API_ROLE_PROBES = (
             "BindingLifecycleRuntime.__init__",
         ),
     ),
-    ("backend/src/speechnexus_backend/audit_reader_runtime.py", ("AuditReaderRuntime.__init__",)),
     (
-        "backend/src/speechnexus_backend/model_instance_runtime.py",
+        "backend/src/speechnexus_backend/runtimes/audit_reader_runtime.py",
+        ("AuditReaderRuntime.__init__",),
+    ),
+    (
+        "backend/src/speechnexus_backend/runtimes/model_instance_runtime.py",
         ("ModelInstanceRuntime.__init__",),
     ),
     (
-        "backend/src/speechnexus_backend/workspace_writer_runtime.py",
+        "backend/src/speechnexus_backend/runtimes/workspace_writer_runtime.py",
         ("WorkspaceWriterRuntime.__init__",),
     ),
     (
-        "backend/src/speechnexus_backend/pronunciation_runtime.py",
+        "backend/src/speechnexus_backend/runtimes/pronunciation_runtime.py",
         ("_PronunciationRuntime.__init__",),
     ),
     (
-        "backend/src/speechnexus_backend/quarantine_release_runtime.py",
+        "backend/src/speechnexus_backend/runtimes/quarantine_release_runtime.py",
         ("QuarantineReleaseRuntime.__init__",),
     ),
     (REALTIME_RUNTIME, ("require_realtime_api_role",)),

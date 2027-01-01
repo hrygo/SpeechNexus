@@ -12,13 +12,13 @@ import pytest
 from tests.integration.test_engine_registration_pg import engine_origin as engine_origin
 from tests.integration.test_operator_attested_qualification_pg import pg as pg
 
-from speechnexus_backend.controller_head import NodeInstanceHead
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops.controller_head import NodeInstanceHead
+from speechnexus_backend.ops.engine_registration import (
     RegistrationError,
     RegistrationSpec,
     register_engine,
 )
-from speechnexus_backend.generation_adoption import adopt_generation
+from speechnexus_backend.ops.generation_adoption import adopt_generation
 from speechnexus_backend.speech.domain.capacity import PhysicalResources
 from speechnexus_backend.speech.domain.runtime_intents import ApprovedRuntimePlan, RuntimeBinding
 from speechnexus_backend.speech.infrastructure.runtime_observation_codec import prepare_observation

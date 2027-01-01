@@ -13,7 +13,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.builtin_voice_revocation import (
+from speechnexus_backend.ops.builtin_voice_revocation import (
     BuiltinVoiceRevocationRejectedError,
     revoke_builtin_voice,
 )

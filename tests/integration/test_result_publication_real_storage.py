@@ -28,12 +28,12 @@ from sqlalchemy.pool import NullPool
 from tests.fake.readiness import StaticProbe
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_dispatch_runtime import (
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
     JobDispatchSettings,
     build_result_publisher,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.assets import AssetService
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.application.results import ResultArtifactPublisher

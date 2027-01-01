@@ -11,8 +11,8 @@ from pydantic import ValidationError
 from starlette.testclient import WebSocketDenialResponse
 
 from speechnexus_backend import main
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.realtime_public_stream import RealtimePublicStream
 from speechnexus_backend.speech.domain.realtime_sessions import (
     REALTIME_PUBLIC_MAX_MESSAGE_BYTES,

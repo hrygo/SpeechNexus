@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import re
 
-from speechnexus_backend.generation_adoption import _AUDIT_INSERT, _AUDIT_READ
+from speechnexus_backend.ops.generation_adoption import _AUDIT_INSERT, _AUDIT_READ
 from speechnexus_backend.speech.infrastructure.generation_adoption_grants import (
     generation_adoption_reader_grants,
     generation_adoption_writer_grants,

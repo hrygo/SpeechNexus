@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.routing import Route as StarletteRoute
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.interfaces.http.job_errors import job_error
 from speechnexus_backend.speech.interfaces.http.middleware import RequestIdMiddleware
 from speechnexus_backend.speech.interfaces.http.unimplemented import (

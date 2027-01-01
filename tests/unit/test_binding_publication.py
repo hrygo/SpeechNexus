@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from speechnexus_backend.publish_binding import main
+from speechnexus_backend.ops.publish_binding import main
 from speechnexus_backend.speech.application.binding_publication import (
     BindingPublicationConflictError,
     BindingPublicationResult,

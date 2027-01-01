@@ -27,10 +27,10 @@ from tests.integration.test_production_jobs import database as database
 from tests.support.binding_examples import binding_request
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend import binding_runtime as runtime_module
-from speechnexus_backend.app import create_app
-from speechnexus_backend.binding_runtime import BindingDefaultsRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes import binding_runtime as runtime_module
+from speechnexus_backend.runtimes.binding_runtime import BindingDefaultsRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.binding_defaults_schema import (
     TABLE,
     binding_defaults_grants,

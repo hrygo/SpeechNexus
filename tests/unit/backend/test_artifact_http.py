@@ -8,7 +8,7 @@ from contextlib import contextmanager
 
 import httpx
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.artifacts import ArtifactService
 from speechnexus_backend.speech.domain.artifacts import ArtifactError, ArtifactRecord
 from tests.unit.backend.test_health import _settings

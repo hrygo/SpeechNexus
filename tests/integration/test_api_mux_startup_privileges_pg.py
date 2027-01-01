@@ -54,12 +54,7 @@ from tests.ci.service_environment_keys import (
 )
 from tests.support.binding_examples import binding_request
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.environment import (
-    PLANES,
-    declared_environment_keys,
-    unknown_prefixed_variables,
-)
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.runtimes.batch_privilege_verifier import (
     BATCH_PRIVILEGE_PREFLIGHT_SQL,
     FORBIDDEN_MUX_ROLES,
@@ -70,7 +65,12 @@ from speechnexus_backend.runtimes.batch_privilege_verifier import (
     enabled_api_mux_roles,
     load_role_grants_manifest,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.environment import (
+    PLANES,
+    declared_environment_keys,
+    unknown_prefixed_variables,
+)
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.admission_grants import (
     binding_disable_admission_grants,
     shared_tts_slot_grants,

@@ -13,8 +13,8 @@ from fastapi import FastAPI
 from openapi_spec_validator import validate
 from pydantic import AnyHttpUrl, SecretStr
 
-from speechnexus_backend.app import create_app as create_backend_app
-from speechnexus_backend.settings import Settings as BackendSettings
+from speechnexus_backend.composition.app import create_app as create_backend_app
+from speechnexus_backend.runtimes.settings import Settings as BackendSettings
 from speechnexus_backend.speech.application.readiness import (
     ReadinessService as BackendReadiness,
 )

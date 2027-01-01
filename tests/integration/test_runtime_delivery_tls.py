@@ -33,15 +33,15 @@ from tests.integration.test_runtime_delivery import CLAIM, prepared_delivery
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.support.runtime_controller_tls import TLSFiles, controller_server
 
-from speechnexus_backend.runtime_delivery_worker import (
-    RuntimeDeliveryRuntime,
-    RuntimeDeliverySettings,
-)
 from speechnexus_backend.speech.application.runtime_delivery import RuntimeDeliveryService
 from speechnexus_backend.speech.infrastructure.runtime_codec import request_to_wire
 from speechnexus_backend.speech.infrastructure.runtime_controller_http import HttpRuntimeController
 from speechnexus_backend.speech.infrastructure.runtime_delivery_schema import (
     ADOPT_RUNTIME_DELIVERIES_SQL,
+)
+from speechnexus_backend.workers.runtime_delivery_worker import (
+    RuntimeDeliveryRuntime,
+    RuntimeDeliverySettings,
 )
 
 pytestmark = pytest.mark.integration
@@ -182,7 +182,7 @@ async def test_actual_worker_process_has_no_object_store_dependency_and_stops_wi
             "SPEECHNEXUS_RUNTIME_DELIVERY_BATCH_SIZE": "1",
             "SPEECHNEXUS_RUNTIME_DELIVERY_INTERVAL_SECONDS": "60",
         }
-        args = [sys.executable, "-m", "speechnexus_backend.runtime_delivery_worker"]
+        args = [sys.executable, "-m", "speechnexus_backend.workers.runtime_delivery_worker"]
         if once:
             args.append("--once")
         process = await asyncio.to_thread(
@@ -400,7 +400,7 @@ async def test_worker_failed_database_connection_does_not_print_private_sdk_diag
     }
     result = await asyncio.to_thread(
         subprocess.run,
-        [sys.executable, "-m", "speechnexus_backend.runtime_delivery_worker", "--once"],
+        [sys.executable, "-m", "speechnexus_backend.workers.runtime_delivery_worker", "--once"],
         env=environment,
         cwd=tmp_path,
         capture_output=True,

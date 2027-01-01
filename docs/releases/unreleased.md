@@ -325,7 +325,7 @@ curl -sS "http://127.0.0.1:${SPEECHNEXUS_API_HOST_PORT:-8000}/readyz" \
 这两组是 `v0.1.0` 之后新增的
 （`backend/src/speechnexus_backend/speech/infrastructure/job_schema.py:65`、
 `backend/src/speechnexus_backend/speech/infrastructure/job_schema.py:94`），不属于 Job
-writer 的必需面（`backend/src/speechnexus_backend/job_runtime.py:126` 把它们列为
+writer 的必需面（`backend/src/speechnexus_backend/runtimes/job_runtime.py:126` 把它们列为
 optional）：不重跑时 writer 照常启动，只有删除路由整体回
 `503 deletion_plans_not_configured` / `503 deletion_not_configured`
 （`backend/src/speechnexus_backend/speech/interfaces/http/deletion_errors.py:60`、
@@ -409,7 +409,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 | `SPEECHNEXUS_ADMISSION_WATCH_TRANSACTION_TIMEOUT_SECONDS` | `3` |
 
 核实：**读代码 + 文档**。键名在 `deploy/compose.env.example` 与 `deploy/compose.yaml` 的
-`admission-watch` 服务里逐个对上，代码侧读 `backend/src/speechnexus_backend/admission_watch_runtime.py`。
+`admission-watch` 服务里逐个对上，代码侧读 `backend/src/speechnexus_backend/runtimes/admission_watch_runtime.py`。
 **未实测**：该 profile 在真实部署上的行为（间隔、告警阈值在负载下的实际手感）没有跑过。
 
 ### 本次变动的授权函数

@@ -36,10 +36,10 @@ from tests.support.binding_examples import binding_request
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.binding_list_runtime import READABLE, BindingListRuntime
-from speechnexus_backend.publish_binding import publish_binding
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.ops.publish_binding import publish_binding
+from speechnexus_backend.runtimes.binding_list_runtime import READABLE, BindingListRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.binding_publication import BindingPublishIntent
 from speechnexus_backend.speech.application.binding_summaries import BindingSummaryService
 from speechnexus_backend.speech.application.readiness import ReadinessService

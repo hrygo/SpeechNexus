@@ -92,7 +92,7 @@ def test_every_table_a_literalised_module_names_is_a_schema_constant(module: str
 def test_the_startup_read_probes_name_only_schema_tables() -> None:
     """启动探针是一条静态语句:它列的每个关系都必须来自 schema 常量或 DDL。"""
 
-    from speechnexus_backend import admission_watch_runtime, job_cancellation_runtime
+    from speechnexus_backend.runtimes import admission_watch_runtime, job_cancellation_runtime
 
     for statement in (
         admission_watch_runtime.READ_PROBE,

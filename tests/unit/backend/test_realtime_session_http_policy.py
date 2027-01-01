@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import httpx
 import pytest
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.realtime_public_stream import RealtimePublicStream
 from speechnexus_backend.speech.application.realtime_sessions import RealtimeSessions
 from speechnexus_backend.speech.domain.realtime_sessions import (

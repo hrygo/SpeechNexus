@@ -6,8 +6,8 @@ from unittest.mock import Mock
 import psycopg
 import pytest
 
-from speechnexus_backend.binding_disable_worker import _verify_no_role_switch
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechConnection
+from speechnexus_backend.workers.binding_disable_worker import _verify_no_role_switch
 
 
 @pytest.mark.parametrize("version", [None, {"version": 150000}])

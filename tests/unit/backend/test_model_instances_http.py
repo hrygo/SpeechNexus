@@ -14,8 +14,8 @@ from typing import Any, cast
 import pytest
 from fastapi.testclient import TestClient
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.model_instances import ModelInstanceService
 from speechnexus_backend.speech.domain.model_instances import (
     InstancePosition,

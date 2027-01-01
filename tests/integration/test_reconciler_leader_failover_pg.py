@@ -58,7 +58,7 @@ from psycopg.rows import dict_row
 from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops.engine_registration import (
     EngineProbe,
     RegistrationSpec,
     register_engine,

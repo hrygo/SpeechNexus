@@ -6,8 +6,8 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import AnyHttpUrl, SecretStr
 from speechnexus_contracts.contract_digest import CONTRACT_DIGEST
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.readiness import ReadinessService
 from speechnexus_backend.speech.interfaces.http.version_identity import PATH
 from tests.fake.readiness import StaticProbe

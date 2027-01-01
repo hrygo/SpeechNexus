@@ -5,11 +5,11 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.qualification_probe_authorizer import (
+from speechnexus_backend.ops.qualification_probe_authorizer import (
     ProbeAuthorizationError,
     require_live_gateway_policy,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 
 
 def test_live_policy_and_identity_must_match(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -41,7 +41,7 @@ def test_live_policy_and_identity_must_match(monkeypatch: pytest.MonkeyPatch) ->
             pass
 
     monkeypatch.setattr(
-        "speechnexus_backend.qualification_probe_authorizer.GatewayExecutionClient.from_settings",
+        "speechnexus_backend.ops.qualification_probe_authorizer.GatewayExecutionClient.from_settings",
         lambda _: Client(),
     )
     settings = Settings.model_construct()

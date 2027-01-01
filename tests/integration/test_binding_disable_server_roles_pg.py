@@ -12,11 +12,11 @@ from tests.integration.test_production_leases import LeaseDatabase
 from tests.integration.test_zero_dispatch_release_pg import lease as lease
 from tests.integration.test_zero_dispatch_worker_pg import settings, settlement_role
 
-from speechnexus_backend import binding_disable_worker as worker
 from speechnexus_backend.speech.infrastructure.binding_disable_targets_schema import (
     disable_coordinator_grants,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool, speech_pool
+from speechnexus_backend.workers import binding_disable_worker as worker
 
 pytestmark = pytest.mark.integration
 SERVER_ROLES = ("pg_read_server_files", "pg_write_server_files", "pg_execute_server_program")

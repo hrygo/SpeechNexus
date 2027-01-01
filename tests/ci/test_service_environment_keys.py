@@ -130,7 +130,7 @@ class RefusalSafetyTest(unittest.TestCase):
             unowned,
             set(),
             "the API would refuse these keys even though another entrypoint consumes them; "
-            "register a plane in speechnexus_backend.environment.PLANES",
+            "register a plane in speechnexus_backend.runtimes.environment.PLANES",
         )
 
     def test_a_narrow_surface_never_sees_another_surfaces_key(self) -> None:

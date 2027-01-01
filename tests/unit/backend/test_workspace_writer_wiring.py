@@ -26,8 +26,8 @@ import yaml
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
-import speechnexus_backend.app as app_module
-from speechnexus_backend.settings import Settings
+import speechnexus_backend.composition.app as app_module
+from speechnexus_backend.runtimes.settings import Settings
 from tests.unit.backend.test_health import _settings
 
 ROOT = Path(__file__).resolve().parents[3]

@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from tests.integration.test_tts_factory_pg import factory_client
 from tests.unit.backend.test_health import _settings
 from tests.unit.backend.test_speech_http import REQUEST, Synthesizer, mp3, pcm, service, wav

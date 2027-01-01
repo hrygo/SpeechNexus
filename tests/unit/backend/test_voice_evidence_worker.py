@@ -19,7 +19,7 @@ from speechnexus_backend.speech.application.voice_evidence_recording import (
 from speechnexus_backend.speech.domain.voice_capability_evidence import VoiceCapabilityEvidence
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechConnection, SpeechPool
 from speechnexus_backend.speech.infrastructure.voice_publication_schema import EVIDENCE_TABLE
-from speechnexus_backend.voice_evidence_worker import (
+from speechnexus_backend.workers.voice_evidence_worker import (
     _RECORDER_TABLES,
     VoiceEvidenceWorkerSettings,
     _log_batch,
@@ -320,19 +320,19 @@ def test_worker_checks_login_and_effective_identity_once_each(
 ) -> None:
     calls: list[tuple[str, str]] = []
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker._verify_no_role_switch",
+        "speechnexus_backend.workers.voice_evidence_worker._verify_no_role_switch",
         lambda connection, label: None,
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker._verify_restricted_role",
+        "speechnexus_backend.workers.voice_evidence_worker._verify_restricted_role",
         lambda connection, role, schema: calls.append(("restricted", role)),
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker._verify_columns",
+        "speechnexus_backend.workers.voice_evidence_worker._verify_columns",
         lambda connection, role, schema: calls.append(("columns", role)),
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker._verify_foreign_schema",
+        "speechnexus_backend.workers.voice_evidence_worker._verify_foreign_schema",
         lambda connection, role, schema: calls.append(("foreign", role)),
     )
     pool = _Pool(
@@ -352,15 +352,15 @@ def test_worker_checks_login_and_effective_identity_once_each(
 def test_runtime_opens_and_closes_owned_resources(monkeypatch: pytest.MonkeyPatch) -> None:
     pool = _Pool(_Connection())
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker.speech_pool",
+        "speechnexus_backend.workers.voice_evidence_worker.speech_pool",
         lambda *args, **kwargs: pool,
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker.MinioArtifactObjects",
+        "speechnexus_backend.workers.voice_evidence_worker.MinioArtifactObjects",
         lambda *args: type("Objects", (), {"close": lambda self: None})(),
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker._verify_recorder_worker",
+        "speechnexus_backend.workers.voice_evidence_worker._verify_recorder_worker",
         lambda pool, schema: None,
     )
     runtime = _WorkerRuntime(_settings(monkeypatch))
@@ -377,18 +377,20 @@ def test_runtime_turns_a_rejected_startup_into_one_stable_error(
 ) -> None:
     pool = _Pool(_Connection())
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker.speech_pool",
+        "speechnexus_backend.workers.voice_evidence_worker.speech_pool",
         lambda *args, **kwargs: pool,
     )
     monkeypatch.setattr(
-        "speechnexus_backend.voice_evidence_worker.MinioArtifactObjects",
+        "speechnexus_backend.workers.voice_evidence_worker.MinioArtifactObjects",
         lambda *args: type("Objects", (), {"close": lambda self: None})(),
     )
 
     def reject(pool: object, schema: str) -> None:
         raise RuntimeError("privileges do not match")
 
-    monkeypatch.setattr("speechnexus_backend.voice_evidence_worker._verify_recorder_worker", reject)
+    monkeypatch.setattr(
+        "speechnexus_backend.workers.voice_evidence_worker._verify_recorder_worker", reject
+    )
     with pytest.raises(ValueError, match="startup rejected"):
         _WorkerRuntime(_settings(monkeypatch)).open()
     assert pool.closed

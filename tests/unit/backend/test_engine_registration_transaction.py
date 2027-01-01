@@ -17,8 +17,8 @@ from typing import Any, cast
 
 import pytest
 
-from speechnexus_backend import engine_registration as registration
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops import engine_registration as registration
+from speechnexus_backend.ops.engine_registration import (
     EXIT_CONFLICT,
     EXIT_UNAVAILABLE,
     EngineProbe,

@@ -11,7 +11,7 @@ from httpx import ASGITransport, AsyncClient
 from pydantic import ValidationError
 from speechnexus_contracts.profile_http import validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.domain.profile_drafts import ProfileDraft, ProfileDraftResult
 from speechnexus_backend.speech.interfaces.http.profile_errors import CREATE, READ
 from speechnexus_backend.speech.interfaces.http.profile_ingress import CREATE_PATH, ProfileIngress
@@ -284,7 +284,7 @@ async def test_complete_cancelled_request_holds_receive_permit_until_handler_qui
 
 
 def test_opt_in_writer_settings_are_secret_and_bounded() -> None:
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.runtimes.settings import Settings
 
     base = _settings().model_dump()
     assert (
@@ -307,7 +307,7 @@ def test_writer_role_and_private_diagnostics_are_explicit() -> None:
 
     from pydantic import SecretStr
 
-    from speechnexus_backend.profile_runtime import ProfileRuntime, _PoolDiagnostics
+    from speechnexus_backend.runtimes.profile_runtime import ProfileRuntime, _PoolDiagnostics
 
     with pytest.raises(ValueError, match="explicit API profile writer identity"):
         ProfileRuntime(_settings())

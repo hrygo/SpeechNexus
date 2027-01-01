@@ -39,12 +39,12 @@ from tests.integration.test_realtime_session_admission_pg import (
 )
 from tests.unit.gateway.test_vllm_asr import response_bytes
 
-from speechnexus_backend.lease_reconciler import main as run_lease_reconciler
 from speechnexus_backend.speech.application.realtime_session_cleanup import RealtimeSessionCleanup
 from speechnexus_backend.speech.domain.leases import QuarantineLease
 from speechnexus_backend.speech.infrastructure.realtime_sessions_postgres import (
     PostgresRealtimeSessions,
 )
+from speechnexus_backend.workers.lease_reconciler import main as run_lease_reconciler
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.realtime_asr_closure import RealtimeAsrClosureService
 from speechnexus_gateway.application.realtime_asr_processing import (

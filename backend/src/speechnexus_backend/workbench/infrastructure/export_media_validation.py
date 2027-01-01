@@ -5,11 +5,15 @@ not a fixed unit/revision manifest or perceptual quality. Recognizable WAV/MP3
 markers in metadata are rejected, without claiming general hidden-content
 detection. Deadlines are cooperative: a native codec call must return before
 cancellation can join the thread and finish.
+
+PyAV (`av`) is loaded lazily at validation time so `runtime-control` containers
+without the `media` extra can import workbench modules without pulling FFmpeg/PyAV.
 """
 
 from __future__ import annotations
 
 import asyncio
+import importlib
 import math
 import stat
 import struct
@@ -19,14 +23,17 @@ import zipfile
 from dataclasses import dataclass
 from fractions import Fraction
 from io import BytesIO
-
-import av
+from typing import Any
 
 from speechnexus_backend.workbench.application.export_worker import ProducedExport
 from speechnexus_backend.workbench.domain.exports import ExportJob
 
 _CHUNK_BYTES = 64 * 1024
 _MEDIA_TYPES = {"wav": "audio/wav", "mp3": "audio/mpeg", "zip": "application/zip"}
+
+
+def _load_av() -> Any:
+    return importlib.import_module("av")
 
 
 class ExportMediaValidationError(ValueError):
@@ -92,6 +99,7 @@ class ExportMediaValidator:
         self._limits = limits
 
     async def validate_export(self, job: ExportJob, produced: ProducedExport) -> None:
+        _load_av()
         stopped = threading.Event()
         budget = _Budget(self._limits, stopped, time.monotonic() + self._limits.timeout_seconds)
         task = asyncio.create_task(asyncio.to_thread(self._validate, job, produced, budget))
@@ -135,8 +143,9 @@ class ExportMediaValidator:
             or len(produced.content) > self._limits.max_output_bytes
         ):
             raise ExportMediaValidationError
+        av_mod = _load_av()
         # Capture decoder diagnostics locally; no audio-derived text is logged.
-        with av.logging.Capture(local=True):
+        with av_mod.logging.Capture(local=True):
             if job.format == "zip":
                 self._validate_archive(produced.content, job.progress_total, budget)
             else:
@@ -147,7 +156,10 @@ class ExportMediaValidator:
         budget.check()
         if audio_format == "wav":
             self._check_wave(content, budget)
-        with av.open(_CheckedBytesIO(content, budget), mode="r", format=audio_format) as container:
+        av_mod = _load_av()
+        with av_mod.open(
+            _CheckedBytesIO(content, budget), mode="r", format=audio_format
+        ) as container:
             if len(container.streams) != 1 or container.streams[0].type != "audio":
                 raise ExportMediaValidationError
             stream = container.streams.audio[0]
@@ -160,7 +172,7 @@ class ExportMediaValidator:
                     raise ExportMediaValidationError
                 for frame in packet.decode():
                     budget.check()
-                    if not isinstance(frame, av.AudioFrame) or frame.sample_rate <= 0:
+                    if not isinstance(frame, av_mod.AudioFrame) or frame.sample_rate <= 0:
                         raise ExportMediaValidationError
                     samples += frame.samples
                     budget.audio_seconds += Fraction(frame.samples, frame.sample_rate)

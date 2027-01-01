@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import re
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 
 TEMPLATE = (
     __import__("pathlib").Path(__file__).resolve().parents[3]

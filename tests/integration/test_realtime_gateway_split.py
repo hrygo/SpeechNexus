@@ -73,7 +73,7 @@ from websockets.exceptions import ConnectionClosedOK
 from websockets.sync.client import connect
 from websockets.typing import Origin
 
-from speechnexus_backend.app import create_app as create_speech_api_app
+from speechnexus_backend.composition.app import create_app as create_speech_api_app
 from speechnexus_backend.composition.realtime_gateway import (
     create_app as create_realtime_gateway_app,
 )
@@ -85,7 +85,7 @@ from speechnexus_backend.runtimes.batch_privilege_verifier import (
     TableGrantSpec,
     load_role_grants_manifest,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.gateway_lane_catalog import GatewayLaneCatalog
 from speechnexus_backend.speech.infrastructure.realtime_session_grants import (
     realtime_session_grants,
@@ -332,7 +332,7 @@ def test_gateway_lane_catalog_origin_safety_and_process_role_routing(tmp_path: P
     assert (
         resolve_app_factory("api")
         == resolve_app_factory("speech-api")
-        == "speechnexus_backend.transcription_runtime:create_app_from_env"
+        == "speechnexus_backend.composition.transcription_runtime:create_app_from_env"
     )
     assert (
         resolve_app_factory("realtime-gateway")

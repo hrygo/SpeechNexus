@@ -470,7 +470,7 @@ def test_voice_publications_wrapper_revalidates_body() -> None:
 
 
 def test_recorder_cli_success_and_failures(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> None:
-    import speechnexus_backend.record_voice_capability_evidence as cli
+    import speechnexus_backend.ops.record_voice_capability_evidence as cli
 
     report_file = tmp_path / "report.json"
     report_file.write_bytes(_report())

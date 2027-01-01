@@ -9,9 +9,12 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import SecretStr
 
-from speechnexus_backend.runtime_delivery_worker import RuntimeDeliverySettings, run_delivery
 from speechnexus_backend.speech.application.runtime_delivery import RuntimeDeliveryService
 from speechnexus_backend.speech.domain.runtime_delivery import DeliveryBatch
+from speechnexus_backend.workers.runtime_delivery_worker import (
+    RuntimeDeliverySettings,
+    run_delivery,
+)
 from tests.unit.test_runtime_delivery import CANDIDATE, CLAIM, setup
 
 

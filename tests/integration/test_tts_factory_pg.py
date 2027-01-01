@@ -37,8 +37,8 @@ from tests.integration.test_tts_durable_pg import database as database
 from tests.unit.backend.test_health import _settings
 from tests.unit.backend.test_transcription_recipe import _document
 
-from speechnexus_backend import app as backend_app
-from speechnexus_backend import speech_runtime, transcription_runtime
+from speechnexus_backend.composition import app as backend_app
+from speechnexus_backend.composition import speech_runtime, transcription_runtime
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
     GatewayRejectedError,
@@ -751,7 +751,7 @@ async def test_factory_http_uses_real_postgres_qualification_and_admission(
         assert revoked.json()["error"]["code"] == "voice_not_found"
 
         # Rebuild the supported recovery entry after revocation without a recipe or catalog.
-        from speechnexus_backend import recover_tts
+        from speechnexus_backend.ops import recover_tts
 
         monkeypatch.setattr(recover_tts, "GatewayExecutionClient", lambda **kwargs: gateway)
         monkeypatch.setattr(recover_tts, "MinioExecutionResultObjects", lambda **kwargs: Results())

@@ -28,10 +28,10 @@ from tests.support.portable_pg import connect_kwargs as portable_connect_kwargs
 from tests.support.profile_evidence import publication_evidence
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend import binding_runtime as runtime_module
-from speechnexus_backend.app import create_app
-from speechnexus_backend.binding_runtime import BindingRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes import binding_runtime as runtime_module
+from speechnexus_backend.runtimes.binding_runtime import BindingRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.configuration import document_digest
 from speechnexus_backend.speech.infrastructure.binding_draft_schema import binding_draft_grants
 from speechnexus_backend.speech.infrastructure.binding_publication_evidence_schema import (
@@ -352,7 +352,7 @@ def test_pool_constructor_failure_and_partial_lifespan_failure_cleanup(
     assert pool is not None and pool.closed
     assert runtime.provider is None and list(logger.filters) == before
     # A later owned runtime's startup failure must close the already opened binding pool.
-    import speechnexus_backend.app as app_module
+    import speechnexus_backend.composition.app as app_module
 
     class FailedAssets:
         service, workspaces = object(), object()

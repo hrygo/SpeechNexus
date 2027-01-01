@@ -23,7 +23,7 @@ from speechnexus_contracts.execution_stream_models import (
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosedOK, WebSocketException
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.realtime_public_stream import (
     RealtimeExecutionLanes,
     RealtimeOutputPcm,

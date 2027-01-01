@@ -119,6 +119,9 @@ EXTRA_UNITS: dict[str, str] = {
     "bridge": "the two hosts have no managed private network; the tunnel lives in a k8s Pod",
     "node-controller": "runs beside the docker daemon it manages, as in the reference topology",
     "engine": "started by the controller from an approved template, not by Compose",
+    "realtime-gateway": (
+        "dedicated /v1/realtime WebSocket gateway isolated from speech-api (WS-2 S3.1)"
+    ),
 }
 
 

@@ -22,6 +22,8 @@ from speechnexus_backend.workbench.infrastructure.deletion_schema import (
 )
 from speechnexus_backend.workbench.infrastructure.exports_schema import (
     exports_migration_sql,
+    exports_upgrade_v12_add_columns_sql,
+    exports_upgrade_v12_finalize_sql,
     grant_exports_runtime_sql,
 )
 from speechnexus_backend.workbench.infrastructure.meetings_schema import (
@@ -55,7 +57,8 @@ from speechnexus_backend.workbench.infrastructure.version_schema import (
 )
 from speechnexus_portable_sql.vendor import sql
 
-SCHEMA_REVISION = 12
+PREVIOUS_SCHEMA_REVISION = 12
+SCHEMA_REVISION = 13
 TABLES = frozenset(
     {
         "projects",
@@ -168,3 +171,18 @@ def runtime_grants_sql(schema: str, role: str) -> sql.Composed:
             ),
         )
     )
+
+
+def upgrade_v12_add_columns_sql(schema: str) -> sql.Composed:
+    """Owner-only controlled expansion of export_jobs from revision 12 to 13."""
+    _namespace(schema)
+    return exports_upgrade_v12_add_columns_sql(schema)
+
+
+def upgrade_v12_finalize_sql(schema: str) -> sql.Composed:
+    """Finalize NOT NULL / bounds on export_jobs.bucket_no and advance revision to 13."""
+    target = _namespace(schema)
+    stamp = sql.SQL(
+        "UPDATE {s}.runtime_schema_revision SET revision = {revision} WHERE singleton"
+    ).format(s=target, revision=sql.Literal(SCHEMA_REVISION))
+    return sql.SQL(";\n").join((exports_upgrade_v12_finalize_sql(schema), stamp))

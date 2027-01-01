@@ -376,9 +376,15 @@ class FileTtsRenderTests(unittest.TestCase):
         ws, web = ingress["rules"][0]["http"]["paths"]
         self.assertEqual(
             (ws["path"], ws["pathType"], ws["backend"]["service"]["name"]),
-            ("/v1/realtime", "Exact", "api"),
+            ("/v1/realtime", "Exact", "realtime-gateway"),
         )
         self.assertEqual((web["path"], web["backend"]["service"]["name"]), ("/", "workbench"))
+        rt_gw = self.rendered("realtime-gateway-env")
+        self.assertEqual(rt_gw["SPEECHNEXUS_PROCESS_ROLE"], "realtime-gateway")
+        self.assertEqual(
+            rt_gw["SPEECHNEXUS_REALTIME_DEPLOYMENT_ID"],
+            api["SPEECHNEXUS_REALTIME_DEPLOYMENT_ID"],
+        )
 
     def test_realtime_external_proxy_uses_the_existing_tls_origin_without_an_ingress(self) -> None:
         origin = "https://192.0.2.20:18481"
@@ -443,7 +449,7 @@ class FileTtsRenderTests(unittest.TestCase):
         path = self.write_gateway_routes()
         self.render()
         cleanup_secret = "realtime-session-cleanup-env"
-        recipients = {"api-env", cleanup_secret}
+        recipients = {"api-env", "realtime-gateway-env", cleanup_secret}
         flag = f"--from-file={REALTIME_GATEWAY_ROUTES_KEY}={path}"
         self.assertEqual({args[6] for args in self.kubectl_calls if flag in args}, recipients)
         actual_recipients = set()
@@ -845,6 +851,14 @@ class GatewayOriginTests(unittest.TestCase):
         # the units that must reach the gateway should be paying that price.
         pod = deployment_text(ROOT / "deploy/cluster/app-plane/workbench.yaml", "workbench-api")
         self.assertNotIn("hostNetwork", pod)
+        worker_pod = deployment_text(
+            ROOT / "deploy/cluster/app-plane/workbench.yaml", "workbench-worker"
+        )
+        self.assertNotIn("hostNetwork", worker_pod)
+        rt_pod = deployment_text(
+            ROOT / "deploy/cluster/app-plane/realtime-gateway.yaml", "realtime-gateway"
+        )
+        self.assertNotIn("hostNetwork", rt_pod)
 
 
 _FIXED_SECRET_SCHEMAS: dict[str, frozenset[str]] = {
@@ -875,6 +889,7 @@ _PRIVATE_CONFIG_KEYS: frozenset[str] = frozenset(
         "realtime-tts-recipe.json",
         "realtime-duplex-recipe.json",
         "realtime-gateway-ca.pem",
+        "gateway-lane-catalog.json",
     }
 )
 
@@ -891,6 +906,7 @@ _NARROW_SURFACE_SECRETS: dict[str, tuple[str, frozenset[str]]] = {
 _BACKEND_ENV_SECRETS: frozenset[str] = frozenset(
     {
         "api-env",
+        "realtime-gateway-env",
         "artifact-retention-env",
         "readiness-env",
         "runtime-check-env",
@@ -989,6 +1005,7 @@ class SecretKeySchemaConformanceTests(FileTtsRenderTests):
         probe_dsn = CLUSTER_PG.replace("speechnexus:pw@", "sn_cancel_probe:pw@")
         with self.env_file.open("a") as handle:
             handle.write("SPEECHNEXUS_API_MUX_ROLE_PASSWORD=mux-synthetic\n")
+            handle.write("SPEECHNEXUS_REALTIME_MUX_ROLE_PASSWORD=rt-mux-synthetic\n")
             handle.write("SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD=rec-mux-synthetic\n")
             handle.write("SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD=role-admin-synthetic\n")
             handle.write("SPEECHNEXUS_DB_POOL_MODE=multiplexed\n")
@@ -1018,6 +1035,7 @@ class SecretKeySchemaConformanceTests(FileTtsRenderTests):
                 "role-admin-credentials",
                 "reconciler-env",
                 "api-env",
+                "realtime-gateway-env",
                 "dispatch-env",
                 "lease-reconciler-env",
                 "job-cancellation-env",

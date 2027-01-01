@@ -27,6 +27,7 @@ NAMESPACE = "speechnexus"
 CONFIGMAP = "web-upstreams"
 SERVICES = {
     "WEB_SPEECH_UPSTREAM": ("api", 8000),
+    "WEB_REALTIME_UPSTREAM": ("realtime-gateway", 8000),
     "WEB_WORKBENCH_UPSTREAM": ("workbench-api", 8000),
 }
 

@@ -39,6 +39,10 @@ spec:
               value: speechnexus-results
             - name: SPEECHNEXUS_EXECUTION_RESULT_BUCKET
               value: speechnexus-results
+            - name: MINIO_STAGING_EXPORTS_PREFIX
+              value: staging/exports/
+            - name: MINIO_STAGING_EXPORTS_TTL_HOURS
+              value: "72"
           resources:
             requests:
               cpu: 50m

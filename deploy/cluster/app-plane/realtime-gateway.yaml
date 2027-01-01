@@ -1,0 +1,124 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: realtime-gateway
+  namespace: speechnexus
+spec:
+  selector:
+    app: realtime-gateway
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: realtime-gateway
+  namespace: speechnexus
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: realtime-gateway
+  template:
+    metadata:
+      labels:
+        app: realtime-gateway
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsUser: 10001
+        runAsGroup: 10001
+        runAsNonRoot: true
+        fsGroup: 10001
+      initContainers:
+        - name: stage-recipes
+          image: ${PYTHON_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -e
+              for input in /src/realtime-*; do
+                if [ -f "$input" ]; then
+                  install -m 0400 "$input" /run/speechnexus-private/
+                fi
+              done
+              if [ -f /src/gateway-lane-catalog.json ]; then
+                install -m 0400 /src/gateway-lane-catalog.json /run/speechnexus-private/
+              fi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: private-config
+              mountPath: /src
+              readOnly: true
+            - name: private-recipes
+              mountPath: /run/speechnexus-private
+      containers:
+        - name: realtime-gateway
+          image: ${PYTHON_IMAGE}
+          command: ["speechnexus-api"]
+          env:
+            - name: SPEECHNEXUS_PROCESS_ROLE
+              value: realtime-gateway
+            - name: SPEECHNEXUS_DB_POOL_MODE
+              value: multiplexed
+          envFrom:
+            - secretRef:
+                name: realtime-gateway-env
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8000
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 4
+          resources:
+            requests:
+              cpu: 250m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 768Mi
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: private-recipes
+              mountPath: /run/speechnexus-private
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: private-config
+          secret:
+            secretName: private-config
+            defaultMode: 0440
+        - name: private-recipes
+          emptyDir:
+            medium: Memory
+            sizeLimit: 4Mi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi

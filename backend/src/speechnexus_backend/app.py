@@ -61,6 +61,9 @@ from speechnexus_backend.speech.application.binding_publication import (
 from speechnexus_backend.speech.application.binding_summaries import BindingSummaryService
 from speechnexus_backend.speech.application.capability_snapshot import CapabilityPolicy
 from speechnexus_backend.speech.application.deletions import DeletionPlanner, SpeechDeletions
+from speechnexus_backend.speech.application.gateway_lane_catalog import (
+    GATEWAY_LANE_CATALOG_KEY,
+)
 from speechnexus_backend.speech.application.job_cancellation import (
     CancellationCapacity,
     JobCancellationService,
@@ -91,7 +94,10 @@ from speechnexus_backend.speech.application.voice_publications import VoicePubli
 from speechnexus_backend.speech.application.voice_retirements import VoiceRetirements
 from speechnexus_backend.speech.application.workspaces import WorkspaceService
 from speechnexus_backend.speech.domain.assets import AssetError, AssetPolicy
-from speechnexus_backend.speech.domain.gateway_origin import gateway_origin
+from speechnexus_backend.speech.domain.gateway_origin import (
+    gateway_origin,
+    require_safe_gateway_origin,
+)
 from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 from speechnexus_backend.speech.domain.job_prerequisites import WRITER_DSN
 from speechnexus_backend.speech.infrastructure.artifacts_minio import (
@@ -432,6 +438,7 @@ def _build_readiness(
 def _realtime_gateway_connection(
     settings: Settings, targets: tuple[tuple[str, str], ...]
 ) -> tuple[tuple[RealtimeGatewayRoute, ...], ssl.SSLContext]:
+    catalog = settings.load_gateway_lane_catalog()
     if settings.realtime_gateway_routes is not None:
         if settings.realtime_gateway_base_url is not None:
             raise ValueError(
@@ -445,6 +452,63 @@ def _realtime_gateway_connection(
                 f"{GATEWAY_ROUTES_KEY} missing approved Gateway placements: {placements}"
             )
         return routes, realtime_gateway_tls(settings.realtime_gateway_ca_file)
+
+    if catalog is not None and catalog.realtime_stream is not None:
+        rt_lane = catalog.realtime_stream
+        if rt_lane.routes:
+            built_routes: list[RealtimeGatewayRoute] = []
+            for spec in rt_lane.routes:
+                cred = spec.credential or settings.execution_gateway_component_credential
+                if cred is None:
+                    raise ValueError(
+                        "Realtime catalog route requires credential or "
+                        "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
+                    )
+                canonical = require_safe_gateway_origin(
+                    spec.origin,
+                    allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
+                    label=f"{GATEWAY_LANE_CATALOG_KEY} realtime_stream",
+                )
+                built_routes.append(
+                    RealtimeGatewayRoute(
+                        gateway_id=spec.gateway_id,
+                        host_node_id=spec.host_node_id,
+                        origin=canonical,
+                        credential=cred,
+                    )
+                )
+            missing = sorted(set(targets).difference(r.placement for r in built_routes))
+            if missing:
+                placements = ", ".join(f"{gateway}@{host}" for gateway, host in missing)
+                raise ValueError(
+                    f"{GATEWAY_LANE_CATALOG_KEY} missing approved Gateway placements: {placements}"
+                )
+            return tuple(built_routes), realtime_gateway_tls(settings.realtime_gateway_ca_file)
+        if len(targets) != 1:
+            raise ValueError(
+                f"Multiple approved realtime Gateway placements require {GATEWAY_ROUTES_KEY}"
+            )
+        assert rt_lane.origin is not None
+        credential = settings.execution_gateway_component_credential
+        if credential is None:
+            raise ValueError("Realtime requires SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL")
+        canonical = require_safe_gateway_origin(
+            rt_lane.origin,
+            allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
+            label=f"{GATEWAY_LANE_CATALOG_KEY} realtime_stream",
+        )
+        [(gateway_id, host_node_id)] = targets
+        return (
+            (
+                RealtimeGatewayRoute(
+                    gateway_id=gateway_id,
+                    host_node_id=host_node_id,
+                    origin=canonical,
+                    credential=credential,
+                ),
+            ),
+            realtime_gateway_tls(settings.realtime_gateway_ca_file),
+        )
 
     if len(targets) != 1:
         raise ValueError(
@@ -487,15 +551,16 @@ async def _open_realtime_gateway(
             "execution_gateway_component_credential": route.credential,
         }
     )
+    ssl_ctx = tls if route.origin.startswith("https:" + "//") else None
     gateway = await resources.enter_async_context(
-        GatewayExecutionClient.from_settings(endpoint_settings, ssl_context=tls)
+        GatewayExecutionClient.from_settings(endpoint_settings, ssl_context=ssl_ctx)
     )
     return GatewayRealtimeStreamClient.from_settings(
         endpoint_settings,
         gateway=gateway,
         gateway_id=route.gateway_id,
         host_node_id=route.host_node_id,
-        ssl_context=tls,
+        ssl_context=ssl_ctx,
         peer_clients=peer_clients,
     )
 
@@ -541,9 +606,15 @@ def create_app(
     resolved_settings = settings or Settings()
     if resolved_settings.process_role != "api" and (
         resolved_settings.api_mux_database_url is not None
+        or resolved_settings.realtime_mux_database_url is not None
         or resolved_settings.time_probe_database_url is not None
     ):
         raise ValueError("Configure an explicit API multiplexed carrier identity")
+    if resolved_settings.realtime_mux_database_url is not None:
+        raise ValueError(
+            "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL is only consumed by "
+            "SPEECHNEXUS_PROCESS_ROLE=realtime-gateway"
+        )
     is_mux = resolved_settings.db_pool_mode == "multiplexed"
     _refuse_job_companion_database_without_writer(resolved_settings)
     require_realtime_api_role(resolved_settings)
@@ -607,7 +678,7 @@ def create_app(
                 realtime_runtime._recipes, max_command_bytes=max_rt_cmd_bytes
             ),
             max_command_bytes=max_rt_cmd_bytes,
-            shared_tts_slot=resolved_settings.speech_shared_tts_slot_enabled,
+            shared_tts_slot=resolved_settings.effective_speech_shared_tts_slot_enabled,
         )
         mux_realtime_sessions = RealtimeSessions(
             mux_realtime_store,

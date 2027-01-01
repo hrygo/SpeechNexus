@@ -72,6 +72,9 @@ spec:
           # The reference service runs this gate as its entrypoint; there is no
           # console script for the workbench API.
           command: ["python", "/opt/speechnexus/workbench-startup-gate.py"]
+          env:
+            - name: SPEECHNEXUS_WORKBENCH_EMBEDDED_WORKERS
+              value: "false"
           envFrom:
             - secretRef:
                 name: workbench-api-env
@@ -136,3 +139,55 @@ spec:
     - name: http
       port: 8000
       targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: workbench-worker
+  namespace: speechnexus
+  labels:
+    app: workbench-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: workbench-worker
+  template:
+    metadata:
+      labels:
+        app: workbench-worker
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: workbench-worker
+          image: ${PYTHON_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["speechnexus-workbench-worker"]
+          envFrom:
+            - secretRef:
+                name: workbench-api-env
+          resources:
+            requests:
+              cpu: 100m
+              memory: 192Mi
+            limits:
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi

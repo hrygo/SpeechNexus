@@ -227,6 +227,7 @@ class PostgresRealtimeSessions:
         max_command_bytes: int = 65_536,
         qualification_probe: RealtimeQualificationProbe | None = None,
         shared_tts_slot: bool = False,
+        read_pool: SpeechPool | None = None,
     ) -> None:
         if isinstance(timeout_seconds, bool) or not 0 < timeout_seconds <= 30:
             raise ValueError("Realtime session transactions require a bounded timeout")
@@ -246,6 +247,7 @@ class PostgresRealtimeSessions:
                 identifier(value)
             digest(qualification_probe.create_key_digest)
         self._pool = pool
+        self._read_pool = read_pool
         self._resolve = resolve
         self._check_workspace = check_workspace
         self._timeout = timeout_seconds
@@ -277,8 +279,9 @@ class PostgresRealtimeSessions:
 
     @contextmanager
     def _transaction(self, *, write: bool, snapshot: bool = False) -> Iterator[SpeechConnection]:
+        active_pool = self._pool if (write or self._read_pool is None) else self._read_pool
         try:
-            with self._pool.connection(timeout=self._timeout) as connection:
+            with active_pool.connection(timeout=self._timeout) as connection:
                 if not write:
                     connection.execute(
                         "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY"

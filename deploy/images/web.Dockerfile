@@ -53,7 +53,7 @@ RUN pnpm --filter "@speechnexus/${APP_NAME}" build \
 
 FROM ${NGINX_BASE_IMAGE}
 
-ENV NGINX_ENVSUBST_FILTER="^WEB_(SPEECH_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|WORKBENCH_HOST|DNS_RESOLVER)$"
+ENV NGINX_ENVSUBST_FILTER="^WEB_(SPEECH_UPSTREAM|REALTIME_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|REALTIME_HOST|WORKBENCH_HOST|DNS_RESOLVER)$"
 COPY deploy/web/nginx.conf /etc/nginx/templates/default.conf.template
 COPY deploy/web/19-configure-upstreams.envsh /docker-entrypoint.d/19-configure-upstreams.envsh
 COPY --from=build /workspace/web-dist /usr/share/nginx/html

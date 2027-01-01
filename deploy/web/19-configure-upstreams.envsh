@@ -20,6 +20,12 @@ validate_origin() {
 WEB_SPEECH_HOST=$(validate_origin "${WEB_SPEECH_UPSTREAM:-}") || {
     echo "invalid WEB_SPEECH_UPSTREAM" >&2; exit 1;
 }
+if [ -z "${WEB_REALTIME_UPSTREAM:-}" ]; then
+    WEB_REALTIME_UPSTREAM="${WEB_SPEECH_UPSTREAM}"
+fi
+WEB_REALTIME_HOST=$(validate_origin "${WEB_REALTIME_UPSTREAM}") || {
+    echo "invalid WEB_REALTIME_UPSTREAM" >&2; exit 1;
+}
 WEB_WORKBENCH_HOST=$(validate_origin "${WEB_WORKBENCH_UPSTREAM:-}") || {
     echo "invalid WEB_WORKBENCH_UPSTREAM" >&2; exit 1;
 }
@@ -31,4 +37,4 @@ printf '%s\n' "${WEB_DNS_RESOLVER:-}" | awk -F. '
   }
   END { if (!valid || NR != 1) exit 1 }
 ' || { echo "invalid WEB_DNS_RESOLVER" >&2; exit 1; }
-export WEB_SPEECH_HOST WEB_WORKBENCH_HOST
+export WEB_SPEECH_HOST WEB_REALTIME_UPSTREAM WEB_REALTIME_HOST WEB_WORKBENCH_HOST

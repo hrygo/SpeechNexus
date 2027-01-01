@@ -39,7 +39,6 @@
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/voice_capability_evidence_postgres.py": 1,
     "sql-string-building::backend/src/speechnexus_backend/speech/infrastructure/voice_catalogue_postgres.py": 4,
     "sql-string-building::backend/src/speechnexus_backend/workbench/infrastructure/postgres_assistant_turns.py": 1,
-    "sql-string-building::backend/src/speechnexus_backend/workbench/infrastructure/postgres_exports.py": 2,
     "sql-string-building::backend/src/speechnexus_backend/workbench/infrastructure/postgres_saved_assets.py": 1,
     "sql-string-building::backend/src/speechnexus_backend/workbench/runtime.py": 2,
     "sql-string-building::execution-gateway/src/speechnexus_gateway/infrastructure/cancellation_fence_sql.py": 1,

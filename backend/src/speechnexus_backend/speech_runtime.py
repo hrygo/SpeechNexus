@@ -163,6 +163,8 @@ def build_speech(
         _LOGGER.info("Synchronous speech disabled by SPEECHNEXUS_SPEECH_ENABLED=false")
         return None
     is_mux = settings.db_pool_mode == "multiplexed"
+    gateway_url = settings.file_tts_gateway_url
+    shared_tts_slot = settings.effective_speech_shared_tts_slot_enabled
     settlement_value = (
         settings.api_mux_database_url if is_mux else settings.speech_settlement_database_url
     )
@@ -170,7 +172,7 @@ def build_speech(
         ("SPEECHNEXUS_SPEECH_RECIPE_FILE", settings.speech_recipe_file),
         ("SPEECHNEXUS_SPEECH_DEFAULT_LANGUAGE", settings.speech_default_language),
         ("SPEECHNEXUS_SPEECH_SETTLEMENT_DATABASE_URL", settlement_value),
-        ("SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL", settings.execution_gateway_base_url),
+        ("SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL", gateway_url),
         (
             "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL",
             settings.execution_gateway_component_credential,
@@ -186,6 +188,7 @@ def build_speech(
         return None
     assert settings.speech_recipe_file is not None
     assert settings.speech_default_language is not None
+    assert gateway_url is not None
     assert settings.object_storage_access_key is not None
     assert settings.object_storage_secret_key is not None
     # The synchronous route presents the component credential twice (its own
@@ -193,7 +196,7 @@ def build_speech(
     # before the private recipe, the pool or the fact reader: a deployment that
     # cannot carry the credential fails at startup instead of serving 503s.
     require_safe_gateway_origin(
-        str(settings.execution_gateway_base_url),
+        str(gateway_url),
         allow_plaintext_origin=settings.execution_gateway_allow_plaintext_origin,
         label="Synchronous speech gateway",
     )
@@ -238,9 +241,9 @@ def build_speech(
                 require_coordination_keyed_lock_grants(
                     connection, settings.database_schema, subject="Synchronous speech"
                 )
-                if settings.speech_shared_tts_slot_enabled:
+                if shared_tts_slot:
                     require_tts_slot_queue(connection)
-        elif settings.speech_shared_tts_slot_enabled:
+        elif shared_tts_slot:
             with pool.connection(timeout=3) as connection:
                 require_tts_slot_queue(connection)
         facts = QualifiedPostgresSpeechFacts(
@@ -266,7 +269,7 @@ def build_speech(
                 "SPEECHNEXUS_DATABASE_SCHEMA": settings.database_schema,
                 "SPEECHNEXUS_TTS_GATEWAY_ID": binding.gateway_id,
                 "SPEECHNEXUS_TTS_HOST_NODE_ID": binding.target_node_id,
-                "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL": str(settings.execution_gateway_base_url),
+                "SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL": str(gateway_url),
                 "SPEECHNEXUS_EXECUTION_GATEWAY_ALLOW_PLAINTEXT_ORIGIN": (
                     settings.execution_gateway_allow_plaintext_origin
                 ),
@@ -289,7 +292,7 @@ def build_speech(
         cancellation = settlement.open()
         slot_queue = (
             PostgresTtsSlotQueue(pool, timeout_seconds=settings.speech_storage_timeout_seconds)
-            if settings.speech_shared_tts_slot_enabled
+            if shared_tts_slot
             else None
         )
 
@@ -328,7 +331,8 @@ def build_speech(
             secret_key=settings.object_storage_secret_key.get_secret_value(),
             max_bytes=settings.speech_max_payload_bytes,
         )
-        gateway = GatewayExecutionClient.from_settings(settings)
+        gateway_settings = settings.model_copy(update={"execution_gateway_base_url": gateway_url})
+        gateway = GatewayExecutionClient.from_settings(gateway_settings)
         synthesizer = GatewaySynthesizer(
             gateway,
             admission,

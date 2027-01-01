@@ -6,7 +6,10 @@ from dataclasses import dataclass
 from uuid import uuid4
 
 from speechnexus_backend.workbench.application.content_writes import ContentWrite
-from speechnexus_backend.workbench.application.export_worker import ExportCancelledError
+from speechnexus_backend.workbench.application.export_worker import (
+    ExportCancelledError,
+    ExportLeaseLostError,
+)
 from speechnexus_backend.workbench.application.versions import (
     IdempotencyConflictError,
     ResourceNotFoundError,
@@ -47,6 +50,8 @@ class _Write:
 class _Export:
     project_id: str
     status: str
+    claim_version: int
+    attempt_no: int
 
 
 @dataclass(frozen=True)
@@ -85,29 +90,50 @@ class PostgresContentWrites:
                 base, project_id, "saved_asset", asset_id, key, intent_digest, intent
             )
 
-    async def reserve_export(self, *, export_id: str, artifact_id: str) -> ContentWrite:
+    async def reserve_export(
+        self,
+        *,
+        export_id: str,
+        artifact_id: str,
+        claim_version: int | None = None,
+        attempt_no: int | None = None,
+    ) -> ContentWrite:
         async with self._versions.transaction() as base:
             assert isinstance(base, _Session)
             row = await base._one(
-                _Export, "SELECT project_id,status FROM {s}.export_jobs WHERE id=?", (export_id,)
+                _Export,
+                "SELECT project_id,status,claim_version,attempt_no FROM {s}.export_jobs WHERE id=?",
+                (export_id,),
             )
             if row is None or await base.get_project(row.project_id, for_update=True) is None:
                 raise ResourceNotFoundError
             row = await base._one(
                 _Export,
-                "SELECT project_id,status FROM {s}.export_jobs WHERE id=? FOR UPDATE",
+                "SELECT project_id,status,claim_version,attempt_no "
+                "FROM {s}.export_jobs WHERE id=? FOR UPDATE",
                 (export_id,),
             )
             if row is None:
                 raise ResourceNotFoundError
+            if (claim_version is not None and int(row.claim_version) != claim_version) or (
+                attempt_no is not None and int(row.attempt_no) != attempt_no
+            ):
+                raise ExportLeaseLostError
             if row.status == "cancelling":
                 raise ExportCancelledError
             if row.status != "running":
                 raise VersionStoreError(failure=None, commit_unknown=True)
             intent: dict[str, object] = {"export_id": export_id, "artifact_id": artifact_id}
+            if attempt_no is not None and attempt_no > 1:
+                intent["attempt_no"] = attempt_no
             digest = hashlib.sha256(json.dumps(intent, sort_keys=True).encode()).hexdigest()
+            reserve_key = (
+                export_id
+                if (attempt_no is None or attempt_no <= 1)
+                else f"{export_id}:attempt:{attempt_no}"
+            )
             return await self._reserve(
-                base, row.project_id, "book_export", artifact_id, export_id, digest, intent
+                base, row.project_id, "book_export", artifact_id, reserve_key, digest, intent
             )
 
     async def _reserve(

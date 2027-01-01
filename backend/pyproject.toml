@@ -56,6 +56,7 @@ speechnexus-backfill-binding-evidence = "speechnexus_backend.backfill_binding_ev
 speechnexus-reconcile-roles = "speechnexus_backend.ops.role_reconcile_cli:main"
 speechnexus-verify-roles = "speechnexus_backend.ops.role_verify_cli:main"
 speechnexus-reconciler = "speechnexus_backend.workers.reconciler_worker:main"
+speechnexus-workbench-worker = "speechnexus_backend.workers.workbench_worker:main"
 
 [project.optional-dependencies]
 migrations = ["alembic>=1.18,<2"]

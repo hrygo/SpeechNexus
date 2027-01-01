@@ -110,6 +110,10 @@ _UPDATE_COLUMNS = {
     },
     "export_jobs": {
         "artifact",
+        "attempt_no",
+        "claim_owner_id",
+        "claim_until",
+        "claim_version",
         "error",
         "progress_completed",
         "progress_total",
@@ -850,27 +854,29 @@ def create_runtime_app(
                 await check_cleanup_identity(settings)
                 # Finish replay before content workers or HTTP handlers can run (ADR 0005).
                 await recovery.run()
-                sweeper = asyncio.create_task(
-                    _sweep_deletions(recovery, settings.cleanup_interval_seconds)
-                )
-            if llm.profile is not None:
-                dispatcher = asyncio.create_task(
-                    _dispatch_minutes(
-                        minutes, settings.workspace_id, settings.minutes_interval_seconds
+                if settings.embedded_workers:
+                    sweeper = asyncio.create_task(
+                        _sweep_deletions(recovery, settings.cleanup_interval_seconds)
                     )
-                )
-            if settings.export_interval_seconds > 0 and export_worker.enabled:
-                exports_dispatcher = asyncio.create_task(
-                    _dispatch_exports(export_worker, settings.export_interval_seconds)
-                )
-            if settings.render_settle_interval_seconds > 0 and render_jobs is not None:
-                render_settler = asyncio.create_task(
-                    _settle_render_generations(
-                        RenderReconciler(render_units, render_jobs, render_copies),
-                        settings.workspace_id,
-                        settings.render_settle_interval_seconds,
+            if settings.embedded_workers:
+                if llm.profile is not None:
+                    dispatcher = asyncio.create_task(
+                        _dispatch_minutes(
+                            minutes, settings.workspace_id, settings.minutes_interval_seconds
+                        )
                     )
-                )
+                if settings.export_interval_seconds > 0 and export_worker.enabled:
+                    exports_dispatcher = asyncio.create_task(
+                        _dispatch_exports(export_worker, settings.export_interval_seconds)
+                    )
+                if settings.render_settle_interval_seconds > 0 and render_jobs is not None:
+                    render_settler = asyncio.create_task(
+                        _settle_render_generations(
+                            RenderReconciler(render_units, render_jobs, render_copies),
+                            settings.workspace_id,
+                            settings.render_settle_interval_seconds,
+                        )
+                    )
             yield
         finally:
             if dispatcher is not None:

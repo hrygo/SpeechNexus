@@ -26,7 +26,14 @@ class ContentWrites(Protocol):
         intent_digest: str,
     ) -> ContentWrite: ...
 
-    async def reserve_export(self, *, export_id: str, artifact_id: str) -> ContentWrite: ...
+    async def reserve_export(
+        self,
+        *,
+        export_id: str,
+        artifact_id: str,
+        claim_version: int | None = None,
+        attempt_no: int | None = None,
+    ) -> ContentWrite: ...
 
     async def writing(
         self, write: ContentWrite, *, object_key: str, sha256: str, size: int

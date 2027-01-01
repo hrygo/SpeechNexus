@@ -121,6 +121,7 @@ def deployment_settings(database: Database) -> WorkbenchSettings:
         llm_qualification_reference="adr-0003-approved-local-intranet-text-llm",
         llm_deadline_seconds=120,
         minutes_interval_seconds=0.05,
+        embedded_workers=True,
     )
 
 

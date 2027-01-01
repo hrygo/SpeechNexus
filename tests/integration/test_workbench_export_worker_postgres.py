@@ -333,8 +333,20 @@ async def test_a_lost_completion_reply_preserves_the_committed_artifact(
     export_store: Store, zone: _Zone
 ) -> None:
     class LostCompletionReply(PostgresExports):
-        async def complete_export(self, *, export_id: str, artifact: Any) -> ExportJob:
-            await super().complete_export(export_id=export_id, artifact=artifact)
+        async def complete_export(
+            self,
+            *,
+            export_id: str,
+            artifact: Any,
+            claim_version: int | None = None,
+            attempt_no: int | None = None,
+        ) -> ExportJob:
+            await super().complete_export(
+                export_id=export_id,
+                artifact=artifact,
+                claim_version=claim_version,
+                attempt_no=attempt_no,
+            )
             raise OSError("synthetic lost completion reply")
 
     project_id, book_id, _ = await book(export_store, suffix="lost-completion")

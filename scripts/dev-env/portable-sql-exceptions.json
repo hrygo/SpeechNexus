@@ -283,12 +283,6 @@
     },
     {
       "rule": "sql-string-building",
-      "path": "backend/src/speechnexus_backend/workbench/infrastructure/postgres_exports.py",
-      "card": "#1100",
-      "reason": "workbench 行的第三方类型/参数标记,整块由 #1102 处理"
-    },
-    {
-      "rule": "sql-string-building",
       "path": "backend/src/speechnexus_backend/workbench/infrastructure/postgres_saved_assets.py",
       "card": "#1100",
       "reason": "workbench 行的第三方类型/参数标记,整块由 #1102 处理"

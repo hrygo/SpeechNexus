@@ -44,7 +44,7 @@ spec:
                   key: WEB_DNS_RESOLVER
                   optional: true
             - name: NGINX_ENVSUBST_FILTER
-              value: ^WEB_(SPEECH_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|WORKBENCH_HOST|DNS_RESOLVER)$
+              value: ^WEB_(SPEECH_UPSTREAM|REALTIME_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|REALTIME_HOST|WORKBENCH_HOST|DNS_RESOLVER)$
           ports:
             - name: http
               containerPort: 8080
@@ -124,7 +124,7 @@ spec:
                   key: WEB_DNS_RESOLVER
                   optional: true
             - name: NGINX_ENVSUBST_FILTER
-              value: ^WEB_(SPEECH_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|WORKBENCH_HOST|DNS_RESOLVER)$
+              value: ^WEB_(SPEECH_UPSTREAM|REALTIME_UPSTREAM|WORKBENCH_UPSTREAM|SPEECH_HOST|REALTIME_HOST|WORKBENCH_HOST|DNS_RESOLVER)$
           ports:
             - name: http
               containerPort: 8080

@@ -10,6 +10,7 @@ to print ``OK:``/``FAIL:`` per step instead of relying on a container that exits
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any, TextIO
@@ -18,7 +19,11 @@ import psycopg
 import pytest
 
 from speechnexus_backend.workbench import migrate
-from speechnexus_backend.workbench.infrastructure.runtime_schema import SCHEMA_REVISION
+from speechnexus_backend.workbench.infrastructure.exports_schema import export_bucket_no
+from speechnexus_backend.workbench.infrastructure.runtime_schema import (
+    PREVIOUS_SCHEMA_REVISION,
+    SCHEMA_REVISION,
+)
 
 OWNER = "postgresql://speechnexus:owner-secret@postgres:5432/speechnexus"
 RUNTIME = "postgresql://sn_workbench_runtime:runtime-secret@postgres:5432/speechnexus"
@@ -42,6 +47,7 @@ class FakeConnection:
         schema_exists: bool = False,
         revision: int | None = None,
         granted: bool = True,
+        export_ids: tuple[str, ...] = (),
     ) -> None:
         # ``roles`` maps an existing role to whether it is a cluster-wide authority.
         self.roles = (
@@ -52,6 +58,8 @@ class FakeConnection:
         self.schema_exists = schema_exists
         self.revision = revision
         self.granted = granted
+        self.export_ids = export_ids
+        self.backfilled_buckets: list[tuple[int, str]] = []
         self.statements: list[str] = []
 
     def execute(self, query: Any, params: Any = None) -> Any:
@@ -68,6 +76,16 @@ class FakeConnection:
             if self.revision is None:
                 return _Result(None)
             return _Result((self.revision,))
+        if "WHERE bucket_no IS NULL" in text:
+            return _Result(None, rows=[(item,) for item in self.export_ids])
+        if "SET bucket_no =" in text:
+            if params is not None:
+                self.backfilled_buckets.append((int(params[0]), str(params[1])))
+            else:
+                matched = re.search(r"SET bucket_no = (\d+) WHERE id = '([^']+)'", text)
+                assert matched is not None, text
+                self.backfilled_buckets.append((int(matched.group(1)), matched.group(2)))
+            return _Result(None)
         if "has_table_privilege" in text:
             return _Result((self.granted,))
         return _Result(None)
@@ -88,11 +106,20 @@ class FakeConnection:
 
 
 class _Result:
-    def __init__(self, row: tuple[Any, ...] | None) -> None:
+    def __init__(
+        self,
+        row: tuple[Any, ...] | None,
+        *,
+        rows: list[tuple[Any, ...]] | None = None,
+    ) -> None:
         self._row = row
+        self._rows = [] if rows is None else rows
 
     def fetchone(self) -> tuple[Any, ...] | None:
         return self._row
+
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return list(self._rows)
 
 
 @pytest.fixture
@@ -186,9 +213,30 @@ def test_a_stale_revision_fails_instead_of_editing_the_namespace(
     connection: FakeConnection,
 ) -> None:
     connection.schema_exists = True
-    connection.revision = SCHEMA_REVISION - 1
+    connection.revision = SCHEMA_REVISION - 2
     with pytest.raises(ValueError, match="fresh-only"):
         _run(migrate.plan(ENV))
+
+
+def test_revision_12_upgrades_export_jobs_lease_columns_and_backfills_buckets(
+    connection: FakeConnection,
+) -> None:
+    connection.schema_exists = True
+    connection.revision = PREVIOUS_SCHEMA_REVISION
+    connection.export_ids = ("exp-alpha", "exp-beta")
+    lines = _run(migrate.plan(ENV))
+    joined = "\n".join(connection.statements)
+    assert "ADD COLUMN IF NOT EXISTS bucket_no" in joined
+    assert "ALTER COLUMN bucket_no SET NOT NULL" in joined
+    assert connection.backfilled_buckets == [
+        (export_bucket_no("exp-alpha"), "exp-alpha"),
+        (export_bucket_no("exp-beta"), "exp-beta"),
+    ]
+    assert (
+        lines[0]
+        == f"OK: upgraded workbench schema workbench from revision {PREVIOUS_SCHEMA_REVISION} "
+        f"to {SCHEMA_REVISION}"
+    )
 
 
 def test_a_missing_role_is_named_before_any_grant(connection: FakeConnection) -> None:

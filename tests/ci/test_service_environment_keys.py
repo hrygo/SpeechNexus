@@ -137,12 +137,13 @@ class RefusalSafetyTest(unittest.TestCase):
         for entry in SERVICE_PREFIXES:
             if entry.service == "backend":
                 continue
+            planes = registered_planes(*entry.registry) if entry.registry is not None else ()
             foreign = {
                 key
                 for surface in SURFACES
                 if surface.service != entry.service
                 for key in surface_keys()[surface.id]
-                if key.startswith(entry.prefix)
+                if key.startswith(entry.prefix) and not any(plane.matches(key) for plane in planes)
             }
             self.assertEqual(foreign, set(), f"{entry.service} prefix encloses a foreign key")
 

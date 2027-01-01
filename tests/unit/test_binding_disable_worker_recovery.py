@@ -10,12 +10,12 @@ from typing import Any, cast
 import psycopg
 import pytest
 
-from speechnexus_backend.binding_disable_worker import _run_loop
 from speechnexus_backend.speech.application.binding_disable_coordinator import (
     BindingDisableCoordinator,
     DisablePassResult,
 )
 from speechnexus_backend.speech.domain.leases import LeaseResult, unknown
+from speechnexus_backend.workers.binding_disable_worker import _run_loop
 
 
 @pytest.mark.asyncio

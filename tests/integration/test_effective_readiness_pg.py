@@ -28,7 +28,7 @@ from tests.integration.test_public_job_admission_http_pg import (
 from tests.integration.test_public_job_atomic_admission_pg import _job, _seed, _store
 from tests.support.migrations import ROOT
 
-from speechnexus_backend import engine_readiness
+from speechnexus_backend.ops import engine_readiness
 from speechnexus_backend.speech.infrastructure.effective_readiness import readiness_receipt_digest
 from speechnexus_backend.speech.infrastructure.jobs_postgres import (
     PostgresJobTransactions,

@@ -497,7 +497,7 @@ async def test_deadline_rescan_releases_unsubmitted_original_and_allows_next_adm
     from speechnexus_backend.speech.infrastructure.tts_settlement_postgres import (
         PostgresTtsSettlementStore,
     )
-    from speechnexus_backend.tts_settlement_worker import _verify_worker
+    from speechnexus_backend.workers.tts_settlement_worker import _verify_worker
 
     service = adapter(admission_database, shared_slot=stopped)
     first = service.admit(plan())
@@ -668,7 +668,7 @@ def test_worker_lifecycle_with_distinct_restricted_pg_identity(
     from speechnexus_backend.speech.infrastructure.settlement_worker_verifier import (
         settlement_worker_grants,
     )
-    from speechnexus_backend.tts_settlement_worker import (
+    from speechnexus_backend.workers.tts_settlement_worker import (
         TtsSettlementRuntime,
         TtsSettlementWorkerSettings,
     )
@@ -705,7 +705,7 @@ def test_worker_lifecycle_with_distinct_restricted_pg_identity(
 def test_worker_fails_closed_when_admission_and_settlement_roles_match(
     admission_database: AdmissionDatabase,
 ) -> None:
-    from speechnexus_backend.tts_settlement_worker import (
+    from speechnexus_backend.workers.tts_settlement_worker import (
         TtsSettlementRuntime,
         TtsSettlementWorkerSettings,
     )

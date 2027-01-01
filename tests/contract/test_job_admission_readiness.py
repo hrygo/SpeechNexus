@@ -35,7 +35,7 @@ from fastapi import FastAPI
 from jsonschema import ValidationError
 from speechnexus_contracts import parse
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.domain.job_admission_readiness import (
     CAUSE_CODES,
     READINESS_EXPIRED,

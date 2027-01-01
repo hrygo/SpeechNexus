@@ -29,7 +29,7 @@ from httpx import ASGITransport, AsyncClient
 from tests.integration.test_public_jobs_http import PREFIX, JobSandbox
 from tests.integration.test_public_jobs_http import jobs_db as jobs_db
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.infrastructure.canonical_event_read import read_job_events
 from speechnexus_backend.speech.infrastructure.canonical_event_schema import (
     JOB_EVENT_PRIVILEGES,

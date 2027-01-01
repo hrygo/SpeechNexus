@@ -43,7 +43,7 @@ RENDER_CONFIG = ROOT / "deploy/cluster/app-plane/render-config.py"
 COMPOSE = ROOT / "deploy/compose.yaml"
 RELEASE_ASSETS = ROOT / "deploy/release-assets.py"
 PYPROJECT = ROOT / "backend/pyproject.toml"
-CLI = ROOT / "backend/src/speechnexus_backend/lease_reconciler.py"
+CLI = ROOT / "backend/src/speechnexus_backend/workers/lease_reconciler.py"
 
 COMMAND = "speechnexus-lease-reconciler"
 CRONJOB = "lease-reconciler"
@@ -80,7 +80,7 @@ def compose_service(document: str, name: str) -> str:
 class ConsoleScriptTests(unittest.TestCase):
     def test_the_image_installs_the_sweep_entry_point(self) -> None:
         self.assertIn(
-            f'{COMMAND} = "speechnexus_backend.lease_reconciler:main"',
+            f'{COMMAND} = "speechnexus_backend.workers.lease_reconciler:main"',
             read(PYPROJECT),
         )
 

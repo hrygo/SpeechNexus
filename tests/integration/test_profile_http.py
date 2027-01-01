@@ -28,10 +28,10 @@ from tests.support.profile_evidence import publication_evidence
 from tests.support.profile_examples import profile_request
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend import profile_runtime as runtime_module
-from speechnexus_backend.app import create_app
-from speechnexus_backend.profile_runtime import ProfileRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes import profile_runtime as runtime_module
+from speechnexus_backend.runtimes.profile_runtime import ProfileRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.configuration import document_digest
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
 from speechnexus_backend.speech.infrastructure.profile_draft_schema import profile_draft_grants
@@ -364,7 +364,7 @@ def test_pool_constructor_failure_and_partial_lifespan_failure_cleanup(
     assert pool is not None and pool.closed
     assert runtime.provider is None and list(logger.filters) == before
     # A later owned runtime's startup failure must close the already opened profile pool.
-    import speechnexus_backend.app as app_module
+    import speechnexus_backend.composition.app as app_module
 
     class FailedAssets:
         service, workspaces = object(), object()

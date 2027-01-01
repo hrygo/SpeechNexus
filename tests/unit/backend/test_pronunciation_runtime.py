@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.pronunciation_runtime import verify_publisher_role
+from speechnexus_backend.runtimes.pronunciation_runtime import verify_publisher_role
 
 _FAMILIES = "speech_pronunciation_families"
 _REVISIONS = "speech_pronunciation_revisions"

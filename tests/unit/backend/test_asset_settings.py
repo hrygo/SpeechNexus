@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from tests.unit.backend.test_health import _settings
 
 

@@ -10,17 +10,10 @@ from typing import Any
 import pytest
 from pydantic import ValidationError
 
-from speechnexus_backend.admission_watch_runtime import (
+from speechnexus_backend.runtimes.admission_watch_runtime import (
     AdmissionWatchRuntime,
     AdmissionWatchSettings,
     build_admission_watch,
-)
-from speechnexus_backend.admission_watch_worker import (
-    EXIT_ADMITTING,
-    EXIT_DEGRADED,
-    EXIT_UNAVAILABLE,
-    exit_code,
-    main,
 )
 from speechnexus_backend.speech.application.admission_watch import (
     DEPLOYMENT_CAUSES,
@@ -39,6 +32,13 @@ from speechnexus_backend.speech.domain.job_admission_readiness import (
     refused_readiness,
 )
 from speechnexus_backend.speech.domain.public_jobs import PublicJobUnavailableError
+from speechnexus_backend.workers.admission_watch_worker import (
+    EXIT_ADMITTING,
+    EXIT_DEGRADED,
+    EXIT_UNAVAILABLE,
+    exit_code,
+    main,
+)
 
 WORKSPACE = "workspace-watch"
 LOGGER = "speechnexus_backend.speech.application.admission_watch"
@@ -233,7 +233,7 @@ def _settings(**changes: Any) -> AdmissionWatchSettings:
 
 
 def test_disabled_watch_creates_no_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    import speechnexus_backend.admission_watch_runtime as runtime_module
+    import speechnexus_backend.runtimes.admission_watch_runtime as runtime_module
 
     def fail(*args: object, **kwargs: object) -> object:
         raise AssertionError("a disabled watch must not open a pool")

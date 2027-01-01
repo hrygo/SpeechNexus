@@ -41,7 +41,7 @@ from websockets.exceptions import ConnectionClosedOK
 from websockets.sync.client import connect
 from websockets.typing import Origin
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.realtime_session_cleanup import (
     CleanupSweep,
     RealtimeSessionCleanup,

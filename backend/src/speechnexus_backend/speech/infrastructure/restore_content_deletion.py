@@ -12,20 +12,20 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from speechnexus_backend.restore_storage import load_storage_witness
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_storage import load_storage_witness
+from speechnexus_backend.ops.restore_support import (
     RestoreError,
 )
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_support import (
     RestorePoint as _RestorePoint,
 )
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_support import (
     read_source_record as _read_source_record,
 )
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_support import (
     restore_env as _env,
 )
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_support import (
     verified_database as _verified_database,
 )
 from speechnexus_backend.speech.domain.artifacts import ArtifactError, ArtifactRecord

@@ -6,7 +6,7 @@ used to tolerate exactly that: ``SPEECHNEXUS_CONTROLLER_NODEID`` (a missing
 underscore in ``..._NODE_ID``) is now refused at startup instead of leaving the
 production identity check to complain about a default it could not see.
 
-The engine is a verbatim copy of ``speechnexus_backend.environment``; the
+The engine is a verbatim copy of ``speechnexus_backend.runtimes.environment``; the
 controller package may not import the backend, and ``tests/ci`` compares the
 copies by AST so the duplication cannot rot. Every name under this prefix is a
 declared field, so the package-local registry is empty.

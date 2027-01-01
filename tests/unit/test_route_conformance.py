@@ -443,7 +443,7 @@ def test_a_new_route_gets_the_envelope_without_an_app_allowlist() -> None:
     # The falsifiable case from the issue: a route added after the fact must
     # answer the framework 405 through the public envelope, with no path tuple
     # in app.py deciding which paths are covered.
-    from speechnexus_backend.app import create_app
+    from speechnexus_backend.composition.app import create_app
     from tests.unit.backend.test_health import _settings
 
     def widgets() -> dict[str, list[object]]:

@@ -20,7 +20,7 @@ import unittest.mock
 from pathlib import Path
 from typing import Any
 
-from speechnexus_backend import runtime_check
+from speechnexus_backend.ops import runtime_check
 from speechnexus_backend.speech.domain.quarantine_visibility import (
     QUARANTINE_RELEASE_COMMAND,
     QuarantinedLease,
@@ -485,7 +485,7 @@ class GenerationAgreementCheckTests(unittest.TestCase):
         self.assertEqual(result.status, "problem")
         self.assertIn("generation 1", result.problems[0])
         self.assertIn("generation 11", result.problems[0])
-        from speechnexus_backend.controller_head import ADOPTION_COMMAND
+        from speechnexus_backend.ops.controller_head import ADOPTION_COMMAND
 
         self.assertIn(ADOPTION_COMMAND, result.problems[0])
 

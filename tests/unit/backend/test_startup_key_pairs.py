@@ -26,17 +26,17 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
-from speechnexus_backend import app as backend_app
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition import app as backend_app
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.composition.speech_runtime import build_speech
+from speechnexus_backend.composition.transcription_runtime import build_transcription
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayExecutionClient,
 )
 from speechnexus_backend.speech.infrastructure.gateway_realtime_stream import (
     GatewayRealtimeStreamClient,
 )
-from speechnexus_backend.speech_runtime import build_speech
-from speechnexus_backend.transcription_runtime import build_transcription
 from tests.unit.backend.test_health import _settings
 
 JOB_WRITER = "SPEECHNEXUS_JOB_WRITER_DATABASE_URL"
@@ -386,7 +386,9 @@ def test_partial_transcription_configuration_warns_with_every_missing_key(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A partial synchronous-transcription configuration is reported, not silent."""
-    caplog.set_level(logging.WARNING, logger="speechnexus_backend.transcription_runtime")
+    caplog.set_level(
+        logging.WARNING, logger="speechnexus_backend.composition.transcription_runtime"
+    )
 
     assert build_transcription(_bare(transcription_input_bucket="speechnexus-inputs")) is None
 
@@ -405,7 +407,7 @@ def test_partial_speech_configuration_warns_with_every_missing_key(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A partial synchronous-TTS configuration is reported, not silent."""
-    caplog.set_level(logging.WARNING, logger="speechnexus_backend.speech_runtime")
+    caplog.set_level(logging.WARNING, logger="speechnexus_backend.composition.speech_runtime")
 
     assert build_speech(_bare(speech_default_language="zh")) is None
 
@@ -451,7 +453,7 @@ def test_speech_disabled_turns_only_synchronous_tts_off(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """`false` is a deliberate disable: TTS off, the rest of the app still starts."""
-    caplog.set_level(logging.INFO, logger="speechnexus_backend.speech_runtime")
+    caplog.set_level(logging.INFO, logger="speechnexus_backend.composition.speech_runtime")
     settings = Settings(**(_required_fields() | {"speech_enabled": "false"}))
 
     assert build_speech(settings) is None

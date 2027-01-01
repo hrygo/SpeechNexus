@@ -26,9 +26,9 @@ DEPLOY_README = ROOT / "deploy/README.md"
 MINIMAL_DOC = ROOT / "docs/operations/compose-minimal.md"
 PROFILE_DRAFTS_DOC = ROOT / "docs/components/profile-drafts.md"
 CONTRACT_DOC = ROOT / "docs/components/profile-lifecycle-contract.md"
-RUNTIME = ROOT / "backend/src/speechnexus_backend/profile_runtime.py"
-APP = ROOT / "backend/src/speechnexus_backend/app.py"
-SETTINGS = ROOT / "backend/src/speechnexus_backend/settings.py"
+RUNTIME = ROOT / "backend/src/speechnexus_backend/runtimes/profile_runtime.py"
+APP = ROOT / "backend/src/speechnexus_backend/composition/app.py"
+SETTINGS = ROOT / "backend/src/speechnexus_backend/runtimes/settings.py"
 EVIDENCE = (
     ROOT / "backend/src/speechnexus_backend/speech/infrastructure/profile_publication_evidence.py"
 )

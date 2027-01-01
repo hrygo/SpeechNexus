@@ -55,13 +55,12 @@ from tests.integration.test_realtime_tts_stream_pg import (
 from tests.support.runtime_controller_tls import tls_files
 from tests.unit.gateway.test_vllm_tts import SPEECH_DONE, _speech_pcm
 
-from speechnexus_backend.realtime_cleanup_privileges import verify_realtime_qualification_probe_role
-from speechnexus_backend.realtime_pcm_observation import (
+from speechnexus_backend.ops.realtime_pcm_observation import (
     RealtimePcmObservationUnknownError,
     observe_probe,
     query_probe_observation,
 )
-from speechnexus_backend.realtime_qualification_probe import (
+from speechnexus_backend.ops.realtime_qualification_probe import (
     PROBE_SECONDS,
     PROBE_TEXT,
     RealtimeQualificationProbe,
@@ -70,7 +69,10 @@ from speechnexus_backend.realtime_qualification_probe import (
     query_probe,
     run_probe,
 )
-from speechnexus_backend.run_realtime_tts_qualification import main as probe_cli
+from speechnexus_backend.ops.run_realtime_tts_qualification import main as probe_cli
+from speechnexus_backend.runtimes.realtime_cleanup_privileges import (
+    verify_realtime_qualification_probe_role,
+)
 from speechnexus_backend.speech.application.realtime_session_cleanup import RealtimeSessionCleanup
 from speechnexus_backend.speech.domain.public_jobs import canonical_digest
 from speechnexus_backend.speech.domain.publications import Publication

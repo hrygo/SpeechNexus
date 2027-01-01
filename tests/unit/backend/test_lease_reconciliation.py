@@ -27,15 +27,6 @@ from typing import Any, cast
 
 import pytest
 
-from speechnexus_backend.lease_reconciler import (
-    EXIT_ALARM,
-    EXIT_CLEAN,
-    EXIT_USAGE,
-    main,
-    pass_line,
-    run,
-    sweep_line,
-)
 from speechnexus_backend.speech.application.lease_reconciliation import (
     MAX_SWEEP,
     LeaseCandidate,
@@ -53,6 +44,15 @@ from speechnexus_backend.speech.infrastructure.lease_reconciliation_sql import (
     CANDIDATE_STATEMENT,
     CANDIDATE_STATES,
     candidate_rows,
+)
+from speechnexus_backend.workers.lease_reconciler import (
+    EXIT_ALARM,
+    EXIT_CLEAN,
+    EXIT_USAGE,
+    main,
+    pass_line,
+    run,
+    sweep_line,
 )
 from speechnexus_portable_sql.contract import ListMarker
 
@@ -340,7 +340,7 @@ def test_realtime_cli_refuses_unsafe_abort_configuration_before_opening_the_pool
     def unexpected_pool(*args: object, **kwargs: object) -> None:
         pytest.fail("The cleanup database must not open for an invalid Gateway scope")
 
-    monkeypatch.setattr("speechnexus_backend.lease_reconciler.speech_pool", unexpected_pool)
+    monkeypatch.setattr("speechnexus_backend.workers.lease_reconciler.speech_pool", unexpected_pool)
     out = _Sink()
     assert main(["--realtime-deployment-id", "deployment-a"], out=out) == EXIT_USAGE
     assert host_key in out.text

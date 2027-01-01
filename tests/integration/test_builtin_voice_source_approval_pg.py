@@ -20,7 +20,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.builtin_voice_source_approval import (
+from speechnexus_backend.ops.builtin_voice_source_approval import (
     BuiltinSourceApprovalError,
     approve_builtin_voice_source,
 )
@@ -224,7 +224,7 @@ def test_source_writer_authority_replay_and_narrow_grants(
                 "WHERE source_approval_id='source-relation-wait'"
             ).fetchone()
             assert row is None
-        from speechnexus_backend.approve_builtin_voice_source import main
+        from speechnexus_backend.ops.approve_builtin_voice_source import main
 
         monkeypatch.setenv(
             "SPEECHNEXUS_SOURCE_APPROVAL_WRITER_DATABASE_URL",

@@ -35,12 +35,12 @@ from tests.fake.readiness import StaticProbe
 from tests.support.migrations import HEAD
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.quarantine_release_runtime import (
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.quarantine_release_runtime import (
     QuarantineReleaseRuntime,
     verify_quarantine_release_role,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.quarantine_releases import (
     QuarantineReleaseService,
     QuarantineSurfaceError,

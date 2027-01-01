@@ -11,7 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from speechnexus_contracts import parse
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.domain.public_jobs import PublicJob, PublicJobUnavailableError
 from speechnexus_backend.speech.interfaces.http.unimplemented import (

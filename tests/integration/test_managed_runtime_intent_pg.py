@@ -85,7 +85,7 @@ def _call(database: Database, env: dict[str, str], *args: str) -> subprocess.Com
         [
             sys.executable,
             "-m",
-            "speechnexus_backend.managed_runtime_intent",
+            "speechnexus_backend.ops.managed_runtime_intent",
             "--database-schema",
             database.schema,
             *args,
@@ -100,7 +100,7 @@ def _call(database: Database, env: dict[str, str], *args: str) -> subprocess.Com
 
 def _run_worker(env: dict[str, str]) -> None:
     result = subprocess.run(
-        [sys.executable, "-m", "speechnexus_backend.runtime_delivery_worker", "--once"],
+        [sys.executable, "-m", "speechnexus_backend.workers.runtime_delivery_worker", "--once"],
         env=env,
         check=False,
         capture_output=True,

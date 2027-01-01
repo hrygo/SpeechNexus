@@ -17,7 +17,7 @@ from typing import ClassVar
 
 import pytest
 
-from speechnexus_backend.controller_head import (
+from speechnexus_backend.ops.controller_head import (
     ADOPTION_ADOPTABLE,
     ADOPTION_ALIGNED,
     ADOPTION_REFUSED,

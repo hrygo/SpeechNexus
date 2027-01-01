@@ -1173,7 +1173,7 @@ SELECT 且拒绝任何写权限，未配置时列表返回 `503 model_binding_se
 
 1. 隔离释放角色：API 启动被拒并点名被拒的表/列
    （`Quarantine release startup rejected (... declared surface at <table>.<column>)`，
-   `backend/src/speechnexus_backend/quarantine_release_runtime.py` 的启动校验在组合根拒绝
+   `backend/src/speechnexus_backend/runtimes/quarantine_release_runtime.py` 的启动校验在组合根拒绝
    装配，不会带错身份上线）；
 2. 隔离释放角色：只跑操作员 CLI 时退出码 3、输出
    `unavailable: quarantine_release_privilege_missing`。只配置了
@@ -1191,7 +1191,7 @@ SELECT 且拒绝任何写权限，未配置时列表返回 `503 model_binding_se
 `GRANT` 对下一次查询即生效：同一 `SPEECHNEXUS_READINESS_CANCELLATION_DSN`/角色的探针在
 下一轮 `/readyz` 轮询就能读到新授权，**不需要**重启 API；只有把该 DSN 换成新角色才需要
 重启，让组合根重新装配探针。隔离释放角色的结论来自启动期逐列校验
-（`backend/src/speechnexus_backend/quarantine_release_runtime.py`），重跑授权后必须重新
+（`backend/src/speechnexus_backend/runtimes/quarantine_release_runtime.py`），重跑授权后必须重新
 启动（或首次启动）API 才会通过，运行中的进程不会重新校验 ACL。同族的
 `stop_evidence_debt` 不读账本这几列，旧账本授权下仍可执行，不因这次扩列降级。降级形态、
 四个账本标记与并列的 `retrying at attempt ceiling` 的语义见

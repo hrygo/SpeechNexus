@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import logging
 
-from speechnexus_backend.json_logging import (
+from speechnexus_backend.runtimes.json_logging import (
     STANDARD_RECORD_ATTRIBUTES,
     JsonLogFormatter,
     use_json_logging,

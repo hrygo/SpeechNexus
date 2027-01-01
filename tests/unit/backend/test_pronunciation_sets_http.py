@@ -12,9 +12,9 @@ from httpx import ASGITransport, AsyncClient
 from speechnexus_contracts import ContractValidationError
 from speechnexus_contracts.pronunciation_sets_http import validate_response
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.pronunciation_runtime import PronunciationWriterRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.pronunciation_runtime import PronunciationWriterRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.pronunciation_drafts import (
     CreatePronunciationDraft,
     PronunciationDraft,

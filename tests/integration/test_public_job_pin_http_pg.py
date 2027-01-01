@@ -23,8 +23,8 @@ from tests.integration.test_production_runtime_intents import (  # noqa: F401 --
 )
 from tests.integration.test_public_jobs_http import PASSWORD, PREFIX, _body
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.publications import Publication
 from speechnexus_backend.speech.infrastructure.job_cancellation_fence_schema import (
     cancellation_reconciliation_grants,

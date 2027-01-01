@@ -21,8 +21,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = "scripts/dev-env/check-doc-statements.py"
 JOBS_ROUTER = "backend/src/speechnexus_backend/speech/interfaces/http/jobs.py"
-APP = "backend/src/speechnexus_backend/app.py"
-DISPATCH_RUNTIME = "backend/src/speechnexus_backend/job_dispatch_runtime.py"
+APP = "backend/src/speechnexus_backend/composition/app.py"
+DISPATCH_RUNTIME = "backend/src/speechnexus_backend/runtimes/job_dispatch_runtime.py"
 FILE_WORKER = "execution-gateway/src/speechnexus_gateway/infrastructure/file_execution_worker.py"
 COMPLETION = "execution-gateway/src/speechnexus_gateway/application/execution_completion.py"
 PRD = "docs/prd.md"
@@ -30,7 +30,7 @@ COMPOSE = "docs/operations/compose-minimal.md"
 DEPLOY_README = "deploy/README.md"
 MANIFEST = "docs/plans/delivery-issues.json"
 RUNBOOK = "docs/operations/async-job-runbook.md"
-CATALOG_RUNTIME = "backend/src/speechnexus_backend/model_catalog_runtime.py"
+CATALOG_RUNTIME = "backend/src/speechnexus_backend/runtimes/model_catalog_runtime.py"
 COPIED_FILES = (
     DEPLOY_README,
     PRD,

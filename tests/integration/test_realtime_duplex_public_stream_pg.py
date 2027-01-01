@@ -61,8 +61,7 @@ from tests.unit.gateway.test_vllm_tts import SPEECH_DONE, _speech_pcm
 from websockets.sync.client import ClientConnection, connect
 from websockets.typing import Origin
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.lease_reconciler import RealtimeCleanupSettings
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.realtime_public_stream import RealtimeOutputPcm
 from speechnexus_backend.speech.application.realtime_session_cleanup import (
     CleanupSweep,
@@ -119,6 +118,7 @@ from speechnexus_backend.speech.infrastructure.tts_slot_queue import (
     PostgresTtsSlotQueue,
     TtsSlotTicket,
 )
+from speechnexus_backend.workers.lease_reconciler import RealtimeCleanupSettings
 from speechnexus_gateway.app import create_app as create_gateway
 from speechnexus_gateway.domain.recovery import InstanceTerminationEvidence
 from speechnexus_gateway.domain.submission import StopEvidenceKind, SubmissionIntent

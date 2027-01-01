@@ -301,19 +301,19 @@ GATES: tuple[Gate, ...] = (
         quotes=(
             (
                 "Job dispatch unavailable; no lease was claimed.",
-                "backend/src/speechnexus_backend/job_dispatch_worker.py",
+                "backend/src/speechnexus_backend/workers/job_dispatch_worker.py",
             ),
             (
                 "planner and result publisher are not assembled;",
-                "backend/src/speechnexus_backend/job_dispatch_worker.py",
+                "backend/src/speechnexus_backend/workers/job_dispatch_worker.py",
             ),
             (
                 "Job dispatch unavailable:",
-                "backend/src/speechnexus_backend/job_dispatch_worker.py",
+                "backend/src/speechnexus_backend/workers/job_dispatch_worker.py",
             ),
             (
                 "no lease was claimed.",
-                "backend/src/speechnexus_backend/job_dispatch_worker.py",
+                "backend/src/speechnexus_backend/workers/job_dispatch_worker.py",
             ),
         ),
     ),
@@ -401,7 +401,7 @@ GATES: tuple[Gate, ...] = (
         quotes=(
             (
                 "Disable worker failed; verify its configuration and dependencies",
-                "backend/src/speechnexus_backend/binding_disable_worker.py",
+                "backend/src/speechnexus_backend/workers/binding_disable_worker.py",
             ),
         ),
     ),
@@ -425,7 +425,7 @@ GATES: tuple[Gate, ...] = (
         quotes=(
             (
                 "Runtime delivery unavailable; original records retained.",
-                "backend/src/speechnexus_backend/runtime_delivery_worker.py",
+                "backend/src/speechnexus_backend/workers/runtime_delivery_worker.py",
             ),
         ),
     ),
@@ -440,7 +440,7 @@ GATES: tuple[Gate, ...] = (
         quotes=(
             (
                 "invalid voice evidence worker configuration",
-                "backend/src/speechnexus_backend/voice_evidence_worker.py",
+                "backend/src/speechnexus_backend/workers/voice_evidence_worker.py",
             ),
         ),
     ),

@@ -101,7 +101,7 @@
 - **不新增路由**：`QuarantineReleaseRequest` 的冻结正文只有
   `{evidence_kind, evidence_digest, observed_at, reason}`，后端无法在其中核对 drain 事实，
   钉住 instance/generation 会退化成「操作员说了算」。出口因此是实现侧的操作员命令
-  `python -m speechnexus_backend.completed_release_cli`，公开契约与 `contracts/**` 不变。
+  `python -m speechnexus_backend.ops.completed_release_cli`，公开契约与 `contracts/**` 不变。
 - **证词分离**：不复用未知执行的「实例已终止」证词，新增
   `completed-release-evidence/v1` 摘要（`lease_id` + `submit_intent_id` +
   `instance_id` + `instance_generation` + 整份 drain 应答 + `observed_at` + `reason`），

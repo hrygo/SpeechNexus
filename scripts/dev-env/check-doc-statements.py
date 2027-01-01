@@ -40,8 +40,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 
 JOBS_ROUTER = "backend/src/speechnexus_backend/speech/interfaces/http/jobs.py"
-APP = "backend/src/speechnexus_backend/app.py"
-DISPATCH_RUNTIME = "backend/src/speechnexus_backend/job_dispatch_runtime.py"
+APP = "backend/src/speechnexus_backend/composition/app.py"
+DISPATCH_RUNTIME = "backend/src/speechnexus_backend/runtimes/job_dispatch_runtime.py"
 FILE_WORKER = "execution-gateway/src/speechnexus_gateway/infrastructure/file_execution_worker.py"
 COMPLETION = "execution-gateway/src/speechnexus_gateway/application/execution_completion.py"
 PRD = "docs/prd.md"
@@ -49,7 +49,7 @@ SPEECH_API = "docs/architecture/speech-api.md"
 MANIFEST = "docs/plans/delivery-issues.json"
 MATRIX = "docs/plans/delivery-tracking.md"
 RUNBOOK = "docs/operations/async-job-runbook.md"
-CATALOG_RUNTIME = "backend/src/speechnexus_backend/model_catalog_runtime.py"
+CATALOG_RUNTIME = "backend/src/speechnexus_backend/runtimes/model_catalog_runtime.py"
 
 DOCUMENTED_ROUTES_ANCHOR = "公开 Job 路由已装配"
 ROUTE_PATTERN = re.compile(r"`(GET|POST|PUT|PATCH|DELETE) (/v1/nexus/jobs[^`\s]*)`")

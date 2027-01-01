@@ -37,8 +37,8 @@ from tests.integration.test_production_jobs import database as _database_fixture
 from tests.support.job_database import MySQLJobTransactions
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.engine_registration import EngineProbe, RegistrationError
-from speechnexus_backend.generation_adoption import (
+from speechnexus_backend.ops.engine_registration import EngineProbe, RegistrationError
+from speechnexus_backend.ops.generation_adoption import (
     AdoptionRequest,
     AdoptionResult,
     adopt_in_transaction,
@@ -254,7 +254,7 @@ def db_now(db: JobDatabase) -> int:
 
 
 def _head(pool_token: int, **overrides: Any) -> Any:
-    from speechnexus_backend.controller_head import NodeInstanceHead
+    from speechnexus_backend.ops.controller_head import NodeInstanceHead
 
     values: dict[str, Any] = {
         "current_generation": 11,

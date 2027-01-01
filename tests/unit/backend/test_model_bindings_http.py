@@ -15,8 +15,8 @@ import pytest
 from fastapi.testclient import TestClient
 from speechnexus_contracts import ContractValidationError
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.binding_summaries import BindingSummaryService
 from speechnexus_backend.speech.domain.binding_summaries import (
     BindingSummaryPage,

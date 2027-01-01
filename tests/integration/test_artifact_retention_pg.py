@@ -43,8 +43,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.artifact_retention_runtime import ArtifactRetentionRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.artifact_retention_runtime import ArtifactRetentionRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.artifacts import ArtifactService
 from speechnexus_backend.speech.domain.artifacts import ArtifactError
 from speechnexus_backend.speech.infrastructure.artifact_schema import (

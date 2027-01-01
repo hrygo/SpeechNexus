@@ -688,7 +688,7 @@ ORDER BY f.accepted_at_us, j.job_id, l.lease_id;
 | --- | --- | --- | --- | --- |
 | 执行 `unknown_quarantined`/`quarantined`（本轮参考窗口的形态） | 对账 worker：隔离租约 → Job 落 `failed/cancellation_unconfirmed` | 受理后 `CONFIRM_TIMEOUT_SECONDS`（默认 300 s，上限 3600 s）或尝试预算用尽，二者先到；之后每轮领取按退避重试，上限 300 s | **不可用**：槽位从 `held` 移到 `quarantined`，容量仍被计费 | 隔离完成后只能经 `QuarantineReleaseService` 的 `operator_verified_instance_terminated` 证词解除 |
 | 执行仍活跃（`submitting`/`executing`/`stopping`） | 操作员按网关 `/abort`、`/drain` 写入执行事实；worker 下一轮领取隔离 | 网关应答即落库；worker 侧受退避上限 300 s | **不可用**（仍 `reserved`，被执行持有） | 网关给出停止事实后自动隔离并收口；否则走上面的证词 |
-| 执行已 `succeeded` 且有 `engine_terminal_response` 证据 | `python -m speechnexus_backend.completed_release_cli` 现场取 drain → 复读 → 释放 | 一次人工操作（跨一个结算周期复读） | **不可用** | 有界操作员出口（见下一小节五步） |
+| 执行已 `succeeded` 且有 `engine_terminal_response` 证据 | `python -m speechnexus_backend.ops.completed_release_cli` 现场取 drain → 复读 → 释放 | 一次人工操作（跨一个结算周期复读） | **不可用** | 有界操作员出口（见下一小节五步） |
 | 执行已 `succeeded` 但缺终止证据 | **没有推进者**，等 #338 的停止确认协议 | 无界 | **不可用** | 无；`/readyz` 与 diagnostics 的 detail 持续点名 |
 | 部署未启用对账 worker（默认 `deploy/compose.yaml`） | 只有取消请求内的已验证停止会当场收口；**没有其它推进者**，没有任何进程会领取围栏 | 未取得停止证据时无界，直到有人运行 worker | 请求内已验证停止时当场归还；其余 **不可用** | 启用并运行 worker（见「取消对账 worker 与开关」），或按下面的钻取查询人工处置 |
 
@@ -753,7 +753,7 @@ curl -fsS -X POST \
 
 # 4. 记录证词并释放：一条命令完成「重算摘要 → 写证词 → 释放租约」
 SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL=... SPEECHNEXUS_DATABASE_SCHEMA=speech \
-python -m speechnexus_backend.completed_release_cli \
+python -m speechnexus_backend.ops.completed_release_cli \
   --lease-id <lease_id> --drain-response "/tmp/drain-<lease_id>.json" \
   --observed-at "$(python3 -c 'import datetime as d;print(d.datetime.now(d.UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ"))')" \
   --reason "ticket #852: drained <instance_id> generation <n>"
@@ -909,7 +909,7 @@ credential 齐全。间隔、批量、最大尝试、最小受理年龄、确认
 控制，均有上界。`--once` 只跑一轮，便于部署探针；常驻模式由 SIGINT/SIGTERM 停止。
 
 ```bash
-SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_ENABLED=true SPEECHNEXUS_DATABASE_URL=postgresql:///speech SPEECHNEXUS_DATABASE_SCHEMA=speech SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL=http://gateway:8010 SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL=... python -m speechnexus_backend.job_cancellation_worker
+SPEECHNEXUS_JOB_CANCELLATION_RECONCILIATION_ENABLED=true SPEECHNEXUS_DATABASE_URL=postgresql:///speech SPEECHNEXUS_DATABASE_SCHEMA=speech SPEECHNEXUS_EXECUTION_GATEWAY_BASE_URL=http://gateway:8010 SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL=... python -m speechnexus_backend.workers.job_cancellation_worker
 ```
 
 worker 与派发器共享同一条 gateway 契约和停止服务；它不会创建新 execution，也不会把

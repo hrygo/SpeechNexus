@@ -46,7 +46,7 @@ PYPROJECT = ROOT / "backend/pyproject.toml"
 CONTRACT = ROOT / "contracts/speech-openapi.yaml"
 REGISTER_DOC = ROOT / "docs/operations/register-engine.md"
 RUNBOOK = ROOT / "docs/operations/async-job-runbook.md"
-REPORT_MODULE = ROOT / "backend/src/speechnexus_backend/engine_readiness.py"
+REPORT_MODULE = ROOT / "backend/src/speechnexus_backend/ops/engine_readiness.py"
 
 PROFILE = "engine-readiness"
 RENEW_SERVICE = "engine-readiness-renew"
@@ -120,7 +120,7 @@ class ComposeReadinessProfileTests(unittest.TestCase):
     def test_the_report_entry_point_is_an_installed_console_script(self) -> None:
         pyproject = read(PYPROJECT)
         self.assertIn(
-            f'{REPORT_COMMAND} = "speechnexus_backend.engine_readiness:main"',
+            f'{REPORT_COMMAND} = "speechnexus_backend.ops.engine_readiness:main"',
             pyproject,
             "the report must be an installed entry point, not an ad-hoc module path",
         )

@@ -533,11 +533,11 @@ curl -fsS http://127.0.0.1:59000/minio/health/live
 ```bash
 # 只验边界：两个连接池、预检与结算角色的实际授权；成功打印一行 `asr settlement: check ok`
 "${COMPOSE[@]}" --env-file deploy/compose.env -f deploy/compose.yaml \
-  exec -T api python -m speechnexus_backend.asr_settlement_worker --check
+  exec -T api python -m speechnexus_backend.workers.asr_settlement_worker --check
 
 # 只扫一轮：把升级前遗留的同步 ASR 租约结掉（API 进程内的运行时平时自动跑）
 "${COMPOSE[@]}" --env-file deploy/compose.env -f deploy/compose.yaml \
-  exec -T api python -m speechnexus_backend.asr_settlement_worker --once
+  exec -T api python -m speechnexus_backend.workers.asr_settlement_worker --once
 ```
 
 `--check` 失败时打印一行 `FAIL: …` 并以退出码 1 结束（例如缺 `0057_asr_settlement` 的迁移、
@@ -1229,7 +1229,7 @@ statements`；语句数随授权函数变化，不要把它当固定值——以
   `cancellation_not_submitted_grants`、`cancellation_reconciliation_grants`、
   `deletion_plan_grants`（删除预检读取资产引用、先锁 workspace 再锁 asset、
   写入不可变计划行；含这两张表的行锁列 `UPDATE`），外加
-  `speechnexus_backend.job_runtime` 启动校验需要的发布/素材基线 `SELECT` 和
+  `speechnexus_backend.runtimes.job_runtime` 启动校验需要的发布/素材基线 `SELECT` 和
   `coordination_jobs` 的四个认领列 `UPDATE`。除 `deletion_plan_grants` 外缺任一项
   时 API 以 `Public Job writer startup rejected` 退出；删除预检的授权**不在**启动
   硬门内，缺失时 API 照常启动、启动日志 WARN 点名缺项，且仅该路由返回
@@ -1677,7 +1677,7 @@ uv run speechnexus-qualification-provenance --schema speech
 | 四件测量原件 | 两条 CLI 在任何写入前退出：`error: invalid attestation input: attestation_request_invalid`（退出码 `2`）与 `invalid private qualification input`（退出码 `2`） | 在真实 GPU 窗口按 [capacity manifest](capacity-manifest.md) 与 [qualification report](qualification-report.md) 测出原件，放仓库外、权限 `0600` |
 | 信任声明或声明请求 | 声明缺失为 `error: trust_declaration_missing`（退出码 `4`）；请求原件不合规同样是 `attestation_request_invalid`（退出码 `2`）。两者都零写入 | 按上文的声明格式准备两份文件，交由部署方评审并签署 |
 | 三个受限身份 | `pg_roles` 里没有这三个角色，资格事实表全为 `0`；`speechnexus-qualification-provenance` 输出全 `0`，`controller_observed` 与 `operator_attested` 皆无 | 建三个非 owner 角色并重放上表各自的授权声明，再按 host 端口导出连接串 |
-| 已发布且合格的内建声音 | 同步 TTS `503 backend_unavailable`，API 日志为 `Synchronous speech unavailable; no current qualified voice`（`backend/src/speechnexus_backend/speech_runtime.py:100`） | 先写来源批准与资格（控制器探针或 operator 声明），再用 `speechnexus-publish-builtin-voice` 发布 |
+| 已发布且合格的内建声音 | 同步 TTS `503 backend_unavailable`，API 日志为 `Synchronous speech unavailable; no current qualified voice`（`backend/src/speechnexus_backend/composition/speech_runtime.py:100`） | 先写来源批准与资格（控制器探针或 operator 声明），再用 `speechnexus-publish-builtin-voice` 发布 |
 | 真实引擎地址与 token | 照抄样例的 `10.0.0.11:18101` 与 64 个 0，引擎的 `/v1/models` 与 `/v1/audio/speech` 都回 `401`；换成真实地址与 `VLLM_API_KEY` 后两者都 `200` | 换成本部署引擎的地址、端口与该引擎的 `VLLM_API_KEY` |
 
 补齐顺序是身份与原件 → 来源批准 → 资格（控制器探针或 operator 声明）→ 发布 → 一次真实请求。
@@ -2250,7 +2250,7 @@ CLI 的配置，不经过本 Compose；它不是死键，只是不属于本部�
 [外部托管引擎的资格声明角色](#外部托管引擎的资格声明角色-sn_operator_attestation)。
 
 `SPEECHNEXUS_SPEECH_SETTLEMENT_DATABASE_URL` 是同步 TTS 与同步 ASR 的共同必要输入：缺失时
-`backend/src/speechnexus_backend/speech_runtime.py:50` 的必填清单不完整，工厂按
+`backend/src/speechnexus_backend/composition/speech_runtime.py:50` 的必填清单不完整，工厂按
 「启动告警点名全部缺失键」返回空装配（同步 TTS 关闭），API 其余路由照常。因此本条在
 基座拓扑里以空值转发（`:?` 守卫会让从未启用同步 TTS 的部署连 `docker compose config`
 都过不去），预置 `sn_speech_settlement` 并写回值后重启 API 才装配同步 TTS。
@@ -2404,7 +2404,7 @@ TTS 结算 worker、binding 停用 worker、TTS 恢复命令和取消对账 work
 入口都从同一环境读取，并在配置解析或构造期判定，不按请求判定。
 规则的 URL 形状要求比旧的恢复命令更严：**`https://` 也必须是裸 origin**。因此
 `https://gateway:8010/api` 与 `http://localhost:8010/api` 过去在 TTS 恢复命令里能通过，
-现在会在启动时拒绝；`python -m speechnexus_backend.recover_tts` 等恢复操作须给不带 path 的
+现在会在启动时拒绝；`python -m speechnexus_backend.ops.recover_tts` 等恢复操作须给不带 path 的
 origin。同步 ASR 结算、同步转写与取消对账曾与这条校验脱节（[#1084](https://github.com/hrygo/SpeechNexus/issues/1084)），
 现在同样在启动期拒绝不安全的明文 origin；`tests/ci/test_gateway_origin_coverage.py` 从源码
 推导读取该凭据环境键的入口，新增入口漏接规则会让该检查变红。
@@ -2568,7 +2568,7 @@ Job 路由在前置缺失时一律返回 `503 job_unavailable`（响应体结构
   但它发生在 ASGI lifespan 里，uvicorn 在启动失败时打印该异常及其 traceback（`Exception in 'lifespan'
   protocol`）、以**退出码 3** 结束进程。因此启动期**不是**「一行 `FAIL:`、无 traceback」。能打印一行
   `FAIL: ...` 并以退出码 1 结束的，是**同步装配阶段**的结算预检（`SettlementPreflightUnavailableError`，
-  见 `backend/src/speechnexus_backend/speech_runtime.py` 的 `build_speech`）：它在 uvicorn 加载应用时就失败，可被
+  见 `backend/src/speechnexus_backend/composition/speech_runtime.py` 的 `build_speech`）：它在 uvicorn 加载应用时就失败，可被
   `speechnexus_backend/main.py` 捕获。两者都不再报「角色缺授权」这种错方向的诊断。
 
 | 缺失条件（`condition`） | 响应 `detail`（`error.message` 原文） | 观察到的场景与做什么 |

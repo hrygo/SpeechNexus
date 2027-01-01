@@ -123,7 +123,7 @@ from tests.integration.test_production_runtime_intents import runtime_database a
 from tests.integration.test_public_job_atomic_admission_pg import _counts, _seed, _store
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
 
@@ -141,7 +141,7 @@ TEXT = "synthetic public job"
 PLAN_TEXT_CEILING = 4096
 # ``TtsJobInput.text.maxLength`` in contracts/speech-openapi.yaml.
 CONTRACT_TEXT_CEILING = 4_096
-# ``settings.job_receive_max_bytes`` in backend/src/speechnexus_backend/settings.py.
+# ``settings.job_receive_max_bytes`` in backend/src/speechnexus_backend/runtimes/settings.py.
 RECEIVE_BOUND = 262_144
 # The fixture's ready identity: ``_prepare_ready`` drives ``instance-new``
 # generation 1 to ready, and admission selects instances by

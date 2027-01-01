@@ -31,16 +31,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.runtimes.settings import Settings
 
-from speechnexus_backend.speech.infrastructure.postgres_pool import (
-    RoleScopedSpeechPool,
-    SpeechConnection,
-    SpeechPool,
-    role_mux_speech_pool,
-    speech_pool,
-)
-from speechnexus_backend.startup_privileges import (
+from speechnexus_backend.runtimes.startup_privileges import (
     format_alter_role_noinherit_sql,
     format_column_privilege_sql,
     format_grant_membership_sql,
@@ -49,6 +42,13 @@ from speechnexus_backend.startup_privileges import (
     format_revoke_database_temp_sql,
     format_revoke_membership_sql,
     format_schema_privilege_sql,
+)
+from speechnexus_backend.speech.infrastructure.postgres_pool import (
+    RoleScopedSpeechPool,
+    SpeechConnection,
+    SpeechPool,
+    role_mux_speech_pool,
+    speech_pool,
 )
 from speechnexus_portable_sql import PsycopgRoleScopedPool
 from speechnexus_portable_sql.contract import ListMarker

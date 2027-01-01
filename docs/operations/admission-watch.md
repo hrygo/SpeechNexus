@@ -18,7 +18,7 @@
 ## 开了会看到什么
 
 入口在启动时（`SPEECHNEXUS_ADMISSION_WATCH_ENABLED=true` 之后）用仓库共享的
-[`json_logging.use_json_logging()`](../../backend/src/speechnexus_backend/json_logging.py)
+[`json_logging.use_json_logging()`](../../backend/src/speechnexus_backend/runtimes/json_logging.py)
 把 root logger 配成 stderr 上的一行一个 JSON 对象，级别 `INFO`，`extra` 的键成为顶层字段。
 也就是说**不装任何格式化器、不做额外配置，容器日志里就是下面这些行**；其它进程若已配置 root logger，
 该函数不覆盖。logger 名是 `speechnexus_backend.speech.application.admission_watch`，一共四种事件：

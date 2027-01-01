@@ -11,7 +11,7 @@ import pytest
 import rfc8785
 from pydantic import SecretStr
 
-from speechnexus_backend import speech_runtime
+from speechnexus_backend.composition import speech_runtime
 from speechnexus_backend.speech.domain.admission import AdmissionRejectedError
 from speechnexus_backend.speech.infrastructure.admission_postgres import _is_tts_business
 from speechnexus_backend.speech.infrastructure.builtin_voice_qualification import (
@@ -159,8 +159,8 @@ def test_unqualified_capability_is_rejected(field: str, value: Any) -> None:
 async def test_default_factory_builds_and_lifespan_closes_owned_resources(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from speechnexus_backend import app as backend_app
-    from speechnexus_backend import transcription_runtime
+    from speechnexus_backend.composition import app as backend_app
+    from speechnexus_backend.composition import transcription_runtime
     from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
         GatewayExecutionClient,
     )
@@ -251,7 +251,7 @@ async def test_default_factory_builds_and_lifespan_closes_owned_resources(
 
 
 def test_factory_failure_closes_both_built_services(monkeypatch: pytest.MonkeyPatch) -> None:
-    from speechnexus_backend import transcription_runtime
+    from speechnexus_backend.composition import transcription_runtime
 
     class Resource:
         def __init__(self) -> None:

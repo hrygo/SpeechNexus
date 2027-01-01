@@ -16,7 +16,6 @@ from tests.integration.test_coordination_foundation import seed
 from tests.integration.test_production_jobs import JobDatabase
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.binding_disable_worker import _verify_principal
 from speechnexus_backend.speech.application.binding_disable_coordinator import (
     BindingDisableCoordinator,
 )
@@ -53,6 +52,7 @@ from speechnexus_backend.speech.infrastructure.binding_lifecycle_postgres import
     _Cursor,
 )
 from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
+from speechnexus_backend.workers.binding_disable_worker import _verify_principal
 
 pytestmark = pytest.mark.integration
 

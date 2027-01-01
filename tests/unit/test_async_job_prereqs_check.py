@@ -63,7 +63,7 @@ def granted_columns() -> set[tuple[str, str, str]]:
 
 
 def test_dispatch_startup_probes_match_runtime() -> None:
-    from speechnexus_backend import job_dispatch_runtime
+    from speechnexus_backend.runtimes import job_dispatch_runtime
 
     module = checker()
     assert tuple(statement for _, statement in module.DISPATCH_PROBES) == (
@@ -78,8 +78,8 @@ def test_dispatch_startup_probes_match_runtime() -> None:
 def test_role_guard_parameters_follow_the_placeholder_order() -> None:
     """`?` 没有名字,顺序就是语义;唯一一处说明重复次数的地方必须被钉住."""
 
-    from speechnexus_backend import job_dispatch_runtime
-    from speechnexus_backend.job_dispatch_runtime import role_guard_parameters
+    from speechnexus_backend.runtimes import job_dispatch_runtime
+    from speechnexus_backend.runtimes.job_dispatch_runtime import role_guard_parameters
 
     params = role_guard_parameters("sn_jobs_role", "speech")
     assert params == (
@@ -94,7 +94,7 @@ def test_role_guard_parameters_follow_the_placeholder_order() -> None:
 
 
 def test_writer_surfaces_match_runtime() -> None:
-    from speechnexus_backend import job_runtime
+    from speechnexus_backend.runtimes import job_runtime
     from speechnexus_backend.speech.infrastructure.job_writer_columns import (
         JOB_WRITER_INSERT_COLUMNS,
     )
@@ -113,7 +113,7 @@ def test_writer_surfaces_match_runtime() -> None:
 
 
 def test_required_tables_are_declared_by_the_runtime() -> None:
-    from speechnexus_backend import job_runtime
+    from speechnexus_backend.runtimes import job_runtime
 
     module = checker()
     declared = (

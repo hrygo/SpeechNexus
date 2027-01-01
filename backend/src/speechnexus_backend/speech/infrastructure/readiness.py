@@ -86,7 +86,7 @@ _DETAIL_TRUNCATED = "... (truncated)"
 CANCELLATION_DEBT_PREFIX = "cancellation_debt"
 #: The subclass of an accepted cancellation whose execution already succeeded while
 #: its lease stayed reserved. It has its own bounded operator exit
-#: (``python -m speechnexus_backend.completed_release_cli``); it is *not* the
+#: (``python -m speechnexus_backend.ops.completed_release_cli``); it is *not* the
 #: unknown-execution debt and must never be handled as one.
 COMPLETED_WITHOUT_RELEASE = "completed-without-release"
 #: Every other blocking lease: the execution is unknown, still running, never

@@ -44,7 +44,7 @@ from tests.integration.test_tts_durable_pg import database as database
 from tests.unit.backend.test_health import _settings
 from tests.unit.gateway.test_vllm_tts import SPEECH_DONE, _speech_pcm
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.deletions import SpeechDeletions
 from speechnexus_backend.speech.domain.lease_release import ReleaseLease
 from speechnexus_backend.speech.infrastructure.deletion_executions_postgres import (

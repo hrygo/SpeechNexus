@@ -281,7 +281,7 @@ def test_every_gate_failure_is_cheap_enough_for_a_startup_case(entry: list[str])
 
 # ------------------------------------------------ job-dispatch-worker entry point
 
-WORKER = "speechnexus_backend.job_dispatch_worker"
+WORKER = "speechnexus_backend.workers.job_dispatch_worker"
 WORKER_SETTINGS = {
     "SPEECHNEXUS_PROCESS_ROLE": "job-worker",
     "SPEECHNEXUS_NODE_ID": "node-local-1",

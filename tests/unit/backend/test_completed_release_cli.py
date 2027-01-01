@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend import completed_release_cli as cli
+from speechnexus_backend.ops import completed_release_cli as cli
 from speechnexus_backend.speech.application.completed_releases import CompletedLeaseSnapshot
 from speechnexus_backend.speech.application.quarantine_releases import (
     QuarantineSurfaceError,

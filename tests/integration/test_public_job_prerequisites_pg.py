@@ -39,9 +39,9 @@ from tests.integration.test_public_jobs_http import (
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_runtime import JobRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_runtime import JobRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.domain.job_prerequisites import (
     ADMISSION_DSN,
@@ -215,7 +215,7 @@ async def test_a_blank_writer_dsn_and_a_blank_admission_dsn_answer_differently(
 
 def test_the_runtime_hands_the_shared_admission_row_to_the_store() -> None:
     """The runtime embeds the table's row, not a second copy of the sentence."""
-    from speechnexus_backend import job_runtime
+    from speechnexus_backend.runtimes import job_runtime
 
     assert ADMISSION_DSN.detail == job_runtime._ADMISSION_DSN_BLANK
 

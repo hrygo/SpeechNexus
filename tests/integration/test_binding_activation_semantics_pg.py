@@ -21,7 +21,7 @@ from tests.integration.test_binding_lifecycle_pg import (
 from tests.integration.test_binding_lifecycle_pg import sandbox as sandbox
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.infrastructure.binding_lifecycle_postgres import (
     PostgresBindingLifecycle,
 )

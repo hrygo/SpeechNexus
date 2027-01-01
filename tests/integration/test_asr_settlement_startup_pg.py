@@ -45,7 +45,7 @@ def run_check(environment: dict[str, str]) -> subprocess.CompletedProcess[str]:
     inherited = {name: os.environ[name] for name in PASSTHROUGH if name in os.environ}
     inherited.update(environment)
     return subprocess.run(
-        [sys.executable, "-m", "speechnexus_backend.asr_settlement_worker", "--check"],
+        [sys.executable, "-m", "speechnexus_backend.workers.asr_settlement_worker", "--check"],
         cwd=ROOT,
         env=inherited,
         capture_output=True,

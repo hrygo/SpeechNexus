@@ -16,11 +16,6 @@ from tests.integration.test_production_runtime_intents import runtime_database a
 from tests.integration.test_transcription_admission_pg import _adapter, _audio, _plan, _recipe
 from tests.integration.test_transcription_disable_barrier_pg import _seed
 
-from speechnexus_backend.binding_disable_worker import (
-    _verify_pool_pair,
-    _verify_principal,
-    _verify_settlement_principal,
-)
 from speechnexus_backend.speech.application.binding_disable_coordinator import (
     BindingDisableCoordinator,
 )
@@ -39,6 +34,11 @@ from speechnexus_backend.speech.infrastructure.binding_lifecycle_postgres import
 )
 from speechnexus_backend.speech.infrastructure.leases_postgres import PostgresLeaseTransactions
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool, speech_pool
+from speechnexus_backend.workers.binding_disable_worker import (
+    _verify_pool_pair,
+    _verify_principal,
+    _verify_settlement_principal,
+)
 
 pytestmark = [
     pytest.mark.integration,

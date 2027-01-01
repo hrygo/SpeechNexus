@@ -8,7 +8,7 @@
 
 | 服务 | 前缀 | 设置来源 | 装配点 |
 | --- | --- | --- | --- |
-| 后端（API 及后端命令行） | `SPEECHNEXUS_` | `backend/src/speechnexus_backend/settings.py` | `Settings` 构造期 |
+| 后端（API 及后端命令行） | `SPEECHNEXUS_` | `backend/src/speechnexus_backend/runtimes/settings.py` | `Settings` 构造期 |
 | 工作台服务 | `SPEECHNEXUS_WORKBENCH_` | `backend/src/speechnexus_backend/workbench/runtime_settings.py` | `WorkbenchSettings` 构造期 |
 | 执行网关 | `SPEECHNEXUS_GATEWAY_` | `execution-gateway/src/speechnexus_gateway/settings.py` | `Settings` 构造期 |
 | 节点控制器 | `SPEECHNEXUS_CONTROLLER_` | `node-controller/src/speechnexus_node_controller/settings.py` | `Settings` 构造期 |
@@ -105,7 +105,7 @@ PY
 
 ## 新增设置项或新服务时
 
-- 新增设置字段：无需改登记表，字段派生自动覆盖；若该字段属于**后端**（前缀在 `SPEECHNEXUS_` 之内）请同时确认它归后端 `Settings` 还是后端某个入口设置类——后者需要在 `speechnexus_backend.environment.PLANES` 登记归属，否则 `tests/ci` 第 3 条会红，因为 API 会把该键当成拼错。
+- 新增设置字段：无需改登记表，字段派生自动覆盖；若该字段属于**后端**（前缀在 `SPEECHNEXUS_` 之内）请同时确认它归后端 `Settings` 还是后端某个入口设置类——后者需要在 `speechnexus_backend.runtimes.environment.PLANES` 登记归属，否则 `tests/ci` 第 3 条会红，因为 API 会把该键当成拼错。
 - 新增服务或新前缀：在 `SERVICE_PREFIXES` 登记前缀与扫描面，并在该服务的设置模块里调用 `refuse_unrecognised_prefixed_environment`。
 - 新增部署面变量（Compose 插值、脚本输入、测试面）：在对应 `PLANES` 登记，`tests/ci` 第 4 条要求它至少匹配一个仓库内真实出现的变量名。
 

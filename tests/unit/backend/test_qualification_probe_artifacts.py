@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.qualification_probe_artifacts import (
+from speechnexus_backend.ops.qualification_probe_artifacts import (
     ArtifactQualificationError,
     verify_local_tts_artifacts,
 )

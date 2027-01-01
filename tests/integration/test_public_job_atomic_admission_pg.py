@@ -20,7 +20,10 @@ from tests.integration.test_production_jobs import database as database
 from tests.integration.test_production_runtime_intents import runtime_database as runtime_database
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.job_runtime import _verify_admission_privileges, _verify_privileges
+from speechnexus_backend.runtimes.job_runtime import (
+    _verify_admission_privileges,
+    _verify_privileges,
+)
 from speechnexus_backend.speech.domain.public_jobs import (
     JobSubmission,
     NewPublicJob,

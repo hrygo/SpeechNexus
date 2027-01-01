@@ -44,12 +44,12 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_cancellation_runtime import (
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_cancellation_runtime import (
     UnconfirmedCancellationSettlement,
     _PublicJobsSettlement,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.job_cancellation import CancellationCapacity
 from speechnexus_backend.speech.application.job_cancellation_reconciliation import (
     JobCancellationReconciler,

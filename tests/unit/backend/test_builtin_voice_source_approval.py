@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.builtin_voice_source_approval import (
+from speechnexus_backend.ops.builtin_voice_source_approval import (
     BuiltinSourceApprovalError,
     approve_builtin_voice_source,
 )
@@ -53,7 +53,7 @@ def test_invalid_input_rejected_before_database(field: str, value: Any) -> None:
 def test_cli_rejects_submicrosecond_input_without_connecting_or_leaking(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from speechnexus_backend.approve_builtin_voice_source import main
+    from speechnexus_backend.ops.approve_builtin_voice_source import main
 
     monkeypatch.setenv(
         "SPEECHNEXUS_SOURCE_APPROVAL_WRITER_DATABASE_URL", "postgresql://private:secret@invalid/db"
@@ -80,7 +80,7 @@ def test_cli_rejects_submicrosecond_input_without_connecting_or_leaking(
 def test_cli_rejects_missing_writer_configuration(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    from speechnexus_backend.approve_builtin_voice_source import main
+    from speechnexus_backend.ops.approve_builtin_voice_source import main
 
     monkeypatch.delenv("SPEECHNEXUS_SOURCE_APPROVAL_WRITER_DATABASE_URL", raising=False)
     values = {
@@ -121,7 +121,7 @@ def test_malformed_conninfo_never_reaches_pool_or_leaks(
     capsys: pytest.CaptureFixture[str],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    from speechnexus_backend.approve_builtin_voice_source import main
+    from speechnexus_backend.ops.approve_builtin_voice_source import main
 
     marker = "synthetic_private_marker"
     monkeypatch.setenv(
@@ -147,7 +147,7 @@ def test_pool_diagnostics_and_cleanup_do_not_leak(
 ) -> None:
     import logging
 
-    from speechnexus_backend.approve_builtin_voice_source import main
+    from speechnexus_backend.ops.approve_builtin_voice_source import main
 
     marker = "synthetic_private_marker"
     monkeypatch.setenv(
@@ -170,11 +170,11 @@ def test_pool_diagnostics_and_cleanup_do_not_leak(
                 raise ValueError(marker)
 
     monkeypatch.setattr(
-        "speechnexus_backend.approve_builtin_voice_source.speech_pool",
+        "speechnexus_backend.ops.approve_builtin_voice_source.speech_pool",
         lambda *a, **kw: Pool(kw["name"]),
     )
     monkeypatch.setattr(
-        "speechnexus_backend.approve_builtin_voice_source.approve_builtin_voice_source",
+        "speechnexus_backend.ops.approve_builtin_voice_source.approve_builtin_voice_source",
         lambda *a, **kw: {"outcome": "recorded", "source_approval_id": "source-test"},
     )
     with pytest.raises(SystemExit) as result:

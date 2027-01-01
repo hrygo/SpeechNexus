@@ -19,7 +19,7 @@ import httpx
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import (
     PublicJobs,
 )

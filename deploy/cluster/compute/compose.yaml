@@ -158,7 +158,7 @@ services:
     depends_on:
       gateway:
         condition: service_started
-    command: ["python", "-m", "speechnexus_backend.binding_disable_worker"]
+    command: ["python", "-m", "speechnexus_backend.workers.binding_disable_worker"]
     environment:
       SPEECHNEXUS_PROCESS_ROLE: binding-disable-worker
       SPEECHNEXUS_DATABASE_SCHEMA: speech

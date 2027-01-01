@@ -10,7 +10,7 @@ date: 2026-11-18
 同步转写（`POST /v1/audio/transcriptions`）的容量由 API 进程内的**独立 ASR 结算运行时**归还。该运行时只做一件事：把网关已经持久化的执行终态交给唯一的 `LeaseService.release`
 规则，由那条规则在加锁事务里判定并归还本租约的增量。它自己不判定终态、不隔离、不发 abort/drain、不写执行事实。每次同步转写准入在**同一个事务**里写一条持久结算根（`speech_asr_settlement`），因此进程崩溃、网关应答丢失或客户端断连之后，结算仍可重放。
 
-本文定义目标行为与判据。`backend/src` 的 `backend/src/speechnexus_backend/transcription_runtime.py` 已装配 `AsrSettlementRuntime`，`backend/src/speechnexus_backend/asr_settlement_worker.py` 提供 `--check` 与 `--once` 两个运维入口；`docs/operations/compose-minimal.md` 的同步 ASR 行按 `DEL-543`（2026-11-18）的真机读数陈述为成功后自动释放。落地顺序与提交单元见[实施计划](../plans/2026-11-18-sync-transcription-settlement.md)。
+本文定义目标行为与判据。`backend/src` 的 `backend/src/speechnexus_backend/composition/transcription_runtime.py` 已装配 `AsrSettlementRuntime`，`backend/src/speechnexus_backend/workers/asr_settlement_worker.py` 提供 `--check` 与 `--once` 两个运维入口；`docs/operations/compose-minimal.md` 的同步 ASR 行按 `DEL-543`（2026-11-18）的真机读数陈述为成功后自动释放。落地顺序与提交单元见[实施计划](../plans/2026-11-18-sync-transcription-settlement.md)。
 
 ## 1. 问题与既有事实
 
@@ -31,12 +31,12 @@ date: 2026-11-18
 | 执行以成功终态收尾，并写入 `engine_terminal_response` 停止与释放双证据 | 执行网关的 file worker | `execution-gateway/src/speechnexus_gateway/infrastructure/file_execution_worker.py:380` → `execution-gateway/src/speechnexus_gateway/application/execution_completion.py:55` → `execution-gateway/src/speechnexus_gateway/infrastructure/stop_sql.py:62` |
 | 释放只扣本租约增量、CAS 更新 host/instance/attempt/quota/lease | 仓库已有的释放事务 | `backend/src/speechnexus_backend/speech/infrastructure/lease_release_sql.py:30` |
 | 释放的授权判据 | 仓库已有的领域规则 | `backend/src/speechnexus_backend/speech/domain/lease_release.py:121` |
-| 同步转写的准入装配 | 准入事务在提交内写 root；`build_transcription` 只装配依赖与 `AsrSettlementRuntime` | `backend/src/speechnexus_backend/transcription_runtime.py:56` |
+| 同步转写的准入装配 | 准入事务在提交内写 root；`build_transcription` 只装配依赖与 `AsrSettlementRuntime` | `backend/src/speechnexus_backend/composition/transcription_runtime.py:56` |
 
 同步转写的操作 id 在 `speech_jobs` 里没有对应行：准入事务写的是 `coordination_jobs` / `coordination_outbox`
 （`backend/src/speechnexus_backend/speech/infrastructure/admission_sql.py:337`、`backend/src/speechnexus_backend/speech/infrastructure/jobs_sql.py:70`），
 其 `job_id` 是 `job-…`，而租约的 `operation_id` 是 `operation-…`（`backend/src/speechnexus_backend/speech/infrastructure/transcription_admission.py:292`）。
-因此运维出口 `python -m speechnexus_backend.completed_release_cli` 的识别快照按
+因此运维出口 `python -m speechnexus_backend.ops.completed_release_cli` 的识别快照按
 `speech_jobs.job_id = admission_leases.operation_id` 关联（`backend/src/speechnexus_backend/speech/infrastructure/quarantine_release_postgres.py:117`），
 读到的 `job_state`、围栏、对账账本三列全为空，工具在 `_require_accepted_cancellation` 处以
 `completed_release_not_accepted_cancellation` 拒绝（`backend/src/speechnexus_backend/speech/domain/completed_release.py:292`）。
@@ -67,7 +67,7 @@ date: 2026-11-18
 1. **没有持久工作项。** 释放必须发生在网关成功之后；如果进程在响应写出后、释放提交前退出，或客户端断连导致请求协程被取消，就没有任何记录会再次尝试。`#974` 的形态正是「网关已经成功、A 侧没有归还」，内联释放把同一个窗口从「没有调用者」换成「调用者退出后没有重试」，并没有消除它。
 2. **把结算事务放进请求尾。** 释放要对 `resource_pools`、`workspace_quotas`、`host_nodes`、`engine_instances` 逐行 `FOR UPDATE`
    （`backend/src/speechnexus_backend/speech/infrastructure/lease_release_sql.py:45`），这些正是准入事务的热行；在请求路径里执行会把每个成功转写与同池准入串行化，并让客户端响应等待结算提交。
-3. **权限面不成立。** API 运行身份是宽身份；TTS 的结算刻意使用受限非 owner 身份，并在启动时逐列核对授权边界（`backend/src/speechnexus_backend/tts_settlement_worker.py:90`）。内联释放要么让宽身份做结算决定、失去这层自检，要么在请求路径再开受限池，连接预算与延迟都变差。
+3. **权限面不成立。** API 运行身份是宽身份；TTS 的结算刻意使用受限非 owner 身份，并在启动时逐列核对授权边界（`backend/src/speechnexus_backend/workers/tts_settlement_worker.py:90`）。内联释放要么让宽身份做结算决定、失去这层自检，要么在请求路径再开受限池，连接预算与延迟都变差。
 4. **与 TTS 不一致。** 同步 TTS 的成功结算不在请求路径里，而在独立运行时；两条同步入口用两种触发模型，会把「成功即释放」变成两条需要分别验证的规则。
 
 ### 2.4 权限结论
@@ -277,7 +277,7 @@ worker 在调用释放前查询一次网关执行状态（`GatewayExecutionClien
 
 此外，worker 在打开自己的连接池后核对身份：两个池必须是同一数据库、同一 schema、**不同角色**；
 结算角色不能有 `SET ROLE`、角色管理或预定义角色权限（沿用 `_verify_no_role_switch` 与
-`_verify_pool_pair` 的判据，`backend/src/speechnexus_backend/binding_disable_worker.py:200`、`:362`）；
+`_verify_pool_pair` 的判据，`backend/src/speechnexus_backend/workers/binding_disable_worker.py:138`、`:268`）；
 逐列权限核对改用 TTS worker 的同一函数，允许集合为三张结算表（§7.1）。
 preflight 的只读检查跑在准入身份上（需要读 `admission_operations.request_document` 识别 `asr_file`），
 worker 再用准入身份重跑一次，确保两个池指向同一套事实。
@@ -285,7 +285,7 @@ worker 再用准入身份重跑一次，确保两个池指向同一套事实。
 ### 7.4 参考部署
 
 不需要新服务、新容器或新 profile：worker 在 API 进程内启动，与同步 TTS 的结算运行时同形
-（`backend/src/speechnexus_backend/speech_runtime.py:88`）。需要的变更只有：
+（`backend/src/speechnexus_backend/composition/speech_runtime.py:88`）。需要的变更只有：
 
 - 迁移新建 `speech_asr_settlement`；
 - 参考部署的两条 provisioning 路径（fresh install 与已有部署升级）都给 `sn_speech_settlement`
@@ -305,7 +305,7 @@ worker 再用准入身份重跑一次，确保两个池指向同一套事实。
 | 准入身份缺 `INSERT` 授权 | 准入事务整体回滚，请求失败（不产生「有租约无 root」的半成品）；修复是重放 provisioning 授权 |
 
 这与 TTS 的既有口径逐条相同：缺配置时特性关闭而不是带病启动；配置了但起不来时整体拒绝启动
-（`backend/src/speechnexus_backend/speech_runtime.py:67`、`:117`）。
+（`backend/src/speechnexus_backend/composition/speech_runtime.py:67`、`:117`）。
 
 ## 8. 可撤销性
 

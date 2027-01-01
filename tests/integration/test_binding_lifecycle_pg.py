@@ -31,8 +31,8 @@ from tests.integration.test_publications_storage import (
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.binding_runtime import BindingLifecycleRuntime
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.binding_runtime import BindingLifecycleRuntime
 from speechnexus_backend.speech.application.public_jobs import (
     ModelNotPublishedError,
     PublicJobs,

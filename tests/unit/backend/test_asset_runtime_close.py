@@ -16,8 +16,8 @@ from typing import BinaryIO
 
 import pytest
 
-from speechnexus_backend import asset_runtime as asset_runtime_module
-from speechnexus_backend.asset_runtime import AssetRuntime
+from speechnexus_backend.runtimes import asset_runtime as asset_runtime_module
+from speechnexus_backend.runtimes.asset_runtime import AssetRuntime
 from speechnexus_backend.speech.domain.assets import AssetPolicy, AssetPurpose, Inspection
 from tests.unit.backend.test_asset_inspector_wiring import (
     URL,
@@ -137,7 +137,7 @@ def test_unconfirmed_inspector_stop_is_reported_and_never_reads_as_success(
     inspector = RecordingInspector(events, stop_confirmed=False)
     runtime, pool, objects = _injected_runtime(monkeypatch, inspector, events)
 
-    with caplog.at_level(logging.WARNING, logger="speechnexus_backend.asset_runtime"):
+    with caplog.at_level(logging.WARNING, logger="speechnexus_backend.runtimes.asset_runtime"):
         stopped = runtime.close()
 
     assert stopped is False

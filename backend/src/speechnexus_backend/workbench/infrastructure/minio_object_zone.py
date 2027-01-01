@@ -25,7 +25,7 @@ from minio.datatypes import Object
 from urllib3.response import BaseHTTPResponse
 from urllib3.util import Retry, Timeout
 
-from speechnexus_backend.restore_storage import StorageWitness, storage_witness_matches
+from speechnexus_backend.runtimes.storage_witness import StorageWitness, storage_witness_matches
 from speechnexus_backend.workbench.application.downloads import DownloadContent, DownloadError
 from speechnexus_backend.workbench.application.saved_assets import ObjectZoneUnavailableError
 

@@ -76,7 +76,7 @@ DEFAULT_KINDS = "asr,tts"
 
 # The API's Job writer also reads publication and asset facts that no Job grant
 # function declares, and updates the coordination claim columns. Missing any of
-# them stops API startup (speechnexus_backend.job_runtime.REQUIRED_SELECT plus the
+# them stops API startup (speechnexus_backend.runtimes.job_runtime.REQUIRED_SELECT plus the
 # coordination projection), so they are installed here with the Job grants.
 WRITER_BASELINE_SELECT = (
     "speech_workspaces",

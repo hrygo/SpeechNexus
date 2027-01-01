@@ -10,13 +10,13 @@ from threading import Event
 
 import pytest
 
-from speechnexus_backend.artifact_retention_worker import run_retention
 from speechnexus_backend.speech.application.artifact_retention import (
     ArtifactRetention,
     RetentionOutcome,
 )
 from speechnexus_backend.speech.application.artifacts import ArtifactService, ContentReader
 from speechnexus_backend.speech.domain.artifacts import ArtifactError, ArtifactRecord
+from speechnexus_backend.workers.artifact_retention_worker import run_retention
 
 NOW = 1_700_000_000_000_000
 RETENTION_US = 30 * 24 * 60 * 60 * 1_000_000

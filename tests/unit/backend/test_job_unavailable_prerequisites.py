@@ -25,7 +25,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from speechnexus_contracts import ContractValidationError
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import JobRejectedError, PublicJobs
 from speechnexus_backend.speech.domain.job_prerequisites import (
     ADMISSION_DSN,

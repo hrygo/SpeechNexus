@@ -1441,8 +1441,8 @@ def flatten_routes(routes: Iterable[Any]) -> Iterator[Any]:
 
 def load_app(root: Path = ROOT, *, assets: Any = None, workspaces: Any = None) -> Any:
     _ensure_source_path(root)
-    from speechnexus_backend.app import create_app
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.composition.app import create_app
+    from speechnexus_backend.runtimes.settings import Settings
 
     with _without_speechnexus_environment():
         settings = Settings(

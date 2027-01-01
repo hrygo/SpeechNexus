@@ -433,7 +433,7 @@ services:
   binding-disable-worker:
     profiles: ["binding-disable"]
     build: *python-build
-    command: ["python", "-m", "speechnexus_backend.binding_disable_worker"]
+    command: ["python", "-m", "speechnexus_backend.workers.binding_disable_worker"]
     user: "${SPEECHNEXUS_RUNTIME_UID:?set SPEECHNEXUS_RUNTIME_UID from id -u}:${SPEECHNEXUS_RUNTIME_GID:?set SPEECHNEXUS_RUNTIME_GID from id -g}"
     network_mode: "service:gateway"
     environment:

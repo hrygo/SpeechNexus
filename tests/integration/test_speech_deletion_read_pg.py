@@ -51,8 +51,8 @@ from tests.integration.test_speech_deletion_execute_pg import (
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.job_runtime import _verify_privileges
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.job_runtime import _verify_privileges
 from speechnexus_backend.speech.application.deletions import SpeechDeletions
 from speechnexus_backend.speech.domain.deletion import (
     DeletionPlan,

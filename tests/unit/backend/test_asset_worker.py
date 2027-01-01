@@ -8,9 +8,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from speechnexus_backend.asset_worker import run_maintenance
 from speechnexus_backend.speech.application.assets import AssetService
 from speechnexus_backend.speech.domain.assets import AssetError
+from speechnexus_backend.workers.asset_worker import run_maintenance
 
 
 def test_once_is_one_bounded_pass_and_already_stopped_does_not_run() -> None:

@@ -18,7 +18,7 @@ import httpx
 import pytest
 import rfc8785
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.deletions import (
     PlanReceipt,
     PlanSnapshot,

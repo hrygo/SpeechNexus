@@ -39,9 +39,9 @@ from tests.integration.test_realtime_tts_public_admission_pg import (
     realtime_tts_admission as realtime_tts_admission,
 )
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.realtime_session_runtime import RealtimeSessionRuntime
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.composition.realtime_session_runtime import RealtimeSessionRuntime
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.public_jobs import canonical_digest
 from speechnexus_backend.speech.domain.realtime_sessions import SessionRejectedError
 from speechnexus_backend.speech.infrastructure.realtime_session_grants import (

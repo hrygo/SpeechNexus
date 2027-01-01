@@ -21,7 +21,7 @@ from speechnexus_backend.runtimes.batch_privilege_verifier import (
     enabled_api_mux_roles,
     load_role_grants_manifest,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.postgres_pool import (
     RoleScopedSpeechPool,
     _EmptyCursorResult,

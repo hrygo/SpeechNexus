@@ -301,8 +301,8 @@ HTTP/1.1 422 Unprocessable Content
 | D4 | `docs/operations/async-job-runbook.md:34`（该行须含 `未发布 binding 时创建返回`）（`25c96360` 时在 32；现文第 4 项已写「未发布 binding 返回 422、缺配额行返回 422、实例容量才是 429」） | （`25c96360` 时）第 4 项写"没有实例时创建返回 `429 job_capacity_exhausted`"；从零实测先得到 `422 model_not_published`（binding 未发布），容量判定在 `public_job_admission.py:253`，排在绑定、输入资产与配额之后 | 改成"已发布 binding 且工作空间配额存在时，才由容量返回 429；从零未发布 binding 时先 422"（现文已按此改） |
 | D5 | `docs/operations/async-job-runbook.md:122`（该行须含 `请求只有走到准入才会得到`）（`25c96360` 时在 109；现文已补「只有走到准入才会得到 503」的限定） | （`25c96360` 时）"只配 writer 时创建仍返回 `503 job_unavailable`"；实测（writer 已配、admission 为空、无 binding）返回 `422 model_not_published`。只有请求走到准入时才会是 503 | 加"在有已发布 binding 的部署上"限定，并同时给出从零会先看到的 422（现文已按此改） |
 | D6 | `docs/operations/async-job-runbook.md:363`（该行须含 `入口是公共 HTTP 契约的三条已装配写路径`）（`25c96360` 时在 319；现文已在 §7.1 补上发布 binding 的三条写路径）、`:704`，以及 `docs/operations/compose-minimal.md` 第 6 节 | （`25c96360` 时）两份手册都假设"已发布 binding + 完整 execution_defaults + 工作空间配额"是既有事实，却没有任何步骤产生它们；第 6 节只写回 `SPEECHNEXUS_BINDING_WRITER_DATABASE_URL`，没有草稿/发布命令。结果是"照文档起一套"永远创建不出 Job | 二选一：补一节"从零发布一个 binding（含 manifest 与 evidence）"并纳入自检；或明确写"本参考部署不产生 binding，异步 Job 需要另按 [发布 binding](publish-binding-revision.md) 与[绑定生命周期](binding-lifecycle.md) 取证"，同时把它列为创建 Job 的前置（现文已按此改：`async-job-runbook.md` §7.1「发布 binding」） |
-| D7 | `deploy/job-startup-gate.py:538`（守卫 SQL 在 `backend/src/speechnexus_backend/job_dispatch_runtime.py:337` 的 `has_schema_privilege`） | 迁移未执行时，角色守卫先于 `migration_findings` 运行，`has_schema_privilege` 对不存在的 `speech` schema 抛 `InvalidSchemaName`，未捕获 → 直接 traceback 退出；手册承诺的"迁移缺失点名"不出现 | 先跑 `migration_findings`（它用 `to_regclass`，schema 缺失也安全），或给守卫 SQL 加 `to_regnamespace(schema) IS NOT NULL` 前置判断，并捕获 `InvalidSchemaName` |
-| D8 | `backend/src/speechnexus_backend/speech_runtime.py:91` → `backend/src/speechnexus_backend/speech/infrastructure/tts_settlement_preflight.py:73` | 迁移未执行时 API 启动在同步 TTS 结算预检里抛 `UndefinedTable: relation "admission_leases" does not exist`，未捕获 traceback、进程退出并进入重启循环；没有"先跑迁移"的点名拒绝 | 预检捕获缺表/缺 schema，按启动闸门的风格输出"迁移未执行，先跑 migration profile"并退出码非零 |
+| D7 | `deploy/job-startup-gate.py:538`（守卫 SQL 在 `backend/src/speechnexus_backend/runtimes/job_dispatch_runtime.py:337` 的 `has_schema_privilege`） | 迁移未执行时，角色守卫先于 `migration_findings` 运行，`has_schema_privilege` 对不存在的 `speech` schema 抛 `InvalidSchemaName`，未捕获 → 直接 traceback 退出；手册承诺的"迁移缺失点名"不出现 | 先跑 `migration_findings`（它用 `to_regclass`，schema 缺失也安全），或给守卫 SQL 加 `to_regnamespace(schema) IS NOT NULL` 前置判断，并捕获 `InvalidSchemaName` |
+| D8 | `backend/src/speechnexus_backend/composition/speech_runtime.py:91` → `backend/src/speechnexus_backend/speech/infrastructure/tts_settlement_preflight.py:73` | 迁移未执行时 API 启动在同步 TTS 结算预检里抛 `UndefinedTable: relation "admission_leases" does not exist`，未捕获 traceback、进程退出并进入重启循环；没有"先跑迁移"的点名拒绝 | 预检捕获缺表/缺 schema，按启动闸门的风格输出"迁移未执行，先跑 migration profile"并退出码非零 |
 | D9 | `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py:788` | writer/admission 缺失时统一 `503 job_unavailable`，不点名缺哪个 DSN；这与手册写法一致，但不满足 `#572` 的"错误点名缺的是哪一个前置" | 至少在启动期日志点名哪些可选 DSN 为空，或在错误 `message` 里给出可操作提示（不回显 DSN 内容） |
 | D10 | `deploy/compose.yaml:1` 与两份手册第 1 节 | Compose 文件自带 `name: speechnexus`，手册没提独立项目名；两套部署直接相遇时会争抢容器/卷/网络名 | 手册第 1 节显式给出 `COMPOSE_PROJECT_NAME`（或 `-p`）示例，并说明端口/子网/项目名三者一起改 |
 | D11 | `docs/operations/async-job-runbook.md:643`（该行须含 `只会得到连接`） | 引擎健康探测写成在**操作主机**上 `curl "${SPEECHNEXUS_ENGINE_HEALTH_URL%/}/health"`，而示例值是 `host.docker.internal`，操作主机上不可解析/不可达（本轮 `curl` 得到 `Empty reply from server`，注册得到 `engine_unreachable`） | 改成在注册容器同一网络内探测（例如 `docker compose run --rm --entrypoint curl engine-register …`），或用可被两处共同解析的地址，并说明 `host.docker.internal` 只对容器有意义 |
@@ -556,15 +556,15 @@ volumes_end
 给出但不合法的取值则在草稿期就是 `400 invalid_binding_request`。
 
 **（2）工作空间配额。** `workspace_quotas` 没有独立管理入口：`POST /v1/nexus/workspaces`
-只写 `speech_workspaces`，配额行只由注册写入（`backend/src/speechnexus_backend/engine_registration.py:488`
+只写 `speech_workspaces`，配额行只由注册写入（`backend/src/speechnexus_backend/ops/engine_registration.py:488`
 的 `_ensure_quota`，INSERT 在 `:490`）。同一工作空间重复注册时 `policy_revision` 必须与已有行一致，
 否则注册以 `quota_policy_conflict` 退出
-（`backend/src/speechnexus_backend/engine_registration.py:502`）。约束对照的是**配方**的
+（`backend/src/speechnexus_backend/ops/engine_registration.py:502`）。约束对照的是**配方**的
 `policy_revision_id`，不是 binding 的字段：`workspace_quotas.policy_revision` 取注册输入，
 gateway 在执行期再按私有端点配置的 `vad_tuning.config_revision` 逐字段比对。
 
 **（3）宿主机容量。** `host_nodes` 同样只有一个写入口：`_ensure_host`
-（`backend/src/speechnexus_backend/engine_registration.py:364`，INSERT 在 `:370`）。容量向量
+（`backend/src/speechnexus_backend/ops/engine_registration.py:364`，INSERT 在 `:370`）。容量向量
 来自注册输入的计划（`steady + per_slot × max_slots` 与 `peak` 取大），准入侧不再重读
 `host_nodes` 做算术，只要求存在 ready 实例与 active 池 owner。因此「容量登记」不是单独的管理
 端点，就是第 12 步本身。

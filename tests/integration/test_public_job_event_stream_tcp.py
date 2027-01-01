@@ -30,8 +30,8 @@ from tests.integration.test_public_jobs_http import PREFIX, JobSandbox, _setting
 from tests.integration.test_public_jobs_http import jobs_db as jobs_db
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend import app as backend_app
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition import app as backend_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.domain.public_jobs import JobEventFact
 from speechnexus_backend.speech.interfaces.http.jobs import _EVENT_BATCH

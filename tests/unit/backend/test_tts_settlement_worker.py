@@ -130,7 +130,7 @@ async def test_unknown_release_queries_original_before_marking_settled() -> None
 
 
 def settlement_settings(origin: str) -> Any:
-    from speechnexus_backend.tts_settlement_worker import TtsSettlementWorkerSettings
+    from speechnexus_backend.workers.tts_settlement_worker import TtsSettlementWorkerSettings
 
     return TtsSettlementWorkerSettings.model_validate(
         {

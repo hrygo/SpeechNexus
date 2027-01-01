@@ -278,7 +278,7 @@ models、capabilities、transcriptions 和两条 voices GET 的框架 405 统一
 `method_not_allowed` 公共错误 envelope，保留 `Allow`；已有资源错误码保持原行为。
 下列为原审计基线，不代表当前返回格式。
 
-405 由框架对错误方法产生，经 `backend/src/speechnexus_backend/app.py::create_app.asset_http_error` 的全局处理器改写为稳定错误体
+405 由框架对错误方法产生，经 `backend/src/speechnexus_backend/composition/app.py::create_app.asset_http_error` 的全局处理器改写为稳定错误体
 （assets/artifacts/workspaces/jobs/speech 五个前缀），其余前缀保留 FastAPI 默认 `{"detail":"..."}`。
 
 - 已声明 405：`createSpeech`、三个 profiles 操作、`getPronunciationRevision`。
@@ -291,7 +291,7 @@ models、capabilities、transcriptions 和两条 voices GET 的框架 405 统一
 
 ### 5.4 全局 404 语义被前缀处理器改写
 
-`backend/src/speechnexus_backend/app.py::create_app.asset_http_error` 的 `JOB_PREFIX` 分支把 `/v1/nexus/jobs/*` 下的任意 404
+`backend/src/speechnexus_backend/composition/app.py::create_app.asset_http_error` 的 `JOB_PREFIX` 分支把 `/v1/nexus/jobs/*` 下的任意 404
 改写为 `job_not_found`。因此未注册子路径（如 `/v1/nexus/jobs/{job_id}/unknown-subpath`）返回 `404 job_not_found`
 而不是"路由不存在"（复核基线实测 §7.1 R6）。
 
@@ -765,8 +765,8 @@ endpoint 源码无法定位则相反：它使检查直接失败，不把空状�
 | 4 | `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py:316-317` | 非法 `Idempotency-Key` → `invalid_job_request`（400） | `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py::_idempotency_key`、`backend/src/speechnexus_backend/speech/interfaces/http/jobs.py::create_job_router.cancel_job` | **成立**：键校验先于服务调用，仍返回 400 |
 | 5 | `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py:171-228` | `createJob` 无 403/429 产生路径 | `backend/src/speechnexus_backend/speech/interfaces/http/jobs.py::_create` | **成立**：`_create` 无 Host/Origin 拒绝与限流分支 |
 | 6 | `backend/src/speechnexus_backend/speech/interfaces/http/job_errors.py:9` | `invalid_job_request` 定义为 400 | `backend/src/speechnexus_backend/speech/interfaces/http/job_errors.py::_ERRORS`（`invalid_job_request`） | **成立**：映射未变 |
-| 7 | `backend/src/speechnexus_backend/app.py:436-497` | 全局处理器把五前缀的 404/405 改写为稳定错误体 | `backend/src/speechnexus_backend/app.py::create_app.asset_http_error` | **成立**：五前缀与 404/405 分支仍在；行号已移至 454-515 |
-| 8 | `backend/src/speechnexus_backend/app.py:475-485` | `/v1/nexus/jobs/*` 的 404 改写为 `job_not_found`，未注册的 `retryJob`/`streamJobEvents` 因此返回 404 | `backend/src/speechnexus_backend/app.py::create_app.asset_http_error`（`JOB_PREFIX` 分支） | **部分过期**："未注册 → 404"已过期，`#432` 已注册两条路由，404 现在表示任务不存在；"404 改写为 `job_not_found`"仍成立，未注册子路径继续被改写（§7.1 R4-R6） |
+| 7 | `backend/src/speechnexus_backend/composition/app.py:436-497` | 全局处理器把五前缀的 404/405 改写为稳定错误体 | `backend/src/speechnexus_backend/composition/app.py::create_app.asset_http_error` | **成立**：五前缀与 404/405 分支仍在；行号已移至 454-515 |
+| 8 | `backend/src/speechnexus_backend/composition/app.py:475-485` | `/v1/nexus/jobs/*` 的 404 改写为 `job_not_found`，未注册的 `retryJob`/`streamJobEvents` 因此返回 404 | `backend/src/speechnexus_backend/composition/app.py::create_app.asset_http_error`（`JOB_PREFIX` 分支） | **部分过期**："未注册 → 404"已过期，`#432` 已注册两条路由，404 现在表示任务不存在；"404 改写为 `job_not_found`"仍成立，未注册子路径继续被改写（§7.1 R4-R6） |
 
 计数说明：issue 记为 `jobs.py` 6 条；实际为 `http/jobs.py` 5 条 + 同结论引用的 `http/job_errors.py:9` 1 条，
 加上 `app.py` 2 条，共 8 条。另有 `backend/src/speechnexus_backend/workbench/infrastructure/public_speech_render_jobs.py:69,91`

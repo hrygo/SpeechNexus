@@ -16,8 +16,8 @@ from tests.integration.test_realtime_sessions_pg import database as database
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_realtime_session_policy import CatalogueCursor
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.binding_documents import (
     encode_document as encode_binding,
 )

@@ -35,7 +35,7 @@ from tests.integration.test_coordination_foundation import Foundation
 from tests.integration.test_coordination_foundation import foundation as foundation
 from tests.integration.test_production_jobs import database as database
 
-from speechnexus_backend.quarantine_release_runtime import verify_quarantine_release_role
+from speechnexus_backend.runtimes.quarantine_release_runtime import verify_quarantine_release_role
 from speechnexus_backend.speech.application.lease_reconciliation import (
     LeaseReconciliation,
     LeaseReconciliationReport,

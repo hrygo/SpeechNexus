@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops.engine_registration import (
     _DIMENSIONS,
     HOST_INSERT,
     POOL_INSERT,

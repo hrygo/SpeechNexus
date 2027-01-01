@@ -423,7 +423,7 @@ class ConfigurationPrerequisitesTest(unittest.TestCase):
                     for keyword in call.keywords:  # type: ignore[union-attr]
                         if keyword.arg == "default":
                             declared[name] = _const(keyword.value)
-        runtime_tree = source_tree("backend/src/speechnexus_backend/asset_runtime.py")
+        runtime_tree = source_tree("backend/src/speechnexus_backend/runtimes/asset_runtime.py")
         runtime_defaults: dict[str, object] = {}
         for node in ast.walk(runtime_tree):
             name = ""

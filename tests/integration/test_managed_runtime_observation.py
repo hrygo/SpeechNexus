@@ -44,13 +44,13 @@ from tests.unit.controller.test_kubernetes_runtime import (
 )
 from tests.unit.controller.test_kubernetes_runtime import warmup_engine as warmup_engine
 
-from speechnexus_backend.managed_runtime_observation import (
+from speechnexus_backend.ops.managed_runtime_observation import (
     ManagedPrepareEvidence,
     main,
     observe_managed_prepare,
 )
-from speechnexus_backend.managed_runtime_renewal import main as renew_main
-from speechnexus_backend.managed_runtime_renewal import renew_managed_readiness
+from speechnexus_backend.ops.managed_runtime_renewal import main as renew_main
+from speechnexus_backend.ops.managed_runtime_renewal import renew_managed_readiness
 from speechnexus_backend.speech.application.runtime_intents import RuntimeService
 from speechnexus_backend.speech.domain.runtime_controller import ControllerObservation
 from speechnexus_backend.speech.domain.runtime_intents import (

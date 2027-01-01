@@ -14,12 +14,6 @@ from tests.integration.test_production_leases import LeaseDatabase
 from tests.integration.test_zero_dispatch_release_pg import lease as lease
 from tests.integration.test_zero_dispatch_release_pg import no_dispatch_failure
 
-from speechnexus_backend import binding_disable_worker
-from speechnexus_backend.binding_disable_worker import (
-    BindingDisableWorkerSettings,
-    _verify_settlement_principal,
-    run,
-)
 from speechnexus_backend.speech.application.binding_disable_coordinator import (
     BindingDisableCoordinator,
     DisablePassResult,
@@ -30,6 +24,12 @@ from speechnexus_backend.speech.infrastructure.binding_disable_targets_schema im
 )
 from speechnexus_backend.speech.infrastructure.execution_release_schema import release_guard_grants
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool, speech_pool
+from speechnexus_backend.workers import binding_disable_worker
+from speechnexus_backend.workers.binding_disable_worker import (
+    BindingDisableWorkerSettings,
+    _verify_settlement_principal,
+    run,
+)
 
 pytestmark = pytest.mark.integration
 

@@ -415,8 +415,8 @@ def test_writer_and_reader_privileges_and_real_runtime_refuses_unreviewed_public
     from fastapi.testclient import TestClient
     from tests.unit.backend.test_health import _settings
 
-    from speechnexus_backend.app import create_app
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.composition.app import create_app
+    from speechnexus_backend.runtimes.settings import Settings
     from speechnexus_backend.speech.infrastructure.profile_publication_schema import (
         profile_publication_reader_grants,
     )
@@ -578,8 +578,8 @@ def test_startup_rejects_writer_privilege_escalation(
     """A wider grant must fail startup; table-level UPDATE is checked explicitly."""
     from tests.unit.backend.test_health import _settings
 
-    from speechnexus_backend.profile_runtime import ProfileRuntime
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.runtimes.profile_runtime import ProfileRuntime
+    from speechnexus_backend.runtimes.settings import Settings
 
     s = sandbox
     role = f"{s.role}_{suffix}"
@@ -625,8 +625,8 @@ def test_published_lists_expose_only_the_published_projection(
     from speechnexus_contracts.profile_public_http import validate_response
     from tests.unit.backend.test_health import _settings
 
-    from speechnexus_backend.app import create_app
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.composition.app import create_app
+    from speechnexus_backend.runtimes.settings import Settings
 
     s = sandbox
     s.draft("1")
@@ -964,8 +964,8 @@ def test_real_runtime_serves_retirement_with_minimum_writer_grants(
     from fastapi.testclient import TestClient
     from tests.unit.backend.test_health import _settings
 
-    from speechnexus_backend.app import create_app
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.composition.app import create_app
+    from speechnexus_backend.runtimes.settings import Settings
 
     s = sandbox
     identity = profile_request()["profile_id"]
@@ -1034,8 +1034,8 @@ def test_reviewed_deployment_document_publishes_through_the_real_runtime(
     from fastapi.testclient import TestClient
     from tests.unit.backend.test_health import _settings
 
-    from speechnexus_backend.app import create_app
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.composition.app import create_app
+    from speechnexus_backend.runtimes.settings import Settings
     from speechnexus_backend.speech.application.profile_documents import encode_document
     from speechnexus_backend.speech.domain.configuration import document_digest
     from speechnexus_backend.speech.infrastructure.profile_publication_evidence import (

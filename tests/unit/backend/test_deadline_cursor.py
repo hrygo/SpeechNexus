@@ -53,7 +53,7 @@ class Implementation:
 
 
 IMPLEMENTATIONS = (
-    Implementation("speechnexus_backend.engine_registration", "RegistrationError", "execute"),
+    Implementation("speechnexus_backend.ops.engine_registration", "RegistrationError", "execute"),
     Implementation(
         "speechnexus_backend.speech.infrastructure.publications_postgres",
         "PublicationUnavailableError",

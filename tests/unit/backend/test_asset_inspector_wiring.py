@@ -16,13 +16,13 @@ from unittest.mock import Mock
 import pytest
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.asset_runtime import (
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.asset_runtime import (
     _AUDIO_ONLY_LIMITS,
     AssetRuntime,
     build_asset_inspector,
 )
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.assets import (
     AssetInspector,
     AssetService,
@@ -367,7 +367,7 @@ def test_audio_mode_assembles_the_http_inspector_and_carries_the_reference_ceili
 def test_configured_policy_reaches_the_adapter(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from speechnexus_backend import asset_runtime as asset_runtime_module
+    from speechnexus_backend.runtimes import asset_runtime as asset_runtime_module
 
     captured: list[tuple[Any, ...]] = []
 

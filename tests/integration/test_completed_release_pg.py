@@ -35,8 +35,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.pool import NullPool
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend import completed_release_cli as cli
-from speechnexus_backend.job_cancellation_runtime import UnconfirmedCancellationSettlement
+from speechnexus_backend.ops import completed_release_cli as cli
+from speechnexus_backend.runtimes.job_cancellation_runtime import UnconfirmedCancellationSettlement
 from speechnexus_backend.speech.application.completed_releases import (
     CompletedReleaseService,
 )

@@ -16,14 +16,14 @@ from typing import Any
 
 import pytest
 
-from speechnexus_backend.attest_builtin_voice import load_trust_declaration
-from speechnexus_backend.attest_builtin_voice import main as attest_main
-from speechnexus_backend.operator_attested_qualification import (
+from speechnexus_backend.ops.attest_builtin_voice import load_trust_declaration
+from speechnexus_backend.ops.attest_builtin_voice import main as attest_main
+from speechnexus_backend.ops.operator_attested_qualification import (
     _FORBIDDEN_IDENTITY,
     _LEDGER_RELATIONS,
     _RELATION_PARAMETERS,
 )
-from speechnexus_backend.qualification_provenance import (
+from speechnexus_backend.ops.qualification_provenance import (
     EVIDENCE_LEGACY,
     EVIDENCE_OPERATOR,
     EVIDENCE_PROBE,

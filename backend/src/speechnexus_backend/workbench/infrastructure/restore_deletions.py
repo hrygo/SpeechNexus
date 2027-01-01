@@ -11,12 +11,12 @@ from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from speechnexus_backend.restore_storage import (
+from speechnexus_backend.ops.restore_storage import (
     StorageWitness,
     load_storage_witness,
     storage_namespace_digest,
 )
-from speechnexus_backend.restore_support import (
+from speechnexus_backend.ops.restore_support import (
     RestoreError,
     RestorePoint,
     read_source_record,

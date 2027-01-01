@@ -8,17 +8,20 @@ from typing import Any
 import pytest
 from pydantic import AnyHttpUrl, SecretStr, ValidationError
 
-from speechnexus_backend.asr_settlement_worker import AsrSettlementWorkerSettings, worker_settings
-from speechnexus_backend.job_cancellation_runtime import JobCancellationSettings
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.speech_runtime import build_speech
+from speechnexus_backend.composition.transcription_runtime import build_transcription
+from speechnexus_backend.runtimes.job_cancellation_runtime import JobCancellationSettings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.domain.gateway_origin import (
     ALLOW_PLAINTEXT_ORIGIN_KEY,
     plaintext_origin_opt_in,
     require_safe_gateway_origin,
 )
-from speechnexus_backend.speech_runtime import build_speech
-from speechnexus_backend.transcription_runtime import build_transcription
-from speechnexus_backend.tts_settlement_worker import TtsSettlementWorkerSettings
+from speechnexus_backend.workers.asr_settlement_worker import (
+    AsrSettlementWorkerSettings,
+    worker_settings,
+)
+from speechnexus_backend.workers.tts_settlement_worker import TtsSettlementWorkerSettings
 from tests.unit.backend.test_job_dispatch_worker import _settings as dispatch_settings
 
 TTS_TOKEN = "synthetic-test-token"

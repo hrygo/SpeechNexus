@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 from pydantic import ValidationError
 
-from speechnexus_backend.job_cancellation_runtime import (
+from speechnexus_backend.runtimes.job_cancellation_runtime import (
     JobCancellationRuntime,
     JobCancellationSettings,
     UnconfirmedCancellationSettlement,
@@ -36,7 +36,7 @@ def _settings(**changes: Any) -> JobCancellationSettings:
 
 
 def test_disabled_runtime_does_not_create_a_pool(monkeypatch: pytest.MonkeyPatch) -> None:
-    import speechnexus_backend.job_cancellation_runtime as runtime_module
+    import speechnexus_backend.runtimes.job_cancellation_runtime as runtime_module
 
     def fail(*args: object, **kwargs: object) -> object:
         raise AssertionError("disabled reconciliation must not create a pool")

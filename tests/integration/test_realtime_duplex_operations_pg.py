@@ -19,7 +19,7 @@ from tests.integration.test_realtime_tts_public_admission_pg import (
 )
 from tests.integration.test_realtime_tts_public_stream_pg import _role
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.domain.realtime_sessions import RealtimeSession
 from speechnexus_backend.speech.infrastructure.coordination_grants import (
     coordination_runtime_grants,

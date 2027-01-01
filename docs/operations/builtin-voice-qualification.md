@@ -158,7 +158,7 @@ API 使用正式组合根；通过已有的仓库外配置注入 speech recipe�
 对象存储和网关配置，不能用基础 `app.create_app` 创建一个未装 speech 的临时服务：
 
 ```bash
-uv run uvicorn speechnexus_backend.transcription_runtime:create_app_from_env --factory --host 127.0.0.1 --port 18430
+uv run uvicorn speechnexus_backend.composition.transcription_runtime:create_app_from_env --factory --host 127.0.0.1 --port 18430
 ```
 
 `/healthz` 和 `/readyz` 不证明 speech 已装配。启动后先核对资格 probe 的原 lease 已经

@@ -31,15 +31,14 @@ from tests.integration.test_public_job_atomic_admission_pg import (
     _store,
 )
 
-from speechnexus_backend.job_cancellation_runtime import (
+from speechnexus_backend.runtimes.job_cancellation_runtime import (
     UnconfirmedCancellationSettlement,
     _PublicJobsSettlement,
 )
-from speechnexus_backend.job_dispatch_runtime import (
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
     JobDispatchSettings,
     build_dispatch_dependencies,
 )
-from speechnexus_backend.job_dispatch_worker import _main
 from speechnexus_backend.speech.application.job_cancellation import CancellationCapacity
 from speechnexus_backend.speech.application.job_cancellation_reconciliation import (
     JobCancellationReconciler,
@@ -84,6 +83,7 @@ from speechnexus_backend.speech.infrastructure.stored_command_planner import (
 from speechnexus_backend.speech.infrastructure.tts_settlement_preflight import (
     require_complete_tts_roots,
 )
+from speechnexus_backend.workers.job_dispatch_worker import _main
 from speechnexus_portable_sql.claims import bucket_for, utc_from_epoch_us
 
 pytestmark = [
@@ -627,7 +627,7 @@ async def test_worker_main_assembles_the_lane_and_settles_one_round(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    import speechnexus_backend.job_dispatch_runtime as runtime_module
+    import speechnexus_backend.runtimes.job_dispatch_runtime as runtime_module
 
     _seed(admission_database)
     db = admission_database.runtime.foundation.database

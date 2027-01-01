@@ -133,7 +133,7 @@ def test_private_authorized_probe_uses_regular_admission_and_replays(
     digest = "sha256:" + "1" * 64
     import hashlib
 
-    from speechnexus_backend.qualification_probe_artifacts import verify_local_tts_artifacts
+    from speechnexus_backend.ops.qualification_probe_artifacts import verify_local_tts_artifacts
 
     pin_bytes = tts_inputs["pin_path"].read_bytes()
     artifacts = verify_local_tts_artifacts(
@@ -431,7 +431,7 @@ def _exercise_original_gateway_recovery(
 
     from speechnexus_contracts.execution_canonical import effective_execution_request
 
-    from speechnexus_backend.qualification_probe_execution import (
+    from speechnexus_backend.ops.qualification_probe_execution import (
         ProbeExecutionError,
         run_original_probe,
     )
@@ -591,7 +591,7 @@ def _approval_call(
     artifacts: Any,
     bundle: dict[str, bytes],
 ) -> str:
-    from speechnexus_backend.qualification_probe_approval import _commit_verified_probe
+    from speechnexus_backend.ops.qualification_probe_approval import _commit_verified_probe
     from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
 
     assert admission.runtime.pool is not None
@@ -676,7 +676,7 @@ def _exercise_approval_replay(
     artifacts: Any,
     bundle: dict[str, bytes],
 ) -> None:
-    from speechnexus_backend.qualification_probe_approval import (
+    from speechnexus_backend.ops.qualification_probe_approval import (
         ProbeApprovalError,
         find_probe_approval,
         result_request,
@@ -815,12 +815,12 @@ def _issue_real_authorization(
     monkeypatch: pytest.MonkeyPatch,
     renewed: bool,
 ) -> None:
-    from speechnexus_backend.qualification_probe_authorizer import (
+    from speechnexus_backend.ops.qualification_probe_authorizer import (
         ProbeAuthorizationError,
         _canonical_digest,
         issue_probe_authorization,
     )
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.runtimes.settings import Settings
     from speechnexus_backend.speech.domain.publications import PublicationUnavailableError
     from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
 
@@ -861,7 +861,7 @@ def _issue_real_authorization(
             pass
 
     monkeypatch.setattr(
-        "speechnexus_backend.qualification_probe_authorizer.GatewayExecutionClient.from_settings",
+        "speechnexus_backend.ops.qualification_probe_authorizer.GatewayExecutionClient.from_settings",
         lambda _: Gateway(),
     )
     kwargs = {

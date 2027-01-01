@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 from pydantic import SecretStr
 
-from speechnexus_backend.job_dispatch_runtime import (
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
     DispatchDependencies,
     JobDispatchRuntime,
     JobDispatchSettings,

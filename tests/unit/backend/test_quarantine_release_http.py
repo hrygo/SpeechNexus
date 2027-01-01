@@ -11,7 +11,7 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from speechnexus_contracts.admin_http import validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.quarantine_releases import (
     QuarantineReleaseService,
     QuarantineSurfaceError,

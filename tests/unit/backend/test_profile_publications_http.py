@@ -7,7 +7,7 @@ from speechnexus_contracts.profile_lifecycle_http import (
 )
 from speechnexus_contracts.profile_public_http import validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from tests.integration.test_profile_publications import Sandbox
 from tests.support.profile_examples import profile_request
 from tests.unit.backend.test_health import _settings

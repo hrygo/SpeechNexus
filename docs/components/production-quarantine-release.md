@@ -603,8 +603,8 @@ API 进程的运行时角色。原因见 §1.2：它必须能写 B 的两张表�
 
 ### 8.2 启动期校验"不多给"
 
-启动校验沿用既定形态（`backend/src/speechnexus_backend/tts_settlement_worker.py:89` 的
-逐列枚举 + 精确比对，`backend/src/speechnexus_backend/binding_disable_worker.py:200` 的
+启动校验沿用既定形态（`backend/src/speechnexus_backend/workers/tts_settlement_worker.py:89` 的
+逐列枚举 + 精确比对，`backend/src/speechnexus_backend/workers/binding_disable_worker.py:138` 的
 身份约束），在建立连接池之后、注册路由之前执行一次，失败即终止进程：
 
 1. `server_version_num >= 160000`；`current_user` 非 owner（`pg_has_role(... 'MEMBER')`

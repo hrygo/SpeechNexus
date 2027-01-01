@@ -169,7 +169,7 @@ async def test_rejected_release_keeps_the_root_unsettled() -> None:
 def test_runtime_reraises_the_named_preflight_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from speechnexus_backend import asr_settlement_worker as module
+    from speechnexus_backend.workers import asr_settlement_worker as module
 
     settings = module.AsrSettlementWorkerSettings(
         database_url="postgresql://settlement.invalid/db",

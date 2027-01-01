@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from speechnexus_backend.environment import (
+from speechnexus_backend.runtimes.environment import (
     WORKBENCH_PLANES,
     refuse_unrecognised_prefixed_environment,
 )

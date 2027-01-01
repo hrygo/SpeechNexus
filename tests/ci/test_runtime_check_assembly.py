@@ -27,12 +27,12 @@ from typing import Protocol, cast
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = "speechnexus-runtime-check"
-MODULE = "speechnexus_backend.runtime_check:main"
+MODULE = "speechnexus_backend.ops.runtime_check:main"
 SECRET = "runtime-check-env"
 
 #: Read from the checker's own module so a new identity cannot be added on one side
 #: only: the rendered Secret must cover every DSN the command knows how to read.
-CHECKER = ROOT / "backend/src/speechnexus_backend/runtime_check.py"
+CHECKER = ROOT / "backend/src/speechnexus_backend/ops/runtime_check.py"
 REQUIRED_ALIASES = (
     "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL",
     "SPEECHNEXUS_DATABASE_URL",

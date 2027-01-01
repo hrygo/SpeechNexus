@@ -15,7 +15,7 @@ from speechnexus_contracts.voice_retirement_http import (
     validate_response,
 )
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.domain.voice_lifecycle import (
     VoiceRetirementCommand,
     VoiceRetirementConflictError,

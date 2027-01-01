@@ -31,11 +31,11 @@ from tests.support.binding_examples import binding_request
 from tests.support.portable_pg import connect as portable_pg_connect
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.artifact_runtime import ArtifactRuntime, _verify_read_only
-from speechnexus_backend.binding_runtime import BindingAdminReaderRuntime, BindingRuntime
-from speechnexus_backend.job_runtime import JobRuntime, _verify_privileges
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.artifact_runtime import ArtifactRuntime, _verify_read_only
+from speechnexus_backend.runtimes.binding_runtime import BindingAdminReaderRuntime, BindingRuntime
+from speechnexus_backend.runtimes.job_runtime import JobRuntime, _verify_privileges
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.infrastructure.artifact_schema import (
     artifact_publisher_grants,

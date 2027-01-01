@@ -26,9 +26,9 @@ from typing import Any
 import psycopg
 import pytest
 
-from speechnexus_backend import engine_readiness
-from speechnexus_backend.controller_head import ControllerConsultationError, NodeInstanceHead
-from speechnexus_backend.engine_registration import EXIT_INVALID, EXIT_UNAVAILABLE
+from speechnexus_backend.ops import engine_readiness
+from speechnexus_backend.ops.controller_head import ControllerConsultationError, NodeInstanceHead
+from speechnexus_backend.ops.engine_registration import EXIT_INVALID, EXIT_UNAVAILABLE
 from speechnexus_backend.speech.domain.capacity import PhysicalResources
 from speechnexus_backend.speech.domain.runtime_intents import (
     ApprovedRuntimePlan,

@@ -34,8 +34,8 @@ from tests.integration.probe_execution import ObservedProbe, require_probe_execu
 from tests.support.profile_evidence import publication_evidence
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.composition.app import create_app
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.profile_draft_schema import profile_draft_grants
 from speechnexus_backend.speech.infrastructure.profile_publication_schema import (
     profile_publication_grants,

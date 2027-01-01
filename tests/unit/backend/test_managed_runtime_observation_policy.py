@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from speechnexus_backend.managed_runtime_observation import (
+from speechnexus_backend.ops.managed_runtime_observation import (
     ManagedPrepareEvidence,
     observe_managed_prepare,
 )

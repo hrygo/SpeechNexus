@@ -46,7 +46,7 @@ from tests.integration.test_production_runtime_intents import (
 from tests.integration.test_public_job_admission_http_pg import HOST_NODE, WORKSPACE
 from tests.integration.test_public_job_atomic_admission_pg import _seed, _store
 
-from speechnexus_backend.json_logging import JsonLogFormatter
+from speechnexus_backend.runtimes.json_logging import JsonLogFormatter
 from speechnexus_backend.speech.application.admission_watch import (
     EVENT_CHANGED,
     EVENT_STARTED,

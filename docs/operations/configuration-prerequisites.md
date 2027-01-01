@@ -13,7 +13,7 @@ date: 2026-11-13
 
 扫描覆盖四个启动装配面的全部 settings 类：
 
-- `backend/src/speechnexus_backend/settings.py` 的 `Settings`，以及 `app.py` 组合根、
+- `backend/src/speechnexus_backend/runtimes/settings.py` 的 `Settings`，以及 `app.py` 组合根、
   `*_runtime.py` 的 `open()` 前置；
 - `backend/src/speechnexus_backend/workbench/runtime_settings.py` 的 `WorkbenchSettings`；
 - `execution-gateway/src/speechnexus_gateway/settings.py` 的 `Settings`；

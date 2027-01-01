@@ -27,7 +27,7 @@ from tests.integration.test_public_job_atomic_admission_pg import (
 )
 from tests.unit.backend.test_health import _settings
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import PublicJobs
 from speechnexus_backend.speech.application.voice_publications import PublicationRequest
 from speechnexus_backend.speech.application.voice_validation_report import (

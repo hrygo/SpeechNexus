@@ -37,7 +37,7 @@ from typing import Any, cast
 import pytest
 from httpx import ASGITransport, AsyncClient
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.application.public_jobs import JobAdmissionRejectedError
 from tests.contract.test_speech_http_statuses import assert_error_contract, response_contract
 from tests.support.contracts import validator

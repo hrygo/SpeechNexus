@@ -68,7 +68,7 @@ ROOT = Path(__file__).resolve().parents[2]
 COMPOSE = ROOT / "deploy/compose.yaml"
 ENV_EXAMPLE = ROOT / "deploy/compose.env.example"
 DOC = ROOT / "docs/operations/compose-minimal.md"
-SETTINGS = ROOT / "backend/src/speechnexus_backend/settings.py"
+SETTINGS = ROOT / "backend/src/speechnexus_backend/runtimes/settings.py"
 BACKEND = ROOT / "backend/src/speechnexus_backend"
 
 FORWARDED = re.compile(r"\$\{(SPEECHNEXUS_[A-Z0-9_]*_DATABASE_URL)(?::[-?][^}]*)?\}")
@@ -300,9 +300,9 @@ UPGRADE_PATH_ROLES = {
 # Read-only projections with no *_grants function: the runbook grants them inline,
 # so the GRANT text is the only place a relation name can drift from the runtime.
 INLINE_READERS: dict[str, str] = {
-    "sn_model_instance_reader": "model_instance_runtime.py",
-    "sn_resource_pool_reader": "resource_pool_runtime.py",
-    "sn_binding_list_reader": "binding_list_runtime.py",
+    "sn_model_instance_reader": "runtimes/model_instance_runtime.py",
+    "sn_resource_pool_reader": "runtimes/resource_pool_runtime.py",
+    "sn_binding_list_reader": "runtimes/binding_list_runtime.py",
 }
 
 # Settings that exist but are not part of this Compose surface; the runbook must

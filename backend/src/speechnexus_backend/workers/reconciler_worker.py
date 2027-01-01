@@ -52,37 +52,32 @@ from typing import Any, Final, TextIO, cast
 from pydantic import AnyHttpUrl, Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-from speechnexus_backend.controller_head import (
-    ControllerConsultationError,
-    ControllerEndpoint,
-    generation_disagreement,
-    read_head,
+from speechnexus_backend.runtimes.batch_privilege_verifier import load_role_grants_manifest
+from speechnexus_backend.runtimes.environment import (
+    PLANES,
+    refuse_unrecognised_prefixed_environment,
 )
-from speechnexus_backend.engine_readiness import (
-    generation_agreement_rows,
-    readiness_report,
-)
-from speechnexus_backend.engine_registration import (
-    EngineProbe,
-    RegistrationError,
-    probe_engine,
-    probe_evidence_document,
-)
-from speechnexus_backend.environment import PLANES, refuse_unrecognised_prefixed_environment
-from speechnexus_backend.job_cancellation_runtime import (
+from speechnexus_backend.runtimes.job_cancellation_runtime import (
     JobCancellationRuntime,
     JobCancellationSettings,
 )
-from speechnexus_backend.quarantine_release_runtime import verify_quarantine_release_role
-from speechnexus_backend.runtime_check import (
-    check_abandoned_judgments,
+from speechnexus_backend.runtimes.quarantine_release_runtime import verify_quarantine_release_role
+from speechnexus_backend.speech.application.lease_reconciliation import DEFAULT_SWEEP, MAX_SWEEP
+from speechnexus_backend.speech.application.runtime_invariants import (
+    ControllerConsultationError,
+    ControllerEndpoint,
+    EngineProbe,
+    RegistrationError,
     check_engine_reachability,
     check_generation_agreement,
-    check_quarantine,
-    check_unsettled_leases,
+    evaluate_abandoned_judgments,
+    evaluate_quarantine,
+    evaluate_unsettled_leases,
+    generation_disagreement,
+    probe_engine,
+    probe_evidence_document,
+    read_head,
 )
-from speechnexus_backend.runtimes.batch_privilege_verifier import load_role_grants_manifest
-from speechnexus_backend.speech.application.lease_reconciliation import DEFAULT_SWEEP, MAX_SWEEP
 from speechnexus_backend.speech.domain.gateway_origin import require_safe_gateway_origin
 from speechnexus_backend.speech.domain.lease_release import ReleaseLease
 from speechnexus_backend.speech.domain.leases import LeaseRejectedError
@@ -90,10 +85,21 @@ from speechnexus_backend.speech.domain.runtime_observations import VerifiedRunti
 from speechnexus_backend.speech.infrastructure.effective_readiness import (
     READINESS_PROJECTION_QUERY,
 )
+from speechnexus_backend.speech.infrastructure.job_cancellation_reconciliation_postgres import (
+    abandoned_judgments,
+)
 from speechnexus_backend.speech.infrastructure.lease_reconciliation_sql import candidate_rows
 from speechnexus_backend.speech.infrastructure.lease_release_sql import release_in_transaction
 from speechnexus_backend.speech.infrastructure.leases_sql import LeaseCursor
 from speechnexus_backend.speech.infrastructure.postgres_pool import speech_pool
+from speechnexus_backend.speech.infrastructure.quarantine_release_postgres import (
+    quarantined_attempt_count,
+    quarantined_leases,
+)
+from speechnexus_backend.speech.infrastructure.readiness_inspection import (
+    generation_agreement_rows,
+    readiness_report,
+)
 from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
     READINESS_VOID_REASON_GENERATION_MISMATCH,
     READINESS_VOID_SOURCE_RENEWAL,
@@ -1676,11 +1682,16 @@ class ReconcilerDaemon:
                 rel_conn.read_only = True
                 with rel_conn.cursor() as cur:
                     now_us = now_us_for(cast(ClockReader, cur))
-                    q_res = check_quarantine(cur)
-                    u_res = check_unsettled_leases(
+                    q_res = evaluate_quarantine(
+                        cur,
+                        read_leases=quarantined_leases,
+                        count_attempts=quarantined_attempt_count,
+                    )
+                    u_res = evaluate_unsettled_leases(
                         cur,
                         now_us=now_us,
                         limit=self.settings.runtime_audit_lease_limit,
+                        read_candidates=candidate_rows,
                     )
                     violations[q_res.check] = len(q_res.problems)
                     violations[u_res.check] = len(u_res.problems)
@@ -1695,7 +1706,10 @@ class ReconcilerDaemon:
             try:
                 cancel_conn.read_only = True
                 with cancel_conn.cursor() as cur:
-                    a_res = check_abandoned_judgments(cur)
+                    a_res = evaluate_abandoned_judgments(
+                        cur,
+                        read_ledger=abandoned_judgments,
+                    )
                     violations[a_res.check] = len(a_res.problems)
                 cancel_conn.rollback()
             finally:

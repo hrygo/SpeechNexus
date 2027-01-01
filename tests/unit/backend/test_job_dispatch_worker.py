@@ -13,16 +13,10 @@ from typing import Any, cast
 import pytest
 from pydantic import SecretStr, ValidationError
 
-from speechnexus_backend.job_dispatch_runtime import (
+from speechnexus_backend.runtimes.job_dispatch_runtime import (
     DispatchDependenciesUnavailableError,
     JobDispatchSettings,
     build_dispatch_dependencies,
-)
-from speechnexus_backend.job_dispatch_worker import (
-    BATCH_LOG_FIELDS,
-    batch_log,
-    main,
-    run_dispatch_worker,
 )
 from speechnexus_backend.speech.application.job_dispatcher import JobDispatcher
 from speechnexus_backend.speech.domain.job_dispatch import (
@@ -39,6 +33,12 @@ from speechnexus_backend.speech.domain.job_dispatch import (
     GatewayReply,
     PublishedResult,
     ResultReceipt,
+)
+from speechnexus_backend.workers.job_dispatch_worker import (
+    BATCH_LOG_FIELDS,
+    batch_log,
+    main,
+    run_dispatch_worker,
 )
 
 NOW = 1_700_000_000_000_000
@@ -141,7 +141,7 @@ def test_production_dependencies_fail_closed() -> None:
 def test_production_dependencies_assemble_the_real_planner(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import speechnexus_backend.job_dispatch_runtime as runtime
+    import speechnexus_backend.runtimes.job_dispatch_runtime as runtime
 
     class Pool:
         opened = False
@@ -168,7 +168,7 @@ def test_production_dependencies_assemble_the_real_planner(
 def test_production_dependencies_close_the_pool_when_assembly_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import speechnexus_backend.job_dispatch_runtime as runtime
+    import speechnexus_backend.runtimes.job_dispatch_runtime as runtime
 
     class Pool:
         closed = False
@@ -252,7 +252,7 @@ def test_cli_refuses_missing_gateway_configuration_before_io(
 def test_cli_exits_2_before_building_the_runtime_when_assembly_fails(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    import speechnexus_backend.job_dispatch_worker as worker
+    import speechnexus_backend.workers.job_dispatch_worker as worker
 
     settings = _settings()
     for key, value in _environment(settings).items():

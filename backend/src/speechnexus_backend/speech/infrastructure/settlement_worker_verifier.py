@@ -7,28 +7,67 @@ boundary so a missing grant fails startup instead of a scan failing silently.
 
 from __future__ import annotations
 
-from speechnexus_backend.binding_disable_worker import (
-    _SETTLEMENT_FULL_READ,
-    _SETTLEMENT_READ,
-    _SETTLEMENT_UPDATE,
-    _verify_no_role_switch,
-)
 from speechnexus_backend.speech.infrastructure.asr_settlement_schema import (
     asr_settlement_worker_grants,
 )
 from speechnexus_backend.speech.infrastructure.binding_disable_targets_schema import (
     disable_settlement_grants,
 )
+from speechnexus_backend.speech.infrastructure.coordination_grants import DIMENSIONS
 from speechnexus_backend.speech.infrastructure.coordination_keyed_lock_schema import (
     COORDINATION_KEYED_LOCK_TABLE,
     coordination_keyed_lock_grants,
     coordination_keyed_lock_privileges,
     require_coordination_keyed_lock_grants,
 )
-from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
+from speechnexus_backend.speech.infrastructure.execution_release_schema import RELEASE_GUARD_VIEW
+from speechnexus_backend.speech.infrastructure.postgres_pool import (
+    SpeechConnection,
+    SpeechPool,
+)
 from speechnexus_backend.speech.infrastructure.tts_settlement_schema import (
     tts_settlement_worker_grants,
 )
+
+_SETTLEMENT_FULL_READ = {
+    "resource_pools",
+    "workspace_quotas",
+    "host_nodes",
+    "engine_instances",
+    "admission_attempts",
+    "admission_leases",
+}
+_SETTLEMENT_READ = {
+    RELEASE_GUARD_VIEW: {"submit_intent_id", "no_dispatch_metadata_absent"},
+    "submit_intents": {
+        "submit_intent_id",
+        "lease_id",
+        "operation_id",
+        "attempt_id",
+        "execution_state",
+        "cleanup_state",
+        "version",
+    },
+    "execution_stop_evidence": {
+        "evidence_id",
+        "submit_intent_id",
+        "evidence_kind",
+        "evidence_digest",
+        "observed_at_us",
+        "execution_stopped",
+        "resources_released",
+    },
+}
+_SETTLEMENT_UPDATE = {
+    "resource_pools": {"version"},
+    "workspace_quotas": {"held_attempts", "quarantined_attempts", "version"},
+    "host_nodes": {"version"}
+    | {f"{prefix}_{dimension}" for prefix in ("held", "quarantined") for dimension in DIMENSIONS},
+    "engine_instances": {"held_slots", "quarantined_slots", "version"},
+    "admission_attempts": {"quota_state", "version"},
+    "admission_leases": {"lease_state", "cleanup_state", "budget_released_at_us", "version"},
+    "submit_intents": {"version"},
+}
 
 OWNED_TABLES = frozenset(
     {"speech_tts_settlement", "speech_tts_cancellation", "speech_asr_settlement"}
@@ -39,25 +78,42 @@ UPDATE_COLUMNS = {
 }
 INSERT_TABLES = frozenset({"speech_tts_cancellation"})
 
-#: The keyed-lock surface this identity needs to open a cancellation transaction: the
-#: bucket row is read back, lazily created and row-locked. It is declared here as a
-#: *relation with column-level privileges* rather than probed with table-level
-#: ``has_table_privilege`` -- under column grants a table-level probe is always false,
-#: so it would reject a correct role (the same reason
-#: ``job_runtime._PUBLICATION_DECLARED_RELATIONS`` exists).
+#: The keyed-lock surface this identity needs to open a cancellation transaction.
 KEYED_LOCK_PRIVILEGES = coordination_keyed_lock_privileges()
 
 
-def settlement_worker_grants(schema: str, role: str) -> tuple[str, ...]:
-    """The one grant set both settlement workers verify at startup.
+def _verify_no_role_switch(connection: SpeechConnection, worker: str) -> None:
+    version = connection.execute(
+        "SELECT CAST(pg_catalog.current_setting('server_version_num') AS integer) AS version"
+    ).fetchone()
+    if version is None or version["version"] < 160000:
+        raise ValueError(f"{worker} requires PostgreSQL 16 or newer")
+    authority = connection.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_roles r "
+        "WHERE r.rolname <> SESSION_USER "
+        "AND pg_catalog.pg_has_role(SESSION_USER,r.oid,'SET')) AS can_switch, "
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_roles r "
+        "WHERE r.rolname IN (SESSION_USER,CURRENT_USER) AND "
+        "(r.rolsuper OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication "
+        "OR r.rolbypassrls)) AS privileged, "
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE r.rolname <> SESSION_USER "
+        "AND pg_catalog.pg_has_role(SESSION_USER,r.oid,'MEMBER WITH ADMIN OPTION')) AS can_admin, "
+        "EXISTS (SELECT 1 FROM pg_catalog.pg_roles r WHERE pg_catalog.left(r.rolname,3)='pg_' AND "
+        "(pg_catalog.pg_has_role(SESSION_USER,r.oid,'USAGE') OR "
+        "pg_catalog.pg_has_role(CURRENT_USER,r.oid,'USAGE'))) AS predefined"
+    ).fetchone()
+    if authority is None or any(
+        authority.get(key) is not False
+        for key in ("can_switch", "privileged", "can_admin", "predefined")
+    ):
+        raise ValueError(
+            f"{worker} requires a restricted identity without SET ROLE, role administration "
+            "or predefined capabilities"
+        )
 
-    The lease-settlement reads/writes, the TTS root/cancellation surface, the ASR
-    root cursor and the keyed-lock row the cancellation transaction opens with
-    belong to one role. Keeping the composition next to ``OWNED_TABLES`` means a new
-    owned table changes this declaration and the verification together, rather than
-    only one of them; the keyed-lock columns come from their own declaration
-    (``coordination_keyed_lock_grants``) instead of a second GRANT list here.
-    """
+
+def settlement_worker_grants(schema: str, role: str) -> tuple[str, ...]:
+    """The one grant set both settlement workers verify at startup."""
     return (
         *disable_settlement_grants(schema, role),
         *tts_settlement_worker_grants(schema, role),
@@ -138,9 +194,4 @@ def verify_settlement_worker(pool: SpeechPool, schema: str, *, label: str) -> No
                 ).fetchone()
                 if result is None or not result["allowed"]:
                     raise ValueError(f"{label} privileges are incomplete")
-        # Required, not optional: the cancellation transaction opens by locking the
-        # operation's keyed-lock row, so an identity without that surface would fail on
-        # its first cancellation instead of at startup. Checked through the same
-        # per-column gate as every other holder of this table -- a table-level
-        # ``SELECT`` probe would be always false under column grants.
         require_coordination_keyed_lock_grants(conn, schema, subject=label)

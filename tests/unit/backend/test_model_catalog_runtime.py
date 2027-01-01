@@ -7,7 +7,7 @@ from typing import Any, cast
 import pytest
 from pydantic import SecretStr
 
-from speechnexus_backend.model_catalog_runtime import ModelCatalogRuntime
+from speechnexus_backend.runtimes.model_catalog_runtime import ModelCatalogRuntime
 from tests.unit.backend.test_health import _settings
 
 

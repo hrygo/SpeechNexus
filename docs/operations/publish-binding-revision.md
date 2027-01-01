@@ -55,7 +55,7 @@ uv run speechnexus-publish-binding \
   --idempotency-key '[此次意图的固定 key]'
 ```
 
-`--expected-current-revision none` 仅表示先前明确观察到空 head；有 head 时传其十进制 revision。`--capacity-manifest-digest` 和 `--qualification-report-digest` 可选，格式为 `sha256:<64 位小写十六进制>`。等价入口为 `uv run python -m speechnexus_backend.publish_binding`。
+`--expected-current-revision none` 仅表示先前明确观察到空 head；有 head 时传其十进制 revision。`--capacity-manifest-digest` 和 `--qualification-report-digest` 可选，格式为 `sha256:<64 位小写十六进制>`。等价入口为 `uv run python -m speechnexus_backend.ops.publish_binding`。
 
 首次登记意图时，事务在对象锁内校验固定草稿和证据；新建 publication 时检查先前 head 与 catalogue revision，并写 publication、head、证据和原意图。已有 publication 的 `existing_fact` 路径不会更新 head，也不会执行这项 head/catalogue CAS，不能把成功登记当作观察值仍然有效。原意图重放先比对目标及完整意图，读取已有 publication 和证据；它不重新执行草稿、证据内容或 head 的新建校验，不能代替当前状态核验。事务在提交前失败时不会提交其中的写入；提交回执丢失须按下文处理。catalogue revision 也是 ABA 保护：受控写者在 head 经中间状态返回原值时仍会推进它。其他对象的变更也可能推进全局 revision 并导致保守冲突，此时重新观察和确认。直接修改 head 而不推进版本的旧写者仍可绕过保护。
 

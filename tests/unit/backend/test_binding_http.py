@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from speechnexus_contracts.admin_http import validate_response as validate_admin_response
 from speechnexus_contracts.binding_http import validate_response
 
-from speechnexus_backend.app import create_app
+from speechnexus_backend.composition.app import create_app
 from speechnexus_backend.speech.domain.binding_drafts import BindingDraft, BindingDraftResult
 from speechnexus_backend.speech.interfaces.http.binding_errors import CREATE, LIST, READ
 from speechnexus_backend.speech.interfaces.http.binding_ingress import CREATE_PATH, BindingIngress
@@ -336,7 +336,7 @@ async def test_complete_cancelled_request_holds_receive_permit_until_handler_qui
 
 
 def test_opt_in_writer_settings_are_secret_and_bounded() -> None:
-    from speechnexus_backend.settings import Settings
+    from speechnexus_backend.runtimes.settings import Settings
 
     base = _settings().model_dump()
     assert (
@@ -359,7 +359,7 @@ def test_writer_role_and_private_diagnostics_are_explicit() -> None:
 
     from pydantic import SecretStr
 
-    from speechnexus_backend.binding_runtime import BindingRuntime, _PoolDiagnostics
+    from speechnexus_backend.runtimes.binding_runtime import BindingRuntime, _PoolDiagnostics
 
     with pytest.raises(ValueError, match="explicit API binding writer identity"):
         BindingRuntime(_settings())

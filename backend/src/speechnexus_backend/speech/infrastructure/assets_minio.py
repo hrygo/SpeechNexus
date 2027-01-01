@@ -15,16 +15,16 @@ from minio.error import S3Error
 from urllib3.response import BaseHTTPResponse
 from urllib3.util import Retry, Timeout
 
-from speechnexus_backend.restore_storage import (
+from speechnexus_backend.runtimes.storage_witness import (
     StorageWitness as StorageWitness,
 )
-from speechnexus_backend.restore_storage import (
+from speechnexus_backend.runtimes.storage_witness import (
     storage_namespace_digest as storage_namespace_digest,
 )
-from speechnexus_backend.restore_storage import (
+from speechnexus_backend.runtimes.storage_witness import (
     storage_origin as _origin,
 )
-from speechnexus_backend.restore_storage import (
+from speechnexus_backend.runtimes.storage_witness import (
     storage_witness_matches as storage_witness_matches,
 )
 from speechnexus_backend.speech.domain.assets import (

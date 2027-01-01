@@ -4,14 +4,17 @@ The probe decodes container metadata, never network or filesystem paths, and
 stops as soon as the effective duration ceiling is crossed. It is the only place
 that names accepted containers and codecs; unknown bytes are an explicit
 unsupported-format failure instead of an engine call.
+
+PyAV (`av`) is loaded lazily inside `PyAvAudioProbe.inspect` so pure control-plane
+and coordination images (`runtime-control`, installed without the `media` extra)
+can import backend entrypoints and run CLI `--help` / migrations without `av`.
 """
 
 from __future__ import annotations
 
+import importlib
 import io
 from typing import Any
-
-import av
 
 from speechnexus_backend.speech.application.transcription import (
     TranscriptionAudioTooLongError,
@@ -74,6 +77,10 @@ _MEDIA_TYPES = {
 }
 
 
+def _load_av() -> Any:
+    return importlib.import_module("av")
+
+
 class PyAvAudioProbe:
     """One bounded inspect of uploaded bytes; no engine call and no stored fact."""
 
@@ -82,8 +89,9 @@ class PyAvAudioProbe:
             raise TranscriptionAudioUnsupportedError
         if len(audio) > max_upload_bytes:
             raise TranscriptionMediaTooLargeError
+        av_mod = _load_av()
         try:
-            with av.open(io.BytesIO(audio), mode="r") as container:
+            with av_mod.open(io.BytesIO(audio), mode="r") as container:
                 container_name = _accepted_container(container)
                 stream = _audio_stream(container)
                 media_type = _MEDIA_TYPES[container_name]
@@ -92,10 +100,10 @@ class PyAvAudioProbe:
                     raise TranscriptionAudioUnsupportedError
                 rate = int(stream.codec_context.sample_rate or 0)
                 channels = int(stream.codec_context.channels or 0)
-                duration_ms = _duration_ms(container, stream, max_audio_ms)
+                duration_ms = _duration_ms(container, stream, max_audio_ms, av_mod)
         except TranscriptionAudioTooLongError, TranscriptionAudioUnsupportedError:
             raise
-        except av.error.FFmpegError, ValueError, OSError, IndexError, OverflowError:
+        except av_mod.error.FFmpegError, ValueError, OSError, IndexError, OverflowError:
             # A vendor message, path or demuxer detail never reaches the client.
             raise TranscriptionAudioUnsupportedError from None
         if not rate or channels <= 0:
@@ -129,8 +137,8 @@ def _audio_stream(container: Any) -> Any:
     return streams[0]
 
 
-def _duration_ms(container: Any, stream: Any, max_audio_ms: int) -> int:
-    declared = _declared_duration_ms(container, stream)
+def _duration_ms(container: Any, stream: Any, max_audio_ms: int, av_mod: Any) -> int:
+    declared = _declared_duration_ms(container, stream, av_mod)
     if declared is not None:
         if declared <= 0 or declared > max_audio_ms:
             raise TranscriptionAudioTooLongError
@@ -138,12 +146,12 @@ def _duration_ms(container: Any, stream: Any, max_audio_ms: int) -> int:
     return _decoded_duration_ms(container, stream, max_audio_ms)
 
 
-def _declared_duration_ms(container: Any, stream: Any) -> int | None:
+def _declared_duration_ms(container: Any, stream: Any, av_mod: Any) -> int | None:
     if stream.duration is not None and stream.time_base is not None:
         seconds = float(stream.duration * stream.time_base)
         return _seconds_to_ms(seconds)
     if container.duration is not None:
-        return _seconds_to_ms(float(container.duration) / float(av.time_base))
+        return _seconds_to_ms(float(container.duration) / float(av_mod.time_base))
     return None
 
 

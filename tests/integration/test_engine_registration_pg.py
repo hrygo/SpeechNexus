@@ -15,9 +15,9 @@ import rfc8785
 from tests.integration.test_production_jobs import JobDatabase
 from tests.integration.test_production_jobs import database as database
 
-from speechnexus_backend import engine_readiness
-from speechnexus_backend import engine_registration as registration
-from speechnexus_backend.engine_registration import (
+from speechnexus_backend.ops import engine_readiness
+from speechnexus_backend.ops import engine_registration as registration
+from speechnexus_backend.ops.engine_registration import (
     EXIT_UNAVAILABLE,
     RegistrationError,
     RegistrationResult,
@@ -26,7 +26,7 @@ from speechnexus_backend.engine_registration import (
     _vector,
     register_engine,
 )
-from speechnexus_backend.engine_registration import main as register_main
+from speechnexus_backend.ops.engine_registration import main as register_main
 from speechnexus_backend.speech.application.admission import AdmissionService
 from speechnexus_backend.speech.application.transcription import AdmittedExecution, StagedAudio
 from speechnexus_backend.speech.domain.runtime_observations import VerifiedRuntimeReadiness

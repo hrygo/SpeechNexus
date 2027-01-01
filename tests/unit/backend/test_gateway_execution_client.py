@@ -22,7 +22,7 @@ from speechnexus_contracts.execution_models import (
     TtsReadinessObservation,
 )
 
-from speechnexus_backend.settings import Settings
+from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.speech.infrastructure.gateway_execution_client import (
     GatewayConnectionError,
     GatewayExecutionClient,

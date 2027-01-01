@@ -40,7 +40,7 @@ import psycopg
 from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
-from speechnexus_backend.job_cancellation_runtime import _PublicJobsSettlement
+from speechnexus_backend.runtimes.job_cancellation_runtime import _PublicJobsSettlement
 from speechnexus_backend.speech.application.job_cancellation import CancellationCapacity
 from speechnexus_backend.speech.application.job_cancellation_reconciliation import (
     JobCancellationReconciler,

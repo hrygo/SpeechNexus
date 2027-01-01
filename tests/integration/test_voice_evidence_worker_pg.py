@@ -53,7 +53,7 @@ from speechnexus_backend.speech.infrastructure.voice_publication_schema import (
     EVIDENCE_TABLE,
     voice_evidence_recorder_grants,
 )
-from speechnexus_backend.voice_evidence_worker import _verify_recorder_worker
+from speechnexus_backend.workers.voice_evidence_worker import _verify_recorder_worker
 
 pytestmark = [
     pytest.mark.integration,

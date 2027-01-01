@@ -98,7 +98,7 @@ from tests.integration.test_production_jobs import JobDatabase
 from tests.integration.test_production_jobs import database as database
 from tests.support.portable_pg import connect as portable_pg_connect
 
-from speechnexus_backend.admission_watch_runtime import (
+from speechnexus_backend.runtimes.admission_watch_runtime import (
     AdmissionWatchRuntime,
     AdmissionWatchSettings,
 )

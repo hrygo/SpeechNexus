@@ -3,7 +3,7 @@
   "scope": "workbench HTTP surface only; other surfaces and behaviour review are separate units",
   "contract": "contracts/workbench-openapi.yaml",
   "contract_sha256": "9db36080e07a14e50c3a235ca96c80c8fd673044a8ed65663695515a6d69ca45",
-  "audited_head": "09aa8c65570f4e566c00465a364c68858efd27b5",
+  "audited_head": "9a03d433f42d15c2d102b31d1fd9ed66360ec11e",
   "operations": [
     {
       "id": "cancelAssistantTurn",
@@ -484,6 +484,7 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
+        "tests/integration/test_workbench_export_lease_takeover_pg.py",
         "tests/integration/test_workbench_exports_http.py",
         "tests/integration/test_workbench_runtime_export_dispatch.py",
         "tests/unit/backend/test_workbench_export_assistant_refusal_retryable.py",

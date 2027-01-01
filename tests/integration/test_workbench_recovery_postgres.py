@@ -418,6 +418,7 @@ async def test_content_workers_wait_for_deletion_replay(
     project_id, deletion_id = await owed_deletion(probe)
     settings = probe.runtime_settings().model_copy(
         update={
+            "embedded_workers": True,
             "llm_endpoint": "http://127.0.0.1:59999/v1/chat/completions",
             "llm_model": "synthetic-local-model",
             "llm_qualification_reference": "synthetic-recovery-probe",
@@ -764,7 +765,9 @@ async def test_a_deployment_without_a_cleanup_identity_cannot_accept_deletions(
 
 
 async def test_a_deletion_accepted_while_serving_settles_without_a_restart(probe: Probe) -> None:
-    settings = probe.runtime_settings().model_copy(update={"cleanup_interval_seconds": 0.05})
+    settings = probe.runtime_settings().model_copy(
+        update={"cleanup_interval_seconds": 0.05, "embedded_workers": True}
+    )
 
     async with serve(create_runtime_app(settings)) as client:
         assert (await client.get("/v1/workbench/status")).status_code == 200

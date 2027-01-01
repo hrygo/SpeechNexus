@@ -90,6 +90,7 @@ def runtime_app(
     endpoint = os.environ["SPEECHNEXUS_TEST_MINIO_ENDPOINT"]
     settings = database.settings().model_copy(
         update={
+            "embedded_workers": True,
             "export_interval_seconds": interval,
             "cleanup_interval_seconds": cleanup_interval_seconds,
             "workspace_id": workspace_id,

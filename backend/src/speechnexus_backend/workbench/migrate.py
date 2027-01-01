@@ -32,11 +32,15 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, TextIO, cast
 
+from speechnexus_backend.workbench.infrastructure.exports_schema import export_bucket_no
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
+    PREVIOUS_SCHEMA_REVISION,
     SCHEMA_REVISION,
     bootstrap_sql,
     cleanup_grants_sql,
     runtime_grants_sql,
+    upgrade_v12_add_columns_sql,
+    upgrade_v12_finalize_sql,
 )
 from speechnexus_backend.workbench.infrastructure.version_schema import schema_identifier
 from speechnexus_portable_sql.psycopg_driver import PortableConnection
@@ -239,16 +243,44 @@ def run(value: Plan, out: TextIO) -> None:
             )
         else:
             revision = _recorded_revision(connection, value.schema)
-            if revision != SCHEMA_REVISION:
+            if revision == PREVIOUS_SCHEMA_REVISION:
+                _execute_composed(connection, upgrade_v12_add_columns_sql(value.schema))
+                rows = (
+                    _execute_composed(
+                        connection,
+                        sql.SQL(
+                            "SELECT id FROM {}.export_jobs WHERE bucket_no IS NULL ORDER BY id"
+                        ).format(sql.Identifier(value.schema)),
+                    ).fetchall()
+                    or ()
+                )
+                for (export_id,) in rows:
+                    _execute_composed(
+                        connection,
+                        sql.SQL("UPDATE {}.export_jobs SET bucket_no = {} WHERE id = {}").format(
+                            sql.Identifier(value.schema),
+                            sql.Literal(export_bucket_no(str(export_id))),
+                            sql.Literal(str(export_id)),
+                        ),
+                    )
+                _execute_composed(connection, upgrade_v12_finalize_sql(value.schema))
+                print(
+                    f"OK: upgraded workbench schema {value.schema} from revision "
+                    f"{PREVIOUS_SCHEMA_REVISION} to {SCHEMA_REVISION}",
+                    file=out,
+                )
+            elif revision != SCHEMA_REVISION:
                 raise ValueError(
                     f"schema {value.schema} records revision {revision} but this "
                     f"build expects {SCHEMA_REVISION}; the workbench fragments are "
-                    "fresh-only, so migrate a new namespace instead of editing it"
+                    "fresh-only outside controlled upgrades, so migrate a new "
+                    "namespace instead of editing it"
                 )
-            print(
-                f"OK: workbench schema {value.schema} already at revision {SCHEMA_REVISION}",
-                file=out,
-            )
+            else:
+                print(
+                    f"OK: workbench schema {value.schema} already at revision {SCHEMA_REVISION}",
+                    file=out,
+                )
         # Both declarations are idempotent and are the only place the runtime
         # and cleanup surface is written; nothing here is hand-written SQL.
         for statement in runtime_grants_sql(value.schema, value.runtime_role):

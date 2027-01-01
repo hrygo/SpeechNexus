@@ -61,6 +61,7 @@ def settings_for(database: Database, *, origin: str, **overrides: Any) -> Workbe
         "cursor_key": "synthetic-32-byte-cursor-key-test-only",
         # The deletion routes and the sweeper only exist when a cleanup identity is set.
         "cleanup_database_url": database.cleanup_dsn,
+        "embedded_workers": True,
         # The web tier is a second origin in this harness, exactly as a reverse proxy is.
         "allowed_origins": (origin,),
     }

@@ -89,11 +89,11 @@ def _install_minio_stub() -> None:
     That job runs `python -m unittest discover -s tests/ci` on the interpreter
     `.python-version` pins and installs nothing, while `deploy/init-object-storage.py` does
     `from minio import Minio` at import time. The real package is used when it is
-    present; otherwise three stub modules cover exactly the symbols the bootstrap
+    present; otherwise four stub modules cover exactly the symbols the bootstrap
     script imports, and every test replaces `Minio` with a fake client anyway.
     """
     try:
-        for name in ("minio.commonconfig", "minio.versioningconfig"):
+        for name in ("minio.commonconfig", "minio.lifecycleconfig", "minio.versioningconfig"):
             importlib.import_module(name)
         return
     except ModuleNotFoundError:
@@ -102,6 +102,36 @@ def _install_minio_stub() -> None:
     minio.Minio = object  # type: ignore[attr-defined]
     commonconfig = types.ModuleType("minio.commonconfig")
     commonconfig.ENABLED = "Enabled"  # type: ignore[attr-defined]
+
+    def _filter(*, prefix: str = "") -> SimpleNamespace:
+        return SimpleNamespace(prefix=prefix)
+
+    commonconfig.Filter = _filter  # type: ignore[attr-defined]
+    lifecycleconfig = types.ModuleType("minio.lifecycleconfig")
+
+    def _expiration(*, days: int | None = None) -> SimpleNamespace:
+        return SimpleNamespace(days=days)
+
+    def _rule(
+        status: object,
+        *,
+        rule_filter: object = None,
+        rule_id: str = "",
+        expiration: object = None,
+    ) -> SimpleNamespace:
+        return SimpleNamespace(
+            status=status,
+            rule_filter=rule_filter,
+            rule_id=rule_id,
+            expiration=expiration,
+        )
+
+    def _lifecycle_config(rules: list[object]) -> SimpleNamespace:
+        return SimpleNamespace(rules=rules)
+
+    lifecycleconfig.Expiration = _expiration  # type: ignore[attr-defined]
+    lifecycleconfig.Rule = _rule  # type: ignore[attr-defined]
+    lifecycleconfig.LifecycleConfig = _lifecycle_config  # type: ignore[attr-defined]
     versioningconfig = types.ModuleType("minio.versioningconfig")
 
     def _versioning_config(status: object) -> SimpleNamespace:
@@ -109,9 +139,11 @@ def _install_minio_stub() -> None:
 
     versioningconfig.VersioningConfig = _versioning_config  # type: ignore[attr-defined]
     minio.commonconfig = commonconfig  # type: ignore[attr-defined]
+    minio.lifecycleconfig = lifecycleconfig  # type: ignore[attr-defined]
     minio.versioningconfig = versioningconfig  # type: ignore[attr-defined]
     sys.modules.setdefault("minio", minio)
     sys.modules.setdefault("minio.commonconfig", commonconfig)
+    sys.modules.setdefault("minio.lifecycleconfig", lifecycleconfig)
     sys.modules.setdefault("minio.versioningconfig", versioningconfig)
 
 
@@ -129,6 +161,7 @@ class FakeMinio:
     def __init__(self) -> None:
         self.created: list[str] = []
         self.versioned: list[str] = []
+        self.lifecycles: dict[str, Any] = {}
 
     def bucket_exists(self, bucket: str) -> bool:
         return False
@@ -141,6 +174,9 @@ class FakeMinio:
 
     def get_bucket_versioning(self, bucket: str) -> SimpleNamespace:
         return SimpleNamespace(status=INIT.ENABLED)
+
+    def set_bucket_lifecycle(self, bucket: str, config: Any) -> None:
+        self.lifecycles[bucket] = config
 
 
 def run_init_storage(env: dict[str, str]) -> tuple[FakeMinio, str]:
@@ -225,6 +261,10 @@ class ObjectStorageInitTest(unittest.TestCase):
         )
         self.assertEqual(client.created, ["speechnexus-results"])
         self.assertEqual(client.versioned, ["speechnexus-results"])
+        self.assertIn("speechnexus-results", client.lifecycles)
+        rule = client.lifecycles["speechnexus-results"].rules[0]
+        self.assertEqual(rule.rule_filter.prefix, "staging/exports/")
+        self.assertEqual(rule.expiration.days, 3)
         self.assertEqual(output, "bucket ready: speechnexus-results (versioning enabled)\n")
 
     def test_distinct_names_still_create_each_bucket(self) -> None:

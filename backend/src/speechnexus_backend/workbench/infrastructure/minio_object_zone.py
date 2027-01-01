@@ -187,6 +187,81 @@ class MinioObjectZone:
         except Exception:
             raise ObjectZoneUnavailableError from None
 
+    @staticmethod
+    def _staging_name(key: str) -> str:
+        if (
+            not key.startswith("staging/exports/")
+            or key.endswith("/")
+            or ".." in key.split("/")
+            or "\x00" in key
+        ):
+            raise ValueError("invalid workbench staging object key")
+        return key
+
+    @staticmethod
+    def _staging_prefix_name(prefix: str) -> str:
+        if (
+            not prefix.startswith("staging/exports/")
+            or ".." in prefix.split("/")
+            or "\x00" in prefix
+        ):
+            raise ValueError("invalid workbench staging object prefix")
+        return prefix
+
+    def _put_staging(self, key: str, body: BinaryIO, length: int) -> None:
+        name = self._staging_name(key)
+        self._client.put_object(
+            self._bucket,
+            name,
+            body,
+            length,
+            content_type=_CONTENT_TYPE,
+            num_parallel_uploads=1,
+        )
+        if self._client.stat_object(self._bucket, name).size != length:
+            raise ObjectZoneUnavailableError
+
+    async def put_staging(self, *, key: str, body: BinaryIO, length: int) -> None:
+        """Write one attempt-isolated staging object under staging/exports/<id>/attempt-<n>."""
+        if type(length) is not int or length < 1:
+            raise ValueError("invalid workbench object length")
+        try:
+            await anyio.to_thread.run_sync(self._put_staging, key, body, length)
+        except ObjectZoneUnavailableError:
+            raise
+        except Exception:
+            raise ObjectZoneUnavailableError from None
+
+    def _delete_staging(self, prefix: str) -> int:
+        name = self._staging_prefix_name(prefix)
+        removed = 0
+        for _pass in range(MAX_ERASE_PASSES):
+            remaining = MAX_ERASED_OBJECTS - removed
+            items = list(islice(self._versions(name), max(remaining, 1)))
+            if not items:
+                return removed
+            if remaining == 0:
+                raise ObjectZoneUnavailableError
+            for item in items:
+                key = item.object_name
+                if key is None or not key.startswith(name):
+                    raise ObjectZoneUnavailableError
+                version_id = (
+                    item.version_id if item.version_id and item.version_id != "null" else None
+                )
+                self._client.remove_object(self._bucket, key, version_id=version_id)
+            removed += len(items)
+        return removed
+
+    async def delete_staging_prefix(self, *, prefix: str) -> int:
+        """Best-effort cleanup of staging/exports/<id>/attempt-* objects (versioned or plain)."""
+        try:
+            return await anyio.to_thread.run_sync(self._delete_staging, prefix)
+        except ObjectZoneUnavailableError:
+            raise
+        except Exception:
+            raise ObjectZoneUnavailableError from None
+
 
 async def _join(task: asyncio.Task[Any]) -> bool:
     cancelled = False

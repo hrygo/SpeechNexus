@@ -16,7 +16,14 @@ class FakeContentWrites:
         self.states[write.id] = "reserved"
         return write
 
-    async def reserve_export(self, *, export_id: str, artifact_id: str) -> ContentWrite:
+    async def reserve_export(
+        self,
+        *,
+        export_id: str,
+        artifact_id: str,
+        claim_version: int | None = None,
+        attempt_no: int | None = None,
+    ) -> ContentWrite:
         write = ContentWrite(uuid4().hex, self.project_id, artifact_id, uuid4().hex)
         self.states[write.id] = "reserved"
         return write

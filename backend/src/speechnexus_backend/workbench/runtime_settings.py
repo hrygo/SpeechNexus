@@ -84,6 +84,9 @@ class WorkbenchSettings(BaseSettings):
     # An unconfigured deployment must not claim work it cannot finish.
     export_interval_seconds: float = Field(default=0, ge=0, le=300)
     render_settle_interval_seconds: float = Field(default=0, ge=0, le=300)
+    # WS-2 S3.2: HTTP workbench-api disables in-process background loops by default
+    # while standalone speechnexus-workbench-worker owns background execution.
+    embedded_workers: bool = False
     # Execution safety limits, not model/quality or deployment qualifications.
     export_max_output_bytes: int = Field(default=256 * 1024**2, ge=1, le=2**40)
     export_max_unpacked_bytes: int = Field(default=512 * 1024**2, ge=1, le=2**40)

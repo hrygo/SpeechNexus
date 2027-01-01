@@ -12,12 +12,17 @@ spec:
         app: migrate
     spec:
       restartPolicy: Never
+      automountServiceAccountToken: false
       securityContext:
         runAsUser: 10001
         runAsGroup: 10001
         runAsNonRoot: true
-      containers:
-        - name: migrate
+      # Credential physical isolation (WS-3 §2.3): Stage 1 mounts ONLY the DDL schema-owner
+      # Secret (`migrate-credentials`), while Stage 2/3 mounts ONLY the role-admin Secret
+      # (`role-admin-credentials`) to run additive Expand grants + passwordless bidirectional
+      # SAVEPOINT + SET LOCAL ROLE verification before application Deployment rollout.
+      initContainers:
+        - name: migrate-ddl
           image: ${PYTHON_IMAGE}
           command: ["speechnexus-job-migrate", "--schema", "speech"]
           env:
@@ -26,6 +31,39 @@ spec:
                 secretKeyRef:
                   name: migrate-credentials
                   key: SPEECHNEXUS_MIGRATION_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+      containers:
+        - name: reconcile-and-verify-roles
+          image: ${PYTHON_IMAGE}
+          command:
+            - /bin/sh
+            - -c
+            - |
+              set -eu
+              speechnexus-reconcile-roles --schema speech --phase=expand --grants-only
+              speechnexus-verify-roles --schema speech --strict
+          env:
+            - name: SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: role-admin-credentials
+                  key: SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           resources:
             requests:
               cpu: 100m

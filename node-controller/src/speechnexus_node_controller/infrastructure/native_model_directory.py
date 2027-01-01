@@ -104,7 +104,7 @@ def probe_model_directory(
     """Return the exact approved warmup alias matched at a literal endpoint."""
     warmup = template.readiness.warmup
     if (
-        template.engine_auth is not EngineAuthKind.VLLM_API_KEY_V1
+        template.engine_auth not in {EngineAuthKind.VLLM_API_KEY_V1, EngineAuthKind.VLLM_API_KEY_V2}
         or warmup is None
         or not authorization.startswith("Bearer ")
         or len(authorization) <= len("Bearer ")

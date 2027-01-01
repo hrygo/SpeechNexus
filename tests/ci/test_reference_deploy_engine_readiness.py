@@ -162,32 +162,27 @@ class ReadinessOperatorSurfaceTests(unittest.TestCase):
 
 
 CLUSTER_WORKERS = ROOT / "deploy/cluster/app-plane/workers.yaml"
+CLUSTER_RECONCILER = ROOT / "deploy/cluster/app-plane/reconciler-deployment.yaml"
 CLUSTER_README = ROOT / "deploy/cluster/README.md"
 
 
 class ClusterRenewalTests(unittest.TestCase):
-    """The cluster renewal must take the generation from the ledger, not a manifest.
+    """Cluster readiness renewal runs in the 2-replica reconciler (#1253, S2.4)."""
 
-    A restated generation is a constant that goes stale as soon as the controller
-    prepares a new one: the renewal then re-signs a receipt nobody serves, or every
-    run answers ``stale_instance_generation`` and the receipt quietly runs out. Both
-    failures are silent for hours, so the wiring is checked here (#1253).
-    """
-
-    def test_the_cluster_renewal_does_not_restate_the_generation(self) -> None:
-        text = read(CLUSTER_WORKERS)
-        renewal = text.split("name: engine-readiness-renew", 1)[1]
-        # The command list, not the comments: the reason for the absence of the flag
-        # is written next to it and naturally names it.
+    def test_the_cluster_renewal_does_not_restate_the_generation_or_single_instance(self) -> None:
+        workers = read(CLUSTER_WORKERS)
+        self.assertNotIn("name: engine-readiness-renew", workers)
+        self.assertNotIn("name: engine-readiness\n", workers)
+        reconciler = read(CLUSTER_RECONCILER)
+        self.assertIn("name: speechnexus-reconciler", reconciler)
+        self.assertIn("replicas: 2", reconciler)
+        self.assertIn('command: ["speechnexus-reconciler"]', reconciler)
         flags = [
-            line.strip()[2:] for line in renewal.splitlines() if line.strip().startswith("- --")
+            line.strip()[2:] for line in reconciler.splitlines() if line.strip().startswith("- --")
         ]
-        self.assertIn(RENEW_FLAG, flags)
-        self.assertIn("--instance", flags)
         self.assertNotIn("--generation", flags)
-        # The reason it is absent must survive next to it: a reviewer who re-adds the
-        # flag has to read why it was removed.
-        self.assertIn("#1253", renewal)
+        self.assertNotIn("--instance", flags)
+        self.assertIn("#1253", reconciler)
 
     def test_the_cluster_readme_says_where_the_generation_comes_from(self) -> None:
         text = read(CLUSTER_README)
@@ -197,28 +192,16 @@ class ClusterRenewalTests(unittest.TestCase):
 
 
 class ClusterGenerationCrossCheckTests(unittest.TestCase):
-    """Both readiness jobs must ask the node which generation it prepared (#1282).
+    """The cluster reconciler consults the node controller's prepared generation (#1282, S2.4)."""
 
-    The ledger and the controller keep separate generation counters, and in the field
-    they read 1 and 11 for the same instance while the pod serving traffic was the
-    eleventh: the jobs renewed and reported a receipt for a generation nobody served,
-    and both called it healthy. The cross-check only runs when the endpoint pair is
-    configured, so losing it from the manifest is silent — which is why it is checked
-    here rather than left to review.
-    """
-
-    def test_both_readiness_jobs_declare_the_controller_endpoint_and_credential(
+    def test_reconciler_declares_the_controller_endpoint_and_credential(
         self,
     ) -> None:
-        text = read(CLUSTER_WORKERS)
-        for job in ("name: engine-readiness", "name: engine-readiness-renew"):
-            body = text.split(job, 1)[1].split("---", 1)[0]
-            self.assertIn("SPEECHNEXUS_CONTROLLER_API_URL", body, job)
-            self.assertIn("SPEECHNEXUS_CONTROLLER_API_TOKEN", body, job)
-            # The credential comes from the controller's own Secret, not from a copy:
-            # two copies of one token is two things to rotate.
-            self.assertIn("controller-component-token", body, job)
-            self.assertIn("#1282", body, job)
+        body = read(CLUSTER_RECONCILER)
+        self.assertIn("SPEECHNEXUS_RECONCILER_CONTROLLER_API_URL", body)
+        self.assertIn("SPEECHNEXUS_RECONCILER_CONTROLLER_API_TOKEN", body)
+        self.assertIn("controller-component-token", body)
+        self.assertIn("#1282", body)
 
     def test_the_cluster_readme_explains_the_cross_check(self) -> None:
         text = read(CLUSTER_README)

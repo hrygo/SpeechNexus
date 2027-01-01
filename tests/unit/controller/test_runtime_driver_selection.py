@@ -142,6 +142,7 @@ def test_selecting_kubernetes_fails_before_the_intent_store_is_opened(
     with pytest.raises(KubernetesUnavailableError):
         app_module._build_dependencies(settings)
 
+    assert settings.intent_store_path is not None
     assert not settings.intent_store_path.exists()
     assert not settings.intent_store_path.parent.exists()
 

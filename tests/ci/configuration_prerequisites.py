@@ -724,6 +724,35 @@ EXEMPT: dict[tuple[str, str], str] = {
         WORKBENCH,
         "cleanup_database_url",
     ): "独立开关：缺省即不重放删除账本，显式配置后由启动身份校验拒绝越权；无配对前置",
+    (
+        GATEWAY,
+        "instance_target_keys_file",
+    ): (
+        "S2.1 多实例目标子密钥文件：启用执行控制时由 Settings 校验绝对路径与互斥关系，"
+        "vllm_api_key_v2 端点在 create_app 启动期强制核验对应 instance_id 凭据"
+    ),
+    (
+        GATEWAY,
+        "instance_target_key",
+    ): (
+        "S2.1 单实例目标子密钥：启用执行控制时由 Settings 校验 64 位小写 hex 与互斥关系，"
+        "vllm_api_key_v2 端点在 create_app 启动期强制核验"
+    ),
+    (
+        GATEWAY,
+        "pinned_generation_override",
+    ): (
+        "S2.1 紧急代次固定开关（仅限读预过滤与出向认证，不豁免写事务栅栏）："
+        "启用执行控制时由 Settings.validate_control_configuration 启动期解析并校验 JSON 结构"
+    ),
+    (
+        CONTROLLER,
+        "intent_store_path",
+    ): (
+        "S2.2 驱动感知存储开关：SPEECHNEXUS_CONTROLLER_RUNTIME=docker 时由 "
+        "Settings.validate_kubernetes_driver_identity 强制必填非空；"
+        "k8s 模式下走无状态 RFC 1123 ConfigMap 回执存储而无需本地 SQLite"
+    ),
 }
 
 # Classes whose optional selector fields the inventory check must see. The guard

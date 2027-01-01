@@ -113,7 +113,13 @@ def _healthy_host_facts() -> dict[str, Any]:
                     "runtime": "containerd",
                     "digest_kind": "containerd_manifest",
                     "digest": "sha256:" + "a" * 64,
-                }
+                },
+                {
+                    "reference": "speechnexus-python:72986f61-r1",
+                    "runtime": "docker",
+                    "digest_kind": "docker_image_id",
+                    "digest": "sha256:" + "c" * 64,
+                },
             ]
         },
         "templates": {
@@ -125,7 +131,12 @@ def _healthy_host_facts() -> dict[str, Any]:
                 }
             ]
         },
-        "observations": {"speechnexus-python:72986f61-r1": {"containerd": "sha256:" + "a" * 64}},
+        "observations": {
+            "speechnexus-python:72986f61-r1": {
+                "containerd": "sha256:" + "a" * 64,
+                "docker": "sha256:" + "c" * 64,
+            }
+        },
         "expect_context": "megacube",
     }
 
@@ -502,9 +513,9 @@ class LiveInventoryCheckTests(unittest.TestCase):
 
     def test_a_runtime_reporting_another_digest_is_named(self) -> None:
         document = _healthy_host_facts()
-        document["observations"] = {
-            "speechnexus-python:72986f61-r1": {"containerd": "sha256:" + "b" * 64}
-        }
+        document["observations"]["speechnexus-python:72986f61-r1"]["containerd"] = (
+            "sha256:" + "b" * 64
+        )
         result = runtime_check.check_live_inventory(
             runtime_check.HostFacts.from_document(document), repo_root=ROOT
         )

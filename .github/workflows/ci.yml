@@ -111,7 +111,9 @@ jobs:
           python-version-file: .python-version
 
       - name: Verify routing boundaries without installing project dependencies
-        run: python -m unittest discover -s tests/ci -v
+        run: |
+          python -m unittest discover -s tests/ci -v
+          python deploy/images/verify-image-inventory.py --check-inventory
 
       # ADR 0016: the portable SQL subset is the one rule that must hold for every
       # change, including docs-only ones, so it runs here with no project install.

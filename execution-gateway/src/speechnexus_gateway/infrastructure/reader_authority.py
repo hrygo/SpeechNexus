@@ -64,6 +64,7 @@ _READ_COLUMNS: dict[str, frozenset[str]] = {
         ["operation_id", "attempt_id", "workspace_id", "binding_revision_id", "policy_revision_id"]
     ),
     "engine_instances": frozenset(LEASE_INSTANCE_BINDING_COLUMNS),
+    "runtime_instance_heads": frozenset(["instance_id", "current_generation"]),
     "execution_stop_evidence": frozenset(["submit_intent_id", "evidence_kind", "evidence_digest"]),
     "output_sample_intervals": frozenset(
         ["operation_id", "attempt_id", "output_stream_id", "submit_intent_id"]

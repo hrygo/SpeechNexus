@@ -39,6 +39,7 @@ def load_realtime_asr_configuration(
             served_model=descriptor.served_model,
             binding_revision_id=target.binding_revision_id,
             bearer_token=descriptor.bearer_token,
+            auth_protocol=descriptor.protocol,
             execution_target=target,
             require_correlation_echo=True,
         )

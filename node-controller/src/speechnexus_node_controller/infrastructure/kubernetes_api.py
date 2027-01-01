@@ -29,11 +29,19 @@ from typing import Any, Final, Protocol
 
 import httpx
 
+from speechnexus_node_controller.domain.canonical_json import (
+    APP_MANAGED_BY_LABEL,
+    MANAGED_BY_CONTROLLER_VALUE,
+)
+from speechnexus_node_controller.domain.intents import IntentConflictError
+
 SERVICE_ACCOUNT_DIR: Final = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 SERVICE_ACCOUNT_TOKEN_PATH: Final = SERVICE_ACCOUNT_DIR / "token"
 SERVICE_ACCOUNT_CA_BUNDLE_PATH: Final = SERVICE_ACCOUNT_DIR / "ca.crt"
 DEFAULT_API_PORT: Final = 443
 ENGINE_CONTAINER_NAME: Final = "engine"
+_LEGACY_POD_MANAGED_BY_LABEL: Final = "speechnexus.io/managed-by"
+_MERGE_PATCH_HEADERS: Final = {"Content-Type": "application/merge-patch+json"}
 
 
 class KubernetesUnavailableError(Exception):
@@ -42,6 +50,10 @@ class KubernetesUnavailableError(Exception):
 
 class KubernetesRequestTimeoutError(KubernetesUnavailableError):
     """A request exceeded its time bound before the API supplied a fact."""
+
+
+class KubernetesOwnershipError(IntentConflictError):
+    """Refusal to patch or delete a resource lacking controller managed-by ownership."""
 
 
 class KubernetesApiError(Exception):
@@ -99,6 +111,18 @@ class PodEvent:
     reason: str
     event_type: str
     involved_uid: str
+
+
+@dataclass(frozen=True, slots=True)
+class ConfigMapState:
+    """Bounded ConfigMap receipt projection scoped to the controller namespace."""
+
+    name: str
+    uid: str
+    labels: dict[str, str]
+    annotations: dict[str, str]
+    data: dict[str, str]
+    immutable: bool = False
 
 
 class KubernetesPodApi(Protocol):
@@ -353,12 +377,106 @@ class KubernetesApi:
             raise
         return True
 
+    def list_pods(self, *, label_selector: str | None = None) -> tuple[PodState, ...]:
+        params = {"labelSelector": label_selector} if label_selector else None
+        payload = self._send_json("GET", self._pods_path, params=params)
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            raise KubernetesApiError(200, "invalid Pod list")
+        return tuple(_pod_state(item) for item in payload["items"])
+
+    def patch_pod_annotations(self, name: str, annotations: Mapping[str, str]) -> PodState:
+        existing = self.get_pod(name)
+        if existing is None:
+            raise KubernetesApiError(404, f"Pod {name} not found")
+        if (
+            existing.labels.get(APP_MANAGED_BY_LABEL) != MANAGED_BY_CONTROLLER_VALUE
+            and existing.labels.get(_LEGACY_POD_MANAGED_BY_LABEL) != MANAGED_BY_CONTROLLER_VALUE
+        ):
+            raise KubernetesOwnershipError(
+                f"refusing to patch Pod {name!r}: missing controller managed-by label"
+            )
+        payload = self._send_json(
+            "PATCH",
+            self._pod_path(name),
+            body={"metadata": {"annotations": dict(annotations)}},
+            headers=_MERGE_PATCH_HEADERS,
+        )
+        return _pod_state(payload)
+
+    def get_config_map(self, name: str) -> ConfigMapState | None:
+        payload = self._send_optional_json("GET", self._config_map_path(name))
+        if payload is None:
+            return None
+        return _config_map_state(payload)
+
+    def list_config_maps(self, *, label_selector: str | None = None) -> tuple[ConfigMapState, ...]:
+        params = {"labelSelector": label_selector} if label_selector else None
+        payload = self._send_json("GET", self._config_maps_path, params=params)
+        if not isinstance(payload, dict) or not isinstance(payload.get("items"), list):
+            raise KubernetesApiError(200, "invalid ConfigMap list")
+        return tuple(_config_map_state(item) for item in payload["items"])
+
+    def create_config_map(self, manifest: Mapping[str, Any]) -> ConfigMapState:
+        payload = self._send_json("POST", self._config_maps_path, body=dict(manifest))
+        return _config_map_state(payload)
+
+    def patch_config_map_annotations(
+        self, name: str, annotations: Mapping[str, str]
+    ) -> ConfigMapState:
+        existing = self.get_config_map(name)
+        if existing is None:
+            raise KubernetesApiError(404, f"ConfigMap {name} not found")
+        if existing.labels.get(APP_MANAGED_BY_LABEL) != MANAGED_BY_CONTROLLER_VALUE:
+            raise KubernetesOwnershipError(
+                f"refusing to patch ConfigMap {name!r}: missing "
+                f"{APP_MANAGED_BY_LABEL}={MANAGED_BY_CONTROLLER_VALUE}"
+            )
+        payload = self._send_json(
+            "PATCH",
+            self._config_map_path(name),
+            body={"metadata": {"annotations": dict(annotations)}},
+            headers=_MERGE_PATCH_HEADERS,
+        )
+        return _config_map_state(payload)
+
+    def delete_config_map(self, name: str, *, uid: str | None = None) -> bool:
+        existing = self.get_config_map(name)
+        if existing is None:
+            return False
+        if existing.labels.get(APP_MANAGED_BY_LABEL) != MANAGED_BY_CONTROLLER_VALUE:
+            raise KubernetesOwnershipError(
+                f"refusing to delete ConfigMap {name!r}: missing "
+                f"{APP_MANAGED_BY_LABEL}={MANAGED_BY_CONTROLLER_VALUE}"
+            )
+        body: dict[str, Any] = {
+            "apiVersion": "v1",
+            "kind": "DeleteOptions",
+            "propagationPolicy": "Background",
+        }
+        resolved_uid = uid or existing.uid
+        if resolved_uid:
+            body["preconditions"] = {"uid": resolved_uid}
+        try:
+            self._send("DELETE", self._config_map_path(name), body=body)
+        except KubernetesApiError as error:
+            if error.status_code == 404:
+                return False
+            raise
+        return True
+
     @property
     def _pods_path(self) -> str:
         return f"/api/v1/namespaces/{self._namespace}/pods"
 
     def _pod_path(self, name: str) -> str:
         return f"{self._pods_path}/{name}"
+
+    @property
+    def _config_maps_path(self) -> str:
+        return f"/api/v1/namespaces/{self._namespace}/configmaps"
+
+    def _config_map_path(self, name: str) -> str:
+        return f"{self._config_maps_path}/{name}"
 
     def _send(
         self,
@@ -367,12 +485,15 @@ class KubernetesApi:
         *,
         body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout_seconds: float | None = None,
     ) -> httpx.Response:
         """Send one request and raise for any error status."""
         try:
             if timeout_seconds is None:
-                response = self._client.request(method, path, json=body, params=params)
+                response = self._client.request(
+                    method, path, json=body, params=params, headers=headers
+                )
             else:
                 response = asyncio.run(
                     self._request_within_timeout(
@@ -380,6 +501,7 @@ class KubernetesApi:
                         path,
                         body,
                         params,
+                        headers,
                         min(self._request_timeout_seconds, timeout_seconds),
                     )
                 )
@@ -401,6 +523,7 @@ class KubernetesApi:
         path: str,
         body: Mapping[str, Any] | None,
         params: Mapping[str, str] | None,
+        headers: Mapping[str, str] | None,
         timeout_seconds: float,
     ) -> httpx.Response:
         if timeout_seconds <= 0:
@@ -411,7 +534,7 @@ class KubernetesApi:
             asyncio.timeout(timeout_seconds),
             self._bounded_client() as client,
         ):
-            return await client.request(method, path, json=body, params=params)
+            return await client.request(method, path, json=body, params=params, headers=headers)
 
     def _bounded_client(self) -> httpx.AsyncClient:
         if self._injected_transport and self._bounded_transport is None:
@@ -434,10 +557,16 @@ class KubernetesApi:
         *,
         body: Mapping[str, Any] | None = None,
         params: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
         timeout_seconds: float | None = None,
     ) -> Any:
         response = self._send(
-            method, path, body=body, params=params, timeout_seconds=timeout_seconds
+            method,
+            path,
+            body=body,
+            params=params,
+            headers=headers,
+            timeout_seconds=timeout_seconds,
         )
         payload = _decode_json(response)
         if payload is None:
@@ -540,6 +669,28 @@ def _pod_state(payload: Any) -> PodState:
         engine_memory_limit=_nonempty_string(limits.get("memory")),
         applied_cpu_limit=_nonempty_string(applied.get("cpu")),
         applied_memory_limit=_nonempty_string(applied.get("memory")),
+    )
+
+
+def _config_map_state(payload: Any) -> ConfigMapState:
+    if not isinstance(payload, dict):
+        raise KubernetesApiError(200, "ConfigMap response is not an object")
+    metadata = payload.get("metadata")
+    if not isinstance(metadata, dict):
+        raise KubernetesApiError(200, "ConfigMap response carries no metadata")
+    name = metadata.get("name")
+    uid = metadata.get("uid")
+    if not isinstance(name, str) or not name:
+        raise KubernetesApiError(200, "ConfigMap response carries no name")
+    if not isinstance(uid, str) or not uid:
+        raise KubernetesApiError(200, "ConfigMap response carries no uid")
+    return ConfigMapState(
+        name=name,
+        uid=uid,
+        labels=_string_map(metadata.get("labels")),
+        annotations=_string_map(metadata.get("annotations")),
+        data=_string_map(payload.get("data")),
+        immutable=bool(payload.get("immutable", False)),
     )
 
 

@@ -52,12 +52,20 @@ class VllmTtsEndpoint[Target: TtsExecutionTarget = TtsExecutionTarget](PrivateEn
 
     def __post_init__(self) -> None:
         PrivateEngineEndpoint.__post_init__(self)
-        if self.execution_target is not None and (
-            self.execution_target.binding_revision_id != self.binding_revision_id
-            or self.bearer_token is None
-            or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
-        ):
-            raise ValueError("a controlled TTS target requires its native generation credential")
+        if self.auth_protocol == "vllm_api_key_v2" and self.execution_target is None:
+            raise ValueError("vllm_api_key_v2 TTS endpoint requires a controlled target")
+        if self.execution_target is not None:
+            if self.execution_target.binding_revision_id != self.binding_revision_id:
+                raise ValueError(
+                    "a controlled TTS target requires its native generation credential"
+                )
+            if self.auth_protocol == "vllm_api_key_v1" and (
+                self.bearer_token is None
+                or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
+            ):
+                raise ValueError(
+                    "a controlled TTS target requires its native generation credential"
+                )
 
 
 def load_controlled_tts_endpoint(
@@ -87,6 +95,7 @@ def _load_controlled_endpoint[Target: TtsExecutionTarget](
             served_model=descriptor.served_model,
             binding_revision_id=target["binding_revision_id"],
             bearer_token=descriptor.bearer_token,
+            auth_protocol=descriptor.protocol,
             execution_target=target_type(**target),
         )
     except OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError:
@@ -304,19 +313,17 @@ class VllmTtsSynthesizer:
 
     @property
     def binding_revision_id(self) -> str:
-        return self._endpoint.binding_revision_id
+        return self._endpoint.effective_binding_revision_id()
 
     def validate_execution_target(self, target: TtsExecutionTarget) -> None:
-        if isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget) or (
-            self._endpoint.execution_target != target
-        ):
+        if isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget):
             raise ValueError("configured native TTS generation does not match the admitted target")
+        self._endpoint.validate_projected_target(self._endpoint.execution_target, target)
 
     def validate_realtime_execution_target(self, target: RealtimeTtsExecutionTarget) -> None:
-        if not isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget) or (
-            self._endpoint.execution_target != target
-        ):
+        if not isinstance(self._endpoint.execution_target, RealtimeTtsExecutionTarget):
             raise ValueError("configured realtime TTS generation differs from the admitted target")
+        self._endpoint.validate_projected_target(self._endpoint.execution_target, target)
 
     async def observe_realtime_retirement(
         self, request_id: str, *, target: RealtimeTtsExecutionTarget
@@ -332,6 +339,19 @@ class VllmTtsSynthesizer:
         target = self._endpoint.execution_target
         if not isinstance(target, RealtimeTtsExecutionTarget):
             return False
+        if self._endpoint.auth_protocol == "vllm_api_key_v2":
+            projected = self._endpoint.current_projected_target_pair()
+            if projected is None:
+                return False
+            gen, binding_rev = projected
+            target = RealtimeTtsExecutionTarget(
+                target.host_node_id,
+                target.gateway_id,
+                target.pool_id,
+                target.instance_id,
+                gen,
+                binding_rev,
+            )
         observation = await self._read_realtime_retirement(
             realtime_tts_probe_request_id(), target=target, require_private=True
         )
@@ -344,14 +364,14 @@ class VllmTtsSynthesizer:
         target: RealtimeTtsExecutionTarget,
         require_private: bool = False,
     ) -> dict[str, object] | None:
-        token = self._endpoint.bearer_token
-        if token is None:
-            return None
         timeout = _RETIREMENT_TIMEOUT_SECONDS
         try:
             from speechnexus_contracts import realtime_tts_engine_http
 
             self.validate_realtime_execution_target(target)
+            token, fallback_token, projected_gen = self._endpoint.resolve_outbound_auth()
+            if token is None:
+                return None
             realtime_tts_engine_http.validate_request(
                 _RETIREMENT_OPERATION, {"path": {"request_id": request_id}}
             )
@@ -377,36 +397,51 @@ class VllmTtsSynthesizer:
                         if anonymous.status_code != 401:
                             return None
                     client.cookies.clear()
-                headers["Authorization"] = f"Bearer {token}"
-                async with client.stream("GET", path, headers=headers) as response:
-                    if (
-                        response.status_code != 200
-                        or response.headers.get("content-type", "").split(";", 1)[0]
-                        != "application/json"
-                        or response.headers.get("content-encoding", "identity") != "identity"
-                    ):
-                        return None
-                    body = bytearray()
-                    async for chunk in response.aiter_bytes(_MAX_RETIREMENT_BYTES):
-                        body.extend(chunk)
-                        if len(body) > _MAX_RETIREMENT_BYTES:
+                candidates = (
+                    ((token, False), (fallback_token, True))
+                    if fallback_token is not None
+                    else ((token, False),)
+                )
+                for candidate, used_fallback in candidates:
+                    headers["Authorization"] = f"Bearer {candidate}"
+                    async with client.stream("GET", path, headers=headers) as response:
+                        if (
+                            response.status_code in (401, 403)
+                            and not used_fallback
+                            and fallback_token is not None
+                        ):
+                            continue
+                        if (
+                            response.status_code != 200
+                            or response.headers.get("content-type", "").split(";", 1)[0]
+                            != "application/json"
+                            or response.headers.get("content-encoding", "identity") != "identity"
+                        ):
                             return None
-                    result = json.loads(
-                        body.decode("utf-8"),
-                        object_pairs_hook=unique_pairs,
-                        parse_constant=nonfinite,
-                    )
-                    realtime_tts_engine_http.validate_response(
-                        _RETIREMENT_OPERATION,
-                        200,
-                        {
-                            "headers": {"cache-control": response.headers.get("cache-control")},
-                            "body": result,
-                        },
-                    )
-                    if result["request_id"] != request_id:
-                        return None
-                    return cast(dict[str, object], result)
+                        body = bytearray()
+                        async for chunk in response.aiter_bytes(_MAX_RETIREMENT_BYTES):
+                            body.extend(chunk)
+                            if len(body) > _MAX_RETIREMENT_BYTES:
+                                return None
+                        result = json.loads(
+                            body.decode("utf-8"),
+                            object_pairs_hook=unique_pairs,
+                            parse_constant=nonfinite,
+                        )
+                        realtime_tts_engine_http.validate_response(
+                            _RETIREMENT_OPERATION,
+                            200,
+                            {
+                                "headers": {"cache-control": response.headers.get("cache-control")},
+                                "body": result,
+                            },
+                        )
+                        if result["request_id"] != request_id:
+                            return None
+                        if used_fallback:
+                            self._endpoint.remember_previous_slot(projected_gen)
+                        return cast(dict[str, object], result)
+                return None
         except self._httpx.HTTPError, TimeoutError, ValueError, RecursionError:
             return None
 
@@ -523,8 +558,11 @@ class VllmTtsSynthesizer:
             "Accept-Encoding": "identity",
             "X-Request-ID": request.request_id,
         }
-        if self._endpoint.bearer_token is not None:
-            headers["Authorization"] = "Bearer " + self._endpoint.bearer_token
+        token, _, _ = self._endpoint.resolve_outbound_auth()
+        if self._endpoint.auth_protocol == "vllm_api_key_v2" and token is None:
+            raise _invalid()
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         body = _request_body(request, policy, self._endpoint, stream_format=stream_format)
 
         async def call() -> T:

@@ -29,6 +29,7 @@ from speechnexus_gateway.domain.submission import (
     ExecutionCleanupPendingError,
     ExecutionErrorCode,
     ExecutionState,
+    InstanceDrainingError,
     InvalidExecutionRequestError,
     LeaseCleanupState,
     LeaseFacts,
@@ -161,6 +162,17 @@ WHERE l.lease_id = ?
 
 _SELECT_BARRIER = (
     "SELECT min_fencing_token FROM gateway_fencing_barriers WHERE gateway_id = ? AND pool_id = ?"
+)
+
+_SELECT_ACTIVE_READINESS_VOID = (
+    "SELECT 1 FROM runtime_readiness_voids AS v "
+    "JOIN engine_instances AS e "
+    "ON e.instance_id = v.instance_id AND e.instance_generation = v.instance_generation "
+    "WHERE v.instance_id = ? AND v.instance_generation = ? "
+    "AND v.voided_at_us >= COALESCE(("
+    "SELECT MAX(r.verified_at_us) FROM engine_readiness_renewals AS r "
+    "WHERE r.instance_id = v.instance_id AND r.instance_generation = v.instance_generation"
+    "), e.ready_at_us, 0)"
 )
 
 _SELECT_STREAM_HEAD = (
@@ -350,6 +362,15 @@ def _read_sealed_min_fencing_token(
     return None if not rows else int(rows[0]["min_fencing_token"])
 
 
+def _ensure_readiness_not_voided(cursor: SubmitCursor, identity: SubmissionIdentity) -> None:
+    cursor.execute(
+        _SELECT_ACTIVE_READINESS_VOID,
+        (identity.instance_id, identity.instance_generation),
+    )
+    if cursor.fetchall():
+        raise InstanceDrainingError("the instance generation readiness was voided")
+
+
 def _create_output_stream_head(cursor: SubmitCursor, intent: SubmissionIntent) -> None:
     identity = intent.identity
     if identity.sample_rate_hz is None:
@@ -450,6 +471,7 @@ def create_submit_in_transaction(
         cursor.execute(_INSERT_INTENT, tuple(values.values()))
         return refused
     verify_submit_eligibility(identity, facts, now=clock())
+    _ensure_readiness_not_voided(cursor, identity)
     values = submit_intent_values(intent, request_document)
     if tuple(values) != SUBMIT_INTENT_INSERT_COLUMNS:
         raise RuntimeError("submit intent insert columns drifted from the statement")
@@ -642,6 +664,7 @@ def check_file_start_in_transaction(
         sealed_min_fencing_token=_read_sealed_min_fencing_token(cursor, identity),
     )
     verify_submit_eligibility(identity, facts, now=clock())
+    _ensure_readiness_not_voided(cursor, identity)
     return current
 
 

@@ -50,12 +50,20 @@ class VllmAsrEndpoint(PrivateEngineEndpoint):
         PrivateEngineEndpoint.__post_init__(self)
         if type(self.require_correlation_echo) is not bool:
             raise ValueError("invalid correlation echo requirement")
-        if self.execution_target is not None and (
-            self.execution_target.binding_revision_id != self.binding_revision_id
-            or self.bearer_token is None
-            or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
-        ):
-            raise ValueError("a controlled ASR target requires its native generation credential")
+        if self.auth_protocol == "vllm_api_key_v2" and self.execution_target is None:
+            raise ValueError("vllm_api_key_v2 ASR endpoint requires a controlled target")
+        if self.execution_target is not None:
+            if self.execution_target.binding_revision_id != self.binding_revision_id:
+                raise ValueError(
+                    "a controlled ASR target requires its native generation credential"
+                )
+            if self.auth_protocol == "vllm_api_key_v1" and (
+                self.bearer_token is None
+                or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
+            ):
+                raise ValueError(
+                    "a controlled ASR target requires its native generation credential"
+                )
 
 
 def load_controlled_asr_endpoint(
@@ -73,6 +81,7 @@ def load_controlled_asr_endpoint(
             served_model=descriptor.served_model,
             binding_revision_id=target["binding_revision_id"],
             bearer_token=descriptor.bearer_token,
+            auth_protocol=descriptor.protocol,
             execution_target=AsrExecutionTarget(**target),
             require_correlation_echo=require_correlation_echo,
         )
@@ -461,15 +470,14 @@ class VllmAsrRecognizer:
 
     @property
     def binding_revision_id(self) -> str:
-        return self._endpoint.binding_revision_id
+        return self._endpoint.effective_binding_revision_id()
 
     @property
     def served_model(self) -> str:
         return self._endpoint.served_model
 
     def validate_execution_target(self, target: AsrExecutionTarget) -> None:
-        if self._endpoint.execution_target is None or self._endpoint.execution_target != target:
-            raise ValueError("configured native ASR generation does not match the admitted target")
+        self._endpoint.validate_projected_target(self._endpoint.execution_target, target)
 
     async def transcribe(
         self, audio: AsrAudio, policy: AsrPolicy, *, cancelled: Callable[[], bool]
@@ -526,8 +534,11 @@ class VllmAsrRecognizer:
                 "Accept-Encoding": "identity",
                 "X-Request-ID": audio.request_id,
             }
-            if self._endpoint.bearer_token is not None:
-                headers["Authorization"] = "Bearer " + self._endpoint.bearer_token
+            token, _, _ = self._endpoint.resolve_outbound_auth()
+            if self._endpoint.auth_protocol == "vllm_api_key_v2" and token is None:
+                raise _invalid()
+            if token is not None:
+                headers["Authorization"] = "Bearer " + token
             async with (
                 self._httpx.AsyncClient(
                     base_url=self._endpoint.base_url,

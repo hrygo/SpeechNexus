@@ -27,7 +27,10 @@ from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.pool import NullPool
 from tests.integration.test_production_jobs import REQUEST, JobDatabase
 from tests.integration.test_production_jobs import database as database
-from tests.support.cancellation_fence_schema import ensure_cancellation_fence_schema
+from tests.support.cancellation_fence_schema import (
+    ensure_cancellation_fence_schema,
+    ensure_readiness_void_schema,
+)
 from tests.support.coordination_declarations import (
     FRAMEWORK_OBJECTS,
     declared_objects,
@@ -281,6 +284,7 @@ def foundation(database: JobDatabase) -> Iterator[Foundation]:
             created_roles.append(role)
         if db.dialect == "postgresql":
             ensure_cancellation_fence_schema(db.query, schema=db.schema, roles=(roles[0],))
+            ensure_readiness_void_schema(db.query, schema=db.schema)
         grants = coordination_runtime_grants(db.schema, speech_role=roles[0], gateway_role=roles[1])
         if db.dialect == "mysql":
             # InnoDB mirrors gateway_abort_grants: reads and inserts table-wide, UPDATE

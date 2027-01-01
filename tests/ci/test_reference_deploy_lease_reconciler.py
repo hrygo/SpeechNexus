@@ -85,20 +85,22 @@ class ConsoleScriptTests(unittest.TestCase):
         )
 
 
-class ReferenceManifestTests(unittest.TestCase):
-    def test_the_schedule_exists_and_is_serialized(self) -> None:
-        block = cronjob_block(read(WORKERS), CRONJOB)
-        self.assertIn(f'schedule: "{SCHEDULE}"', block)
-        self.assertIn("concurrencyPolicy: Forbid", block)
-        self.assertIn("restartPolicy: Never", block)
+RECONCILER_DEPLOYMENT = ROOT / "deploy/cluster/app-plane/reconciler-deployment.yaml"
 
-    def test_the_job_runs_the_bounded_sweep_with_its_own_secret(self) -> None:
-        block = cronjob_block(read(WORKERS), CRONJOB)
-        self.assertIn(f"- {COMMAND}", block)
-        self.assertIn(f'- "{LIMIT}"', block)
-        self.assertIn("--limit", block)
-        self.assertIn(f"name: {SECRET}", block)
-        self.assertNotIn("api-env", block)
+
+class ReferenceManifestTests(unittest.TestCase):
+    def test_the_cronjob_is_retired_and_converged_into_reconciler_deployment(self) -> None:
+        self.assertNotIn("kind: CronJob", read(WORKERS))
+        self.assertNotIn(f"name: {CRONJOB}", read(WORKERS))
+        reconciler = read(RECONCILER_DEPLOYMENT)
+        self.assertIn("kind: Deployment", reconciler)
+        self.assertIn("name: speechnexus-reconciler", reconciler)
+        self.assertIn("replicas: 2", reconciler)
+        self.assertIn("path: /livez", reconciler)
+        self.assertIn("path: /readyz", reconciler)
+        self.assertIn("containerPort: 8081", reconciler)
+        self.assertIn("name: reconciler-env", reconciler)
+        self.assertNotIn("api-env", reconciler)
 
     def test_the_secret_carries_the_release_dsn_and_the_schema_only(self) -> None:
         renderer = read(RENDER_CONFIG)

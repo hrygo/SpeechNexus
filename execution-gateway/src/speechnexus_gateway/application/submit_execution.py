@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from speechnexus_gateway.application.engine_reachability import EngineReachability
+from speechnexus_gateway.application.generation_projector import LedgerGenerationProjector
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.observe_execution import check_gateway_scope
 from speechnexus_gateway.domain.canonical import command_digest
@@ -66,6 +67,8 @@ class SubmitExecutionService:
         observation: EngineObservationPort,
         committed_execution: CommittedExecutionStarter | None = None,
         reachability: Callable[[], EngineReachability | None] | None = None,
+        generation_projector: LedgerGenerationProjector | None = None,
+        projected_instances: frozenset[str] = frozenset(),
         now: Callable[[], datetime] | None = None,
     ) -> None:
         self._ledger = ledger
@@ -74,6 +77,8 @@ class SubmitExecutionService:
         self._observation = observation
         self._committed_execution = committed_execution
         self._reachability = reachability
+        self._generation_projector = generation_projector
+        self._projected_instances = projected_instances
         self._now = now or (lambda: datetime.now(UTC))
 
     def submit(self, request: SubmitRequest) -> SubmissionOutcome:
@@ -160,6 +165,15 @@ class SubmitExecutionService:
 
     def _submit_new(self, request: SubmitRequest) -> SubmissionOutcome:
         identity = request.identity
+        if (
+            self._generation_projector is not None
+            and identity.instance_id in self._projected_instances
+        ):
+            self._generation_projector.verify_and_project(
+                identity.instance_id,
+                requested_generation=identity.instance_generation,
+                requested_binding_revision_id=identity.binding_revision_id,
+            )
         at = self._now()
         intent = SubmissionIntent(
             identity=identity,

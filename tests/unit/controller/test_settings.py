@@ -37,6 +37,7 @@ def test_production_preserves_explicit_node_identity(
     settings = Settings(environment="production", node_id=node_id, **required_settings)
 
     assert settings.node_id == node_id
+    assert settings.intent_store_path is not None
     assert not settings.intent_store_path.exists()
 
 

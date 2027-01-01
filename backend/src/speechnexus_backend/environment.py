@@ -181,6 +181,11 @@ PLANES: tuple[NonSettingPlane, ...] = (
         runtime=True,
     ),
     NonSettingPlane(
+        prefixes=("SPEECHNEXUS_RECONCILER_",),
+        owner="the reconciler worker entrypoint",
+        runtime=True,
+    ),
+    NonSettingPlane(
         prefixes=("SPEECHNEXUS_VOICE_EVIDENCE_",),
         owner="the voice-evidence worker entrypoint",
         runtime=True,
@@ -288,6 +293,7 @@ PLANES: tuple[NonSettingPlane, ...] = (
             "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL",
             "SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL",
             "SPEECHNEXUS_REGISTRATION_DATABASE_URL",
+            "SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL",
             "SPEECHNEXUS_REQUIRED_BY_COMPOSE",
             "SPEECHNEXUS_RUNTIME_GID",
             "SPEECHNEXUS_RUNTIME_UID",

@@ -97,9 +97,6 @@ PRIVATE_SPEECH_TABLES = frozenset(
         "admission_operations",
         "admission_requests",
         "runtime_intent_deliveries",
-        # 作废审计(#1286)是准入侧的判据,执行网关既不读也不写:它没有等待或续租的动作
-        # 需要这张表。
-        "runtime_readiness_voids",
     }
 )
 INSERT_COLUMNS: dict[str, tuple[str, ...]] = {
@@ -131,7 +128,8 @@ GATEWAY_NARROW_SELECT = {
     "runtime_instance_intents": (
         "target_node_id intent_id instance_id instance_generation action request_digest "
         "intent_state error_code version"
-    )
+    ),
+    "runtime_readiness_voids": "instance_id instance_generation voided_at_us",
 }
 #: Rows are created by the schema revision that seeds ``BUCKETS`` buckets, never by a
 #: runtime identity: the bucket set is fixed, so the owner role gets no ``INSERT``.
@@ -198,6 +196,10 @@ def coordination_runtime_grants(
     return (
         *grants,
         readiness_renewal_reader_grant(schema, speech_role),
+        (
+            "GRANT SELECT (instance_id, instance_generation, verified_at_us) "
+            f'ON "{schema}".engine_readiness_renewals TO "{gateway_role}"'
+        ),
         *coordination_keyed_lock_grants(schema, speech_role),
         *coordination_keyed_lock_grants(schema, gateway_role),
         *release_guard_grants(schema, speech_role),

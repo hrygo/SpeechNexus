@@ -35,6 +35,7 @@
       "sn_disable_settle",
       "sn_managed_readiness_renewal",
       "sn_realtime_cleanup",
+      "sn_reconciler_lease",
       "sn_runtime_delivery",
       "sn_voice_evidence"
     ]
@@ -1635,6 +1636,16 @@
         ],
         "DELETE": false
       },
+      "speech.engine_readiness_renewals": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "verified_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
       "speech.execution_stop_evidence": {
         "SELECT": [
           "*"
@@ -1891,6 +1902,16 @@
         ],
         "DELETE": false
       },
+      "speech.runtime_readiness_voids": {
+        "SELECT": [
+          "instance_generation",
+          "instance_id",
+          "voided_at_us"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
       "speech.speech_binding_revisions": {
         "SELECT": [
           "binding_id",
@@ -2080,6 +2101,15 @@
           "operation_id",
           "output_stream_id",
           "submit_intent_id"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "current_generation",
+          "instance_id"
         ],
         "INSERT": [],
         "UPDATE": [],
@@ -7514,6 +7544,35 @@
           "held_attempts",
           "version"
         ],
+        "DELETE": false
+      }
+    },
+    "sn_reconciler_lease": {
+      "speech.reconciler_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "fencing_token",
+          "lease_key",
+          "lease_until",
+          "owner_id",
+          "version"
+        ],
+        "UPDATE": [
+          "fencing_token",
+          "lease_until",
+          "owner_id",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.schema_meta": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
         "DELETE": false
       }
     },

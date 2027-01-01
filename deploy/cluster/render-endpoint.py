@@ -23,19 +23,11 @@ spent a round on. This script removes the literal from the operator's hands:
     # in any check: exit 1 when the file disagrees with the ledger
     ... --file ... --check
 
-``--check`` is the drift detector: it reads the ledger and the file and answers
-whether they agree, so a stale file is a failed check rather than a puzzling
-``stale_instance_generation`` in the gateway log. It never writes.
-
-For each new generation, render the credential-free target, then derive its
-credential before staging the private descriptor.
-
-For ``asr-realtime`` and ``tts-realtime``, the ledger also verifies the node,
-Gateway, pool and binding pins for the explicitly configured instance. The head
-can already identify a preparing generation. Runtime readiness and pool owner
-authority are checked separately at admission. Render a realtime descriptor's
-generation in the credential-free input, then obtain credentials for that exact
-generation before staging the final private descriptor.
+Under ``protocol == "vllm_api_key_v2"`` (WS-4 / S2.1), the descriptor is permanently
+credential-free (``bearer_token`` is forbidden) and ``target.instance_generation`` may be
+omitted because ``LedgerGenerationProjector`` projects ``current_generation`` dynamically
+from ``sn_gateway_query`` at runtime. ``--check`` still verifies that the instance head
+exists in the ledger and (for realtime pools) that all placement pins agree.
 """
 
 from __future__ import annotations
@@ -61,6 +53,7 @@ _REALTIME_HEAD_QUERY = (
 _REALTIME_POOLS = ("asr-realtime", "tts-realtime")
 _ROUTING_FIELDS = ("host_node_id", "gateway_id", "pool_id", "binding_revision_id")
 _CREDENTIAL_FREE_FIELDS = {"protocol", "target", "address", "port", "served_model"}
+_SUPPORTED_PROTOCOLS = ("vllm_api_key_v1", "vllm_api_key_v2")
 
 
 class LedgerError(RuntimeError):
@@ -83,7 +76,7 @@ def generation_from_head(head: Mapping[str, Any] | None) -> int:
 
 
 def with_generation(document: Mapping[str, Any], generation: int) -> dict[str, Any]:
-    """The same endpoint document, targeting ``generation``.
+    """The same endpoint document, targeting ``generation`` (or dynamic v2 head).
 
     Only this one field is derived. The address, port and binding revision are
     deployment inputs that the operator owns; they are carried through untouched so
@@ -92,6 +85,17 @@ def with_generation(document: Mapping[str, Any], generation: int) -> dict[str, A
     target = document.get("target")
     if not isinstance(target, Mapping):
         raise LedgerError("the endpoint document has no target object")
+    if document.get("protocol") == "vllm_api_key_v2":
+        if "bearer_token" in document:
+            raise LedgerError("vllm_api_key_v2 descriptors must not carry bearer_token")
+        rewritten = dict(document)
+        updated_target = dict(target)
+        if updated_target.get("instance_generation") is None:
+            updated_target.pop("instance_generation", None)
+        else:
+            updated_target["instance_generation"] = generation
+        rewritten["target"] = updated_target
+        return rewritten
     if "bearer_token" in document and disagreements(document, generation):
         raise LedgerError(
             "generation changes require a credential-free controlled input. "
@@ -107,6 +111,11 @@ def disagreements(document: Mapping[str, Any], generation: int) -> list[str]:
     target = document.get("target")
     if not isinstance(target, Mapping):
         return ["the endpoint document has no target object"]
+    if document.get("protocol") == "vllm_api_key_v2":
+        if "bearer_token" in document:
+            return ["vllm_api_key_v2 descriptors must not carry bearer_token"]
+        if target.get("instance_generation") is None:
+            return []
     recorded = target.get("instance_generation")
     if type(recorded) is int and recorded == generation:
         return []
@@ -125,15 +134,16 @@ def check_report(
 ) -> dict[str, Any]:
     """The one-line JSON the scheduled check prints, in agreement and in drift.
 
-    Authenticated endpoints require a new credential after a generation change.
+    Authenticated v1 endpoints require a new credential after a generation change.
     """
     target = document.get("target")
     recorded = target.get("instance_generation") if isinstance(target, Mapping) else None
     instance_id = target.get("instance_id") if isinstance(target, Mapping) else None
     command = f"python3 deploy/cluster/render-endpoint.py --file {quote(str(path))}"
     repair = f"{command} && {command} --check"
-    if "bearer_token" in document or (
-        isinstance(target, Mapping) and target.get("pool_id") in _REALTIME_POOLS
+    if document.get("protocol") != "vllm_api_key_v2" and (
+        "bearer_token" in document
+        or (isinstance(target, Mapping) and target.get("pool_id") in _REALTIME_POOLS)
     ):
         repair = (
             "verify the placement pins, render a credential-free input and derive authentication "
@@ -242,10 +252,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     realtime = target.get("pool_id") in _REALTIME_POOLS
     routing_problems: list[str] = []
     try:
+        if document.get("protocol") == "vllm_api_key_v2" and "bearer_token" in document:
+            raise LedgerError("vllm_api_key_v2 descriptors must not carry bearer_token")
         if realtime:
             recorded = target.get("instance_generation")
             if (
-                document.get("protocol") != "vllm_api_key_v1"
+                document.get("protocol") not in _SUPPORTED_PROTOCOLS
                 or not isinstance(target["instance_id"], str)
                 or (recorded is not None and (type(recorded) is not int or recorded < 1))
             ):

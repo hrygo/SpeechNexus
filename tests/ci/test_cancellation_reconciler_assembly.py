@@ -127,21 +127,19 @@ class ConsoleScriptTests(unittest.TestCase):
 
 
 class ClusterUnitTests(unittest.TestCase):
-    def test_the_cluster_schedules_the_bounded_pass(self) -> None:
-        text = _unit_text(ROOT / "deploy/cluster/app-plane/workers.yaml", "job-cancellation")
+    def test_the_cluster_runs_cancellation_inside_fenced_reconciler_deployment(self) -> None:
+        workers = (ROOT / "deploy/cluster/app-plane/workers.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("name: job-cancellation", workers)
+        text = _unit_text(
+            ROOT / "deploy/cluster/app-plane/reconciler-deployment.yaml",
+            "speechnexus-reconciler",
+        )
         kind = KIND.search(text)
         if kind is None:
-            self.fail("no scheduled unit runs the cancellation pass")
-        self.assertEqual(kind.group(1), "CronJob")
-        self.assertRegex(text, r"(?m)^  schedule: ")
-        # Two passes at once would reconcile the same rows twice; ``Forbid`` is the
-        # decision, not a default.
-        self.assertIn("concurrencyPolicy: Forbid", text)
-        self.assertIn(COMMAND, _command(text))
-        # ``--once`` is what makes this a scheduled bounded pass instead of a loop a
-        # CronJob would pile up.
-        self.assertIn("--once", _command(text))
-        self.assertIn("job-cancellation-env", text, "the unit mounts no settings")
+            self.fail("no Deployment runs speechnexus-reconciler")
+        self.assertEqual(kind.group(1), "Deployment")
+        self.assertIn("speechnexus-reconciler", _command(text))
+        self.assertIn("reconciler-env", text, "the unit mounts no settings")
 
 
 class ComposeUnitTests(unittest.TestCase):

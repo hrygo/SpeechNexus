@@ -403,16 +403,27 @@ kubectl apply -f .runtime/cluster/app-plane/engine-service.yaml
 kubectl apply -f .runtime/cluster/app-plane/workers.yaml         # 三级：派发、后台单元、两个 CronJob
 ```
 
-角色授权在迁移之后执行，角色与最小授权取自 `deploy/cluster/provision-roles.py`（授权函数的唯一调用点；
-不要在 k8s 侧另写一份授权 SQL，否则同一规则就有了两个定义点），`SN_ADMIN_DSN` 指向
-`127.0.0.1:<本地转发端口>`；Job 三角色用 `scripts/dev-env/provision-job-roles.py`，三个 Job DSN 先写回
-`compose.env`。已装配的集群在迁移成功后以 `--grants-only` 重放两份授权。实时 ASR 的原准入 PCM 投影读取、
-关闭查证和流认领由 `provision-roles.py` 授权给 Gateway 写身份，需在启用实时流之前重放。
-同一次 `provision-roles.py --grants-only` 为 `sn_gateway_query` 和 `sn_disable_scan` 补齐按原租约的实例代次读取阶段绑定的列级权限。
-实时 TTS 内容删除由 `provision-job-roles.py` 授予 Job writer 预检与确认清理函数的 `EXECUTE`。
+角色授权与双向核验由包内 CLI `speechnexus-reconcile-roles` / `speechnexus-verify-roles`（同源读取
+`role_grants.json`）统一承载，宿主机包装 `deploy/cluster/provision-roles.py` 与
+`deploy/cluster/app-plane/verify-roles.py` 委托同一实现：
 
-最后用 `verify-roles.py` 逐身份核验：每个角色用自己的 DSN 登录，并查询一条它确实被授权的
-关系。工作台两个角色此时还没有授权目标（授权目标在工作台命名空间），探针只报 `login only`。
+- **发布前凭据物理隔离两阶段 Job（`migrate-job.yaml`）**：`initContainer: migrate-ddl` 仅挂载
+  `migrate-credentials`（`SPEECHNEXUS_MIGRATION_DATABASE_URL`，每笔迁移事务设置
+  `lock_timeout=3000ms` / `statement_timeout=30000ms`，捕获 SQLSTATE `55P03` 按 `1s/2s/4s`
+  最多重试 3 次）；主容器 `reconcile-and-verify-roles` 仅挂载 `role-admin-credentials`
+  （`SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL`），依次执行
+  `speechnexus-reconcile-roles --schema speech --phase=expand --grants-only`（涵盖全部集群窄角色、
+  Job 三角色 `sn_job_writer`/`sn_job_admission`/`sn_job_dispatch` 与零 `TEMP` 载体角色
+  `sn_api_mux`/`sn_realtime_mux`/`sn_reconciler_mux`，前置校验受限角色零对象所有权，仅补增量 `GRANT`
+  而不回收旧列读取权限）与免密码 `SAVEPOINT` + `SET LOCAL ROLE` 双向探针
+  `speechnexus-verify-roles --schema speech --strict`。
+- **连接池复用与独立回退**：集群 `api.yaml` 默认启用 `SPEECHNEXUS_DB_POOL_MODE=multiplexed`（通过
+  `SPEECHNEXUS_API_MUX_DATABASE_URL` 将单副本物理连接封顶在 `<= 12`）；应急回退只需在 `api` 上覆盖
+  `SPEECHNEXUS_DB_POOL_MODE=dedicated` 即可无损切回按角色独立连接池。
+- **排空后 Contract 收尾**：待新 ReplicaSet 就绪且旧 ReplicaSet 归零后，执行
+  `speechnexus-reconcile-roles --schema speech --phase=contract --grants-only && speechnexus-verify-roles --schema speech --strict`
+  原子回收历史漂移或下线列权限（`--check` 只读审计以退出码 `0`/`2`/`1` 区分已收敛、存在漂移与安全阻断）。
+  宿主机仍可追加 `verify-roles.py --login-check` 按 `.runtime/cluster/compose.env` 复核直连登录；工作台两个登录角色授权目标在 `workbench` 命名空间。
 
 ### 公开实时会话准入配置
 

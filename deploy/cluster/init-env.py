@@ -65,6 +65,22 @@ PROVISIONED_ROLES = {
         "SPEECHNEXUS_READINESS_CANCELLATION_DSN",
         "sn_cancellation_debt_reader",
     ),
+    "SPEECHNEXUS_API_MUX_ROLE_PASSWORD": (
+        "SPEECHNEXUS_API_MUX_DATABASE_URL",
+        "sn_api_mux",
+    ),
+    "SPEECHNEXUS_REALTIME_MUX_ROLE_PASSWORD": (
+        "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL",
+        "sn_realtime_mux",
+    ),
+    "SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD": (
+        "SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL",
+        "sn_reconciler_mux",
+    ),
+    "SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD": (
+        "SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL",
+        "sn_role_admin",
+    ),
 }
 
 

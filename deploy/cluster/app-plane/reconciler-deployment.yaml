@@ -1,0 +1,97 @@
+# Two-replica fenced reconciler daemon backed by speech.reconciler_leases (WS-4 S2.4).
+#
+# Replaces the six application-plane CronJobs (engine-readiness-renew,
+# engine-readiness, lease-reconciler, job-cancellation, runtime-check, and the
+# retired endpoint-generation-check). No external Service is created: kubelet
+# probes Pod-local port 8081 directly, separating event-loop liveness (/livez)
+# from loop-watermark readiness (/readyz, which turns 503 only when an enabled
+# leader loop lags > 3 * interval) so short database lock contention never
+# triggers cascading liveness restarts across both replicas.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: speechnexus-reconciler
+  namespace: speechnexus
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 1
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app: speechnexus-reconciler
+  template:
+    metadata:
+      labels:
+        app: speechnexus-reconciler
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: reconciler
+          image: ${PYTHON_IMAGE}
+          imagePullPolicy: IfNotPresent
+          command: ["speechnexus-reconciler"]
+          ports:
+            - name: probes
+              containerPort: 8081
+              protocol: TCP
+          envFrom:
+            - secretRef:
+                name: reconciler-env
+          env:
+            # #1253 / #1282: readiness_renew_loop discovers every ready instance and
+            # current generation directly from runtime_instance_heads (never a hardcoded
+            # --instance or --generation flag) and cross-checks the node controller's
+            # prepared generation head before signing or reporting receipts.
+            - name: SPEECHNEXUS_RECONCILER_CONTROLLER_API_URL
+              value: http://bridge.speechnexus.svc:18022
+            - name: SPEECHNEXUS_RECONCILER_CONTROLLER_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: controller-component-token
+                  key: token
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: probes
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: probes
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi

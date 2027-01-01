@@ -4,35 +4,16 @@
 ``gateway-file-asr-endpoint.json`` carries two different kinds of fact:
 
 * ``target.instance_generation`` is a ledger fact -- ``deploy/cluster/render-endpoint.py``
-  owns it; and
+  owns it (or ``LedgerGenerationProjector`` projects it dynamically at runtime under
+  ``protocol == "vllm_api_key_v2"``); and
 * ``address`` / ``port`` are **deployment** facts -- they must come from the same
   rendered value the rest of the chain reads, never from an operator's memory.
 
-The chain is ``gateway -> ENGINE_ADDRESS`` (the engine Service's ClusterIP, the only
-form the host can resolve). It is derived here from one place, and ``--check`` answers
-whether the file still agrees:
-
-    python3 deploy/cluster/render-gateway-endpoint.py \
-        --file .runtime/cluster/compute/gateway-file-asr-endpoint.json
-
-    python3 deploy/cluster/render-gateway-endpoint.py --check --file ...
-
 ``--mode direct`` (the only supported mode) reads ``ENGINE_ADDRESS`` from the rendered
 values. Only ``address`` and ``port`` are rewritten: the generation, binding revision,
-served model and bearer token are carried through untouched, so this can never silently
-re-point the target identity.
-
-``--kind tts`` reads ``FILE_TTS_ENGINE_ADDRESS`` for the enabled CustomVoice lane.
-``--service-manifest`` emits a ClusterIP Service scoped to the descriptor's instance,
-generation, node and listener port. The output contains only Service fields.
-``--kind asr-realtime``, ``--kind asr-preview-realtime`` and ``--kind tts-realtime``
-use independently rendered addresses and support generation-specific ClusterIP
-Services. The realtime Service port must agree with the approved engine listener.
-
-``--mode shim`` is gone, and asking for it is an error rather than a silent fallback: the
-port shim was deleted once the gateway dialled the Service directly, so rendering a
-loopback pair would produce an endpoint nothing listens on. The refusal names the
-replacement instead of leaving an operator to guess why the file was not written.
+served model and (for ``vllm_api_key_v1``) bearer token are carried through untouched,
+so this can never silently re-point the target identity. Under ``vllm_api_key_v2``,
+``bearer_token`` is forbidden and ``target.instance_generation`` is optional.
 """
 
 from __future__ import annotations
@@ -64,6 +45,7 @@ _REALTIME_ENDPOINTS = {
     "tts-realtime": ("tts", "tts-realtime"),
 }
 _SERVICE_KINDS = ("asr", "tts", *_REALTIME_ENDPOINTS)
+_SUPPORTED_PROTOCOLS = ("vllm_api_key_v1", "vllm_api_key_v2")
 
 
 class RenderError(RuntimeError):
@@ -106,12 +88,15 @@ def validate_target(document: Mapping[str, Any], kind: str) -> Mapping[str, Any]
         _, expected_pool = _REALTIME_ENDPOINTS[kind]
     else:
         expected_pool = kind + "-batch"
+    protocol = document.get("protocol")
     if (
-        document.get("protocol") != "vllm_api_key_v1"
+        protocol not in _SUPPORTED_PROTOCOLS
         or not isinstance(target, Mapping)
         or target.get("pool_id") != expected_pool
     ):
         raise RenderError(f"{kind} rendering requires a controlled {expected_pool} target")
+    if protocol == "vllm_api_key_v2" and "bearer_token" in document:
+        raise RenderError("vllm_api_key_v2 descriptors must not carry bearer_token")
     return target
 
 
@@ -134,23 +119,29 @@ def service_manifest(
         or _POD_LABEL_VALUE.fullmatch(instance) is None
     ):
         raise RenderError("engine Service requires a label-compatible node and instance")
-    if type(generation) is not int or not 1 <= generation <= 2**63 - 1:
+    is_v2 = document.get("protocol") == "vllm_api_key_v2"
+    if generation is None:
+        if not is_v2:
+            raise RenderError("engine Service requires a valid instance generation")
+    elif type(generation) is not int or not 1 <= generation <= 2**63 - 1:
         raise RenderError("engine Service requires a valid instance generation")
     if type(port) is not int or not 1 <= port <= 65535:
         raise RenderError("engine Service requires a valid port")
+    selector: dict[str, str] = {
+        "speechnexus.io/managed-by": "speechnexus-node-controller",
+        "speechnexus.io/instance-id": instance,
+        "speechnexus.io/node-id": node,
+        "speechnexus.io/pool-id": target["pool_id"],
+    }
+    if generation is not None:
+        selector["speechnexus.io/generation"] = str(generation)
     return {
         "apiVersion": "v1",
         "kind": "Service",
         "metadata": {"name": name, "namespace": "speechnexus"},
         "spec": {
             "type": "ClusterIP",
-            "selector": {
-                "speechnexus.io/managed-by": "speechnexus-node-controller",
-                "speechnexus.io/instance-id": instance,
-                "speechnexus.io/node-id": node,
-                "speechnexus.io/pool-id": target["pool_id"],
-                "speechnexus.io/generation": str(generation),
-            },
+            "selector": selector,
             "ports": [{"name": "http", "port": port, "targetPort": port}],
         },
     }

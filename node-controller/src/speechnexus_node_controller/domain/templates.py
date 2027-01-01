@@ -52,6 +52,7 @@ class ReadinessKind(StrEnum):
 class EngineAuthKind(StrEnum):
     NONE = "none"
     VLLM_API_KEY_V1 = "vllm_api_key_v1"
+    VLLM_API_KEY_V2 = "vllm_api_key_v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -218,7 +219,10 @@ class ApprovedRuntimeTemplate:
             raise ValueError("initial_cpu_limit_millicores is outside the supported CPU range")
         if not isinstance(self.engine_auth, EngineAuthKind):
             raise ValueError("engine_auth must select an approved native authentication mode")
-        if self.engine_auth is EngineAuthKind.VLLM_API_KEY_V1:
+        if self.engine_auth in {
+            EngineAuthKind.VLLM_API_KEY_V1,
+            EngineAuthKind.VLLM_API_KEY_V2,
+        }:
             if (
                 self.command is None
                 or self.readiness.kind is not ReadinessKind.HTTP_WARMUP_OK

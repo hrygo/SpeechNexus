@@ -130,6 +130,7 @@ class EngineReachabilityMonitor:
         timeout_seconds: float = DEFAULT_PROBE_TIMEOUT_SECONDS,
         instance_id: str | None = None,
         instance_generation: int | None = None,
+        generation_resolver: Callable[[], int | None] | None = None,
         gateway_id: str | None = None,
         host_node_id: str | None = None,
         clock: Callable[[], float] = time.monotonic,
@@ -146,6 +147,7 @@ class EngineReachabilityMonitor:
         )
         self._instance_id = instance_id
         self._instance_generation = instance_generation
+        self._generation_resolver = generation_resolver
         self._gateway_id = gateway_id
         self._host_node_id = host_node_id
         self._clock = clock
@@ -163,6 +165,16 @@ class EngineReachabilityMonitor:
 
         return self._fact
 
+    def _resolved_generation(self) -> int | None:
+        if self._generation_resolver is not None:
+            try:
+                projected = self._generation_resolver()
+                if projected is not None:
+                    return projected
+            except Exception:
+                return self._instance_generation
+        return self._instance_generation
+
     def as_json(self) -> dict[str, Any]:
         fact = self._fact
         if fact is None:
@@ -171,7 +183,7 @@ class EngineReachabilityMonitor:
                 "address": self._address,
                 "port": self._port,
                 "instance_id": self._instance_id,
-                "instance_generation": self._instance_generation,
+                "instance_generation": self._resolved_generation(),
             }
         return {"status": "observed", **fact.as_json()}
 
@@ -200,6 +212,7 @@ class EngineReachabilityMonitor:
         failures = (
             0 if error is None else (1 if previous is None else previous.consecutive_failures + 1)
         )
+        current_generation = self._resolved_generation()
         fact = EngineReachability(
             reachable=error is None,
             address=self._address,
@@ -207,7 +220,7 @@ class EngineReachabilityMonitor:
             observed_at_us=self._wall_clock(),
             consecutive_failures=failures,
             instance_id=self._instance_id,
-            instance_generation=self._instance_generation,
+            instance_generation=current_generation,
             gateway_id=self._gateway_id,
             host_node_id=self._host_node_id,
             last_error=error,

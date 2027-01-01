@@ -847,5 +847,217 @@ class GatewayOriginTests(unittest.TestCase):
         self.assertNotIn("hostNetwork", pod)
 
 
+_FIXED_SECRET_SCHEMAS: dict[str, frozenset[str]] = {
+    "postgres-credentials": frozenset({"POSTGRES_USER", "POSTGRES_PASSWORD", "POSTGRES_DB"}),
+    "minio-credentials": frozenset({"MINIO_ROOT_USER", "MINIO_ROOT_PASSWORD"}),
+    "migrate-credentials": frozenset({"SPEECHNEXUS_MIGRATION_DATABASE_URL"}),
+    "role-admin-credentials": frozenset({"SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL"}),
+    "registration-credentials": frozenset({"SPEECHNEXUS_REGISTRATION_DATABASE_URL"}),
+    "asset-inspector-token": frozenset({"SPEECHNEXUS_ASSET_INSPECTION_TOKEN"}),
+    "lease-reconciler-env": frozenset(
+        {"SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL", "SPEECHNEXUS_DATABASE_SCHEMA"}
+    ),
+    "workbench-migrate-env": frozenset(
+        {
+            "SPEECHNEXUS_MIGRATION_DATABASE_URL",
+            "SPEECHNEXUS_WORKBENCH_DATABASE_SCHEMA",
+            "SPEECHNEXUS_WORKBENCH_DATABASE_URL",
+            "SPEECHNEXUS_WORKBENCH_CLEANUP_DATABASE_URL",
+        }
+    ),
+}
+
+_PRIVATE_CONFIG_KEYS: frozenset[str] = frozenset(
+    {
+        "transcription-recipe.json",
+        "speech-recipe.json",
+        "realtime-asr-recipe.json",
+        "realtime-tts-recipe.json",
+        "realtime-duplex-recipe.json",
+        "realtime-gateway-ca.pem",
+    }
+)
+
+_NARROW_SURFACE_SECRETS: dict[str, tuple[str, frozenset[str]]] = {
+    "reconciler-env": ("reconciler_worker", frozenset()),
+    "job-cancellation-env": ("job_cancellation", frozenset()),
+    "admission-watch-env": ("admission_watch", frozenset({"SPEECHNEXUS_PROCESS_ROLE"})),
+    "dispatch-env": (
+        "job_dispatch",
+        frozenset({"SPEECHNEXUS_PROCESS_ROLE", "SPEECHNEXUS_NODE_ID", "SPEECHNEXUS_INSTANCE_ID"}),
+    ),
+}
+
+_BACKEND_ENV_SECRETS: frozenset[str] = frozenset(
+    {
+        "api-env",
+        "artifact-retention-env",
+        "readiness-env",
+        "runtime-check-env",
+        "realtime-session-cleanup-env",
+    }
+)
+
+
+def validate_rendered_secret_schema(name: str, values: dict[str, str]) -> list[str]:
+    """Verify every rendered Secret key against its consuming service schema (WS-4 S2.3)."""
+    from tests.ci.service_environment_keys import (
+        BACKEND_ENVIRONMENT,
+        BACKEND_PREFIX,
+        WORKBENCH_PREFIX,
+        WORKBENCH_REGISTRY,
+        registered_planes,
+        surface_keys,
+    )
+
+    surfaces = surface_keys()
+    backend_keys = surfaces["backend"]
+    backend_planes = registered_planes(BACKEND_ENVIRONMENT, "PLANES")
+    workbench_keys = surfaces["workbench"]
+    workbench_planes = registered_planes(*WORKBENCH_REGISTRY)
+    keys = set(values)
+
+    if name == "private-config":
+        unknown = sorted(keys - _PRIVATE_CONFIG_KEYS)
+        return [f"{name}: undeclared private file key(s): {unknown}"] if unknown else []
+    if name in _FIXED_SECRET_SCHEMAS:
+        expected = _FIXED_SECRET_SCHEMAS[name]
+        if keys != expected:
+            return [f"{name}: keys {sorted(keys)} != expected {sorted(expected)}"]
+        return []
+    if name == "workbench-api-env":
+        bad = sorted(
+            key for key in keys if not key.startswith(WORKBENCH_PREFIX) or key not in workbench_keys
+        )
+        return [f"{name}: undeclared workbench key(s): {bad}"] if bad else []
+    if name == "workbench-migrate-env":
+        bad = sorted(
+            key
+            for key in keys
+            if key not in workbench_keys and not any(p.matches(key) for p in workbench_planes)
+        )
+        return [f"{name}: undeclared workbench migration key(s): {bad}"] if bad else []
+    if name in _NARROW_SURFACE_SECRETS:
+        surface_id, allowed_extras = _NARROW_SURFACE_SECRETS[name]
+        allowed = surfaces[surface_id] | allowed_extras
+        bad = sorted(
+            key
+            for key in keys
+            if not key.startswith(BACKEND_PREFIX)
+            or key not in allowed
+            or (key not in backend_keys and not any(p.matches(key) for p in backend_planes))
+        )
+        return [f"{name}: undeclared {surface_id} key(s): {bad}"] if bad else []
+    if name in _BACKEND_ENV_SECRETS:
+        bad = sorted(
+            key
+            for key in keys
+            if not key.startswith(BACKEND_PREFIX)
+            or (key not in backend_keys and not any(p.matches(key) for p in backend_planes))
+        )
+        return [f"{name}: undeclared backend key(s): {bad}"] if bad else []
+    return [f"{name}: unclassified rendered Secret object"]
+
+
+class SecretKeySchemaConformanceTests(FileTtsRenderTests):
+    """Every Secret rendered in tunnel / data-plane / in-cluster conforms to declared keys."""
+
+    _CONFIGMAP_OBJECTS = frozenset(
+        {
+            "minio-init-script",
+            "endpoint-generation-check-script",
+            "workbench-startup-gate",
+            "workbench-nginx-template",
+            "realtime-session-cleanup",
+            "workbench-realtime",
+        }
+    )
+
+    def _assert_all_rendered_secrets_conform(self, directory: Path) -> set[str]:
+        checked: set[str] = set()
+        for manifest in sorted(directory.glob("*.yaml")):
+            if manifest.stem in self._CONFIGMAP_OBJECTS:
+                continue
+            payload = cast(dict[str, str], json.loads(manifest.read_text()))
+            problems = validate_rendered_secret_schema(manifest.stem, payload)
+            self.assertEqual(problems, [], f"{manifest.stem} failed Secret schema check")
+            checked.add(manifest.stem)
+        self.assertTrue(checked, f"no Secrets checked in {directory}")
+        return checked
+
+    def test_every_topology_emits_only_declared_secret_keys(self) -> None:
+        probe_dsn = CLUSTER_PG.replace("speechnexus:pw@", "sn_cancel_probe:pw@")
+        with self.env_file.open("a") as handle:
+            handle.write("SPEECHNEXUS_API_MUX_ROLE_PASSWORD=mux-synthetic\n")
+            handle.write("SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD=rec-mux-synthetic\n")
+            handle.write("SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD=role-admin-synthetic\n")
+            handle.write("SPEECHNEXUS_DB_POOL_MODE=multiplexed\n")
+            handle.write(f"SPEECHNEXUS_READINESS_CANCELLATION_DSN={probe_dsn}\n")
+        self.write_recipe(self.private_recipe())
+        self.configure_realtime(**{REALTIME_GATEWAY_ORIGIN_KEY: ""})
+        self.write_gateway_routes()
+        with self.versions.open("a") as handle:
+            handle.write(
+                "FILE_TTS_ENABLED=true\n"
+                "ENGINE_ADDRESS=10.20.30.40:18190\n"
+                "FILE_TTS_ENGINE_ADDRESS=10.20.30.41:18290\n"
+            )
+
+        expected_minimum = {
+            "tunnel": {"readiness-env", "private-config"},
+            "data-plane": {
+                "postgres-credentials",
+                "migrate-credentials",
+                "readiness-env",
+                "private-config",
+            },
+            "in-cluster": {
+                "postgres-credentials",
+                "minio-credentials",
+                "migrate-credentials",
+                "role-admin-credentials",
+                "reconciler-env",
+                "api-env",
+                "dispatch-env",
+                "lease-reconciler-env",
+                "job-cancellation-env",
+                "admission-watch-env",
+                "artifact-retention-env",
+                "readiness-env",
+                "runtime-check-env",
+                "realtime-session-cleanup-env",
+                "workbench-api-env",
+                "workbench-migrate-env",
+                "private-config",
+            },
+        }
+        for topology, minimum in expected_minimum.items():
+            with self.subTest(topology=topology):
+                self.output = self.runtime / f"schema-{topology}"
+                self.render(topology)
+                checked = self._assert_all_rendered_secrets_conform(self.output)
+                self.assertTrue(minimum <= checked, (topology, minimum - checked))
+
+    def test_injecting_an_undeclared_secret_key_turns_red_across_surfaces(self) -> None:
+        self.render("in-cluster")
+        cases = (
+            ("api-env", "SPEECHNEXUS_UNDECLARED_SECRET_KNOB"),
+            ("readiness-env", "SPEECHNEXUS_READINESS_BOGUS_URL"),
+            ("dispatch-env", "SPEECHNEXUS_JOB_DISPATCH_BOGUS_LIMIT"),
+            ("job-cancellation-env", "SPEECHNEXUS_JOB_CANCELLATION_BOGUS"),
+            ("workbench-api-env", "SPEECHNEXUS_WORKBENCH_BOGUS_KEY"),
+            ("workbench-api-env", "SPEECHNEXUS_DATABASE_URL"),
+            ("postgres-credentials", "SPEECHNEXUS_EXTRA_CREDENTIAL"),
+            ("private-config", "unexpected-secret.json"),
+        )
+        for secret_name, bogus_key in cases:
+            with self.subTest(secret=secret_name, bogus_key=bogus_key):
+                mutated = dict(self.rendered(secret_name))
+                mutated[bogus_key] = "injected"
+                problems = validate_rendered_secret_schema(secret_name, mutated)
+                self.assertNotEqual(problems, [], f"{secret_name} silently accepted {bogus_key}")
+                self.assertIn(bogus_key, problems[0])
+
+
 if __name__ == "__main__":
     unittest.main()

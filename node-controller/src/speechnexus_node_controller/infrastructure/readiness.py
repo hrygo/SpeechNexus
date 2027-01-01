@@ -3,10 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Protocol
 
 from speechnexus_node_controller.infrastructure.docker_api import DockerEngineApi
 from speechnexus_node_controller.infrastructure.kubernetes_api import KubernetesPodApi
-from speechnexus_node_controller.infrastructure.sqlite_intent_store import SqliteIntentStore
+
+
+class DurableIntentStoreProbe(Protocol):
+    """Minimal probe contract shared by SQLite and stateless K8s receipt stores."""
+
+    def probe(self) -> None: ...
 
 
 class DockerDaemonReadinessProbe:
@@ -40,7 +46,7 @@ class KubernetesApiReadinessProbe:
 class IntentStoreReadinessProbe:
     """Verify that the durable intent store accepts a read."""
 
-    def __init__(self, store: SqliteIntentStore) -> None:
+    def __init__(self, store: DurableIntentStoreProbe) -> None:
         self._store = store
 
     @property

@@ -53,6 +53,17 @@ from datetime import UTC, datetime
 from ipaddress import ip_address
 from typing import Any, Final
 
+from speechnexus_node_controller.domain.canonical_json import (
+    BINDING_REVISION_ID_ANNOTATION,
+    INSTANCE_GENERATION_ANNOTATION,
+    INTENT_ID_ANNOTATION,
+    PREPARE_JCS_SHA256_ANNOTATION,
+    PREPARE_REQUEST_JCS_ANNOTATION,
+    WARMUP_DEADLINE_US_ANNOTATION,
+    canonical_json_sha256,
+    canonical_json_text,
+    datetime_to_unix_micros,
+)
 from speechnexus_node_controller.domain.gpu_budget import (
     GpuBudget,
     GpuBudgetUndeclaredError,
@@ -69,6 +80,7 @@ from speechnexus_node_controller.domain.intents import (
     RuntimeInstanceIntentRequest,
     RuntimeIntentErrorCode,
 )
+from speechnexus_node_controller.domain.payloads import request_payload
 from speechnexus_node_controller.domain.ports import StopCheckpointStore
 from speechnexus_node_controller.domain.stop_checkpoint import StopCheckpoint
 from speechnexus_node_controller.domain.templates import (
@@ -644,7 +656,7 @@ class KubernetesNodeRuntime:
                 before.address,
                 port,
                 template,
-                f"Bearer {credentials.for_instance(request)}",
+                f"Bearer {credentials.for_instance(request, auth_kind=template.engine_auth)}",
                 deadline=deadline,
                 monotonic=self._monotonic,
             )
@@ -1352,11 +1364,18 @@ class KubernetesNodeRuntime:
     def _annotations(
         request: RuntimeInstanceIntentRequest, template: ApprovedRuntimeTemplate
     ) -> dict[str, str]:
+        req_payload = request_payload(request)
         return {
             INSTANCE_ID_ANNOTATION: request.instance_id,
             TEMPLATE_ID_ANNOTATION: template.template_id,
             CONFIG_DIGEST_ANNOTATION: request.config_digest,
             FENCING_TOKEN_ANNOTATION: str(request.fencing_token),
+            INTENT_ID_ANNOTATION: request.intent_id,
+            INSTANCE_GENERATION_ANNOTATION: str(request.instance_generation),
+            PREPARE_JCS_SHA256_ANNOTATION: canonical_json_sha256(req_payload),
+            WARMUP_DEADLINE_US_ANNOTATION: str(datetime_to_unix_micros(request.deadline_at)),
+            BINDING_REVISION_ID_ANNOTATION: request.binding_revision_id,
+            PREPARE_REQUEST_JCS_ANNOTATION: canonical_json_text(req_payload),
         }
 
     @staticmethod

@@ -15,8 +15,6 @@ _MAX_MODEL_DIRECTORY_BYTES = 64 * 1024
 
 async def probe_model_directory(endpoint: PrivateEngineEndpoint) -> bool:
     """Use the processor's native credential without starting a speech operation."""
-    if endpoint.bearer_token is None:
-        return False
     timeout = _MODEL_DIRECTORY_TIMEOUT_SECONDS
     headers = {
         "Accept": "application/json",
@@ -24,6 +22,11 @@ async def probe_model_directory(endpoint: PrivateEngineEndpoint) -> bool:
         "Cache-Control": "no-cache, no-store",
     }
     try:
+        primary_token, fallback_token, projected_gen = endpoint.resolve_outbound_auth(
+            use_context=False
+        )
+        if primary_token is None:
+            return False
         async with (
             asyncio.timeout(timeout),
             httpx.AsyncClient(
@@ -37,10 +40,22 @@ async def probe_model_directory(endpoint: PrivateEngineEndpoint) -> bool:
                 if anonymous.status_code not in (401, 403):
                     return False
             client.cookies.clear()
-            headers["Authorization"] = f"Bearer {endpoint.bearer_token}"
+            headers["Authorization"] = f"Bearer {primary_token}"
             async with client.stream("GET", "/v1/models", headers=headers) as response:
-                return await _directory_contains_model(response, endpoint.served_model)
-    except ValueError, RecursionError, TimeoutError, httpx.HTTPError:
+                if response.status_code in (401, 403) and fallback_token is not None:
+                    fallback_ok = False
+                else:
+                    return await _directory_contains_model(response, endpoint.served_model)
+            if not fallback_ok and fallback_token is not None:
+                client.cookies.clear()
+                headers["Authorization"] = f"Bearer {fallback_token}"
+                async with client.stream("GET", "/v1/models", headers=headers) as fallback_resp:
+                    ok = await _directory_contains_model(fallback_resp, endpoint.served_model)
+                    if ok:
+                        endpoint.remember_previous_slot(projected_gen)
+                    return ok
+            return False
+    except Exception:
         return False
 
 

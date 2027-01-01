@@ -427,7 +427,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 | `deletion_plan_grants` | `job_schema.py` | **新增**，见第 3 条 |
 | `deletion_execution_grants` | `job_schema.py` | **新增**，见第 3 条 |
 | `job_runtime_grants` | `job_schema.py` | **变**：`coordination_jobs` 的 INSERT 授权随 `COORDINATION_JOB_INSERT_COLUMNS` 自动加 `bucket_no`、`due_at`（函数体未改，见第 1 条）；S4/S5 起 `UPDATE` 授权面不再含 `claim_expires_at_us`（见第 11 条） |
-| `coordination_runtime_grants` | `coordination_grants.py` | **变**：`coordination_jobs` 的 UPDATE 面不再含 `claim_expires_at_us`（S4/S5，见第 11 条）；`coordination_jobs` 的 INSERT 列加 `bucket_no`、`due_at`（见第 1 条）；给 speech 角色 `coordination_claim_buckets` 的 `SELECT` 与 `claim_owner_id`／`lease_until`／`version` 三列 `UPDATE`，不给 `INSERT`／`DELETE`；gateway 角色新增 `coordination_jobs` 的 `UPDATE (claim_version)` 行锁许可（见第 5 条，不写这一列）。迁移后重放一次即可（`provision-job-roles.py` 会带上） |
+| `coordination_runtime_grants` | `coordination_grants.py` | **变**：`coordination_jobs` 的 UPDATE 面不再含 `claim_expires_at_us`（S4/S5，见第 11 条）；`coordination_jobs` 的 INSERT 列加 `bucket_no`、`due_at`（见第 1 条）；给 speech 角色 `coordination_claim_buckets` 的 `SELECT` 与 `claim_owner_id`／`lease_until`／`version` 三列 `UPDATE`，不给 `INSERT`／`DELETE`；gateway 角色新增 `coordination_jobs` 的 `UPDATE (claim_version)` 行锁许可（见第 5 条，不写这一列），以及 `runtime_readiness_voids(instance_id, instance_generation, voided_at_us)` 与 `engine_readiness_renewals(instance_id, instance_generation, verified_at_us)` 的列级 `SELECT` 用于提交写事务作废核验。迁移后重放一次即可（`provision-job-roles.py` 会带上） |
 | `public_job_admission_grants` | `public_job_admission_grants.py` | **变**：`coordination_jobs` 的 INSERT 列加 `bucket_no`、`due_at`，见第 1 条 |
 | `binding_disable_admission_grants` | `admission_postgres.py` | 未变（SQL 参数标记迁到 `?`，授权列未动） |
 | `tts_voice_admission_grants` | `admission_grants.py` | **变**：追加 `coordination_keyed_lock_grants` 的四条，见第 7 条 |
@@ -441,7 +441,7 @@ docker compose --env-file deploy/compose.env -f deploy/compose.yaml \
 | `job_event_grants` | `canonical_event_schema.py` | **新增**：`job_events` 的 `USAGE`、按列 `SELECT (event_seq, event_digest, payload_ref, job_id)` 与 `INSERT (job_id, event_seq, event_digest, payload_ref)`；S1 起由 `job_dispatch_grants` 调用，见第 9 条。S2 给 `SELECT` 补上谓词列 `job_id`，读面从 `JOB_EVENT_PRIVILEGES` 派生，见第 10 条 |
 | `coordination_keyed_lock_grants` | `coordination_keyed_lock_schema.py` | **新增**，见第 6 条 |
 | `gateway_keyed_lock_grants` | `gateway_query_grants.py` | **新增**，见第 6 条 |
-| `gateway_query_grants` | `gateway_query_grants.py` | 为 `sn_gateway_query` 增加 `engine_instances` 的 `SELECT (instance_id, instance_generation, binding_revision_id)`，按原租约的实例代次读取阶段绑定 |
+| `gateway_query_grants` | `gateway_query_grants.py` | 为 `sn_gateway_query` 增加 `engine_instances` 的 `SELECT (instance_id, instance_generation, binding_revision_id)` 与 `runtime_instance_heads` 的 `SELECT (instance_id, current_generation)`，支持按原租约实例代次读取阶段绑定及零重启账本代次投影 |
 | `gateway_query_target_grants` | `gateway_query_grants.py` | 未变 |
 | `disable_coordinator_grants` | `binding_disable_targets_schema.py` | 为 `sn_disable_scan` 增加相同的三个只读列，按阶段绑定捕获禁用目标 |
 | `disable_settlement_grants` | `binding_disable_targets_schema.py` | 未变 |

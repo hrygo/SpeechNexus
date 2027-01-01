@@ -63,6 +63,7 @@ _READ_COLUMNS: dict[str, tuple[str, ...]] = {
         "policy_revision_id",
     ),
     "engine_instances": LEASE_INSTANCE_BINDING_COLUMNS,
+    "runtime_instance_heads": ("instance_id", "current_generation"),
     "execution_stop_evidence": ("submit_intent_id", "evidence_kind", "evidence_digest"),
     "output_sample_intervals": (
         "operation_id",

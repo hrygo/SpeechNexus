@@ -18,6 +18,7 @@ from speechnexus_gateway.application.abort_execution import ExecutionAbortServic
 from speechnexus_gateway.application.barrier_control import GatewayBarrierService
 from speechnexus_gateway.application.command_dispatch import OriginalCommandDispatch
 from speechnexus_gateway.application.engine_reachability import EngineReachabilityMonitor
+from speechnexus_gateway.application.generation_projector import LedgerGenerationProjector
 from speechnexus_gateway.application.ingress import GatewayIngress
 from speechnexus_gateway.application.instance_drain import InstanceDrainService
 from speechnexus_gateway.application.native_readiness_observation import NativeReadinessProbe
@@ -41,6 +42,12 @@ from speechnexus_gateway.application.tts_configuration_evidence import TtsConfig
 from speechnexus_gateway.domain.file_execution import FileExecutionLedger, FileExecutionRuntime
 from speechnexus_gateway.domain.realtime_stream import RealtimeAsrStageRole
 from speechnexus_gateway.domain.submission import InvalidExecutionRequestError, SubmitRequest
+from speechnexus_gateway.domain.target_credentials import (
+    PinnedGenerationEntry,
+    TargetKeyRing,
+    load_target_key_slots_file,
+    parse_pinned_generation_overrides,
+)
 from speechnexus_gateway.domain.tts import RealtimeTtsExecutionTarget, SharedFileTtsExecutionTarget
 from speechnexus_gateway.file_speech_runtime import (
     FileSpeechConfiguration,
@@ -51,7 +58,13 @@ from speechnexus_gateway.infrastructure.execution_reader import (
     PostgresExecutionReader,
     verify_execution_reader_authority,
 )
+from speechnexus_gateway.infrastructure.generation_head_reader import PostgresGenerationHeadReader
 from speechnexus_gateway.infrastructure.postgres_pool import GatewayPool, gateway_pool
+from speechnexus_gateway.infrastructure.private_engine_endpoint import (
+    PrivateEngineEndpoint,
+    bind_endpoint_projector,
+    unbind_endpoint_projector,
+)
 from speechnexus_gateway.infrastructure.process_ownership import ProcessIngressOwnership
 from speechnexus_gateway.infrastructure.reader_authority import verify_execution_reader_target
 from speechnexus_gateway.infrastructure.readiness import PostgresReadinessProbe
@@ -104,7 +117,30 @@ def _native_readiness_probe(
         probe = partial(probe_realtime_tts_readiness, endpoint)
     else:
         probe = partial(probe_model_directory, endpoint)
-    return NativeReadinessProbe(endpoint.execution_target, endpoint.served_model, probe)
+    resolver = (
+        endpoint.current_projected_target_pair
+        if endpoint.auth_protocol == "vllm_api_key_v2"
+        else None
+    )
+    return NativeReadinessProbe(
+        endpoint.execution_target,
+        endpoint.served_model,
+        probe,
+        resolve_target=resolver,
+    )
+
+
+def _endpoint_generation_resolver(
+    endpoint: PrivateEngineEndpoint,
+) -> Callable[[], int | None] | None:
+    if endpoint.auth_protocol != "vllm_api_key_v2":
+        return None
+
+    def resolve() -> int | None:
+        pair = endpoint.current_projected_target_pair()
+        return None if pair is None else pair[0]
+
+    return resolve
 
 
 class _ControlReadinessProbe:
@@ -157,35 +193,22 @@ def _build_readiness(
             )
         probes.append(_ControlReadinessProbe(app))
     if speech_configuration is not None and speech_configuration.asr is not None:
-        # The file-ASR lane dials exactly one configured endpoint. Whether that
-        # endpoint answers is a fact the gateway observes on its own, not something a
-        # failed job has to teach it: the probe owns the schedule and
-        # /engine-reachability reports the settled verdict.
-        #
-        # Deliberately not a /readyz probe: readiness states "this gateway can serve
-        # its control plane" (abort, recovery, recorded status), and an engine that is
-        # restarting must not make those paths look dead. The engine hop owns its own
-        # red sentinel -- the checker's ``engine_reachability`` fact.
         asr = speech_configuration.asr
         target = asr.endpoint.execution_target
         monitor = EngineReachabilityMonitor(
             asr.endpoint,
             instance_id=None if target is None else target.instance_id,
             instance_generation=None if target is None else target.instance_generation,
+            generation_resolver=_endpoint_generation_resolver(asr.endpoint),
             gateway_id=None if target is None else target.gateway_id,
             host_node_id=None if target is None else target.host_node_id,
         )
         app.state.engine_reachability = monitor
     if speech_configuration is not None and speech_configuration.voice_design is not None:
-        # An HTTP health answer is not readiness: only a completed warmup
-        # synthesis can prove this gateway may accept a design request. The probe
-        # keeps its own budget and answers from the cached verdict.
         probe = speech_configuration.voice_design.warmup_probe()
         app.state.voice_design_warmup = probe
         probes.append(probe)
     if speech_configuration is not None and speech_configuration.voice_clone is not None:
-        # The Base clone lane is a resident TTS variant too: the same rule applies,
-        # a cached real synthesis is the only evidence this gateway may serve it.
         clone_probe = speech_configuration.voice_clone.warmup_probe()
         app.state.voice_clone_warmup = clone_probe
         probes.append(clone_probe)
@@ -195,14 +218,42 @@ def _build_readiness(
 class _ControlPools:
     """Close the two owned pools after all workers have joined."""
 
-    def __init__(self, writer: GatewayPool, reader: GatewayPool) -> None:
+    def __init__(
+        self,
+        writer: GatewayPool,
+        reader: GatewayPool,
+        projector: LedgerGenerationProjector | None = None,
+    ) -> None:
         self._writer, self._reader = writer, reader
+        self.projector = projector
 
     def close(self) -> None:
         try:
             self._reader.close()
         finally:
             self._writer.close()
+
+
+def _build_target_credentials(
+    settings: Settings,
+) -> tuple[TargetKeyRing, dict[str, PinnedGenerationEntry]]:
+    slots = (
+        {}
+        if settings.instance_target_keys_file is None
+        else load_target_key_slots_file(settings.instance_target_keys_file)
+    )
+    single_key = (
+        None
+        if settings.instance_target_key is None
+        else settings.instance_target_key.get_secret_value()
+    )
+    key_ring = TargetKeyRing(slots, default_single_key=single_key)
+    pinned = parse_pinned_generation_overrides(
+        None
+        if settings.pinned_generation_override is None
+        else settings.pinned_generation_override.get_secret_value()
+    )
+    return key_ring, pinned
 
 
 def _build_control(
@@ -218,6 +269,7 @@ def _build_control(
     PostgresSubmissionLedger,
 ]:
     configuration = load_recovery_configuration(settings)
+    key_ring, pinned_overrides = _build_target_credentials(settings)
     directory = settings.ingress_lock_directory
     if directory is None:
         raise ValueError("execution control requires a host lock directory")
@@ -246,6 +298,15 @@ def _build_control(
         query_target = verify_execution_reader_target(pool, query_pool, settings.control_schema)
         if query_target is None:
             raise ValueError("invalid execution query reader target")
+        projector = LedgerGenerationProjector(
+            reader=PostgresGenerationHeadReader(
+                query_pool,
+                timeout_seconds=settings.control_timeout_seconds,
+                expected_target=query_target,
+            ),
+            key_ring=key_ring,
+            pinned_overrides=pinned_overrides,
+        )
         queries = ExecutionQueryService(
             ingress=ingress,
             ledger=PostgresExecutionReader(
@@ -309,7 +370,7 @@ def _build_control(
             queries,
             InstanceDrainService(ingress=ingress, ledger=ledger),
             ownership,
-            _ControlPools(pool, query_pool),
+            _ControlPools(pool, query_pool, projector=projector),
             worker,
             ingress,
             ledger,
@@ -333,8 +394,6 @@ def _close_control(
     ownership: ProcessIngressOwnership,
     file_execution: FileExecutionRuntime | None = None,
 ) -> None:
-    # One synchronous cleanup job retains ordering even if its async waiter is cancelled.
-    # A failed join must retain resources/ownership, never leave a writer using closed state.
     if file_execution is not None:
         file_execution.close()
     if worker is not None:
@@ -386,6 +445,7 @@ def create_app(
         raise ValueError("injected execution control still requires explicit control configuration")
     if barrier_control is not None and resolved_settings.recovery_config_file is not None:
         raise ValueError("configured recovery requires the default control lifespan")
+    key_ring, pinned_overrides = _build_target_credentials(resolved_settings)
     asr_endpoints: dict[RealtimeAsrStageRole, VllmAsrEndpoint | None] = {
         "asr_review": load_realtime_asr_configuration(resolved_settings),
         "asr_preview": load_realtime_asr_configuration(resolved_settings, stage_role="asr_preview"),
@@ -452,6 +512,44 @@ def create_app(
         )
     ):
         raise ValueError("file execution requires the default owned control lifespan")
+
+    configured_endpoints: list[PrivateEngineEndpoint] = [
+        endpoint for endpoint in asr_endpoints.values() if endpoint is not None
+    ]
+    if realtime_tts_configuration is not None:
+        configured_endpoints.append(realtime_tts_configuration.endpoint)
+    if speech_configuration is not None:
+        for lane in (
+            speech_configuration.asr,
+            speech_configuration.tts,
+            speech_configuration.voice_design,
+            speech_configuration.voice_clone,
+        ):
+            if lane is not None:
+                configured_endpoints.append(lane.endpoint)
+
+    v2_endpoints = tuple(
+        endpoint for endpoint in configured_endpoints if endpoint.auth_protocol == "vllm_api_key_v2"
+    )
+    v2_instance_ids: set[str] = set()
+    for endpoint in v2_endpoints:
+        target_obj = getattr(endpoint, "execution_target", None)
+        instance_id = getattr(target_obj, "instance_id", None)
+        if not isinstance(instance_id, str):
+            raise ValueError("vllm_api_key_v2 endpoint requires a controlled target instance_id")
+        if resolved_settings.control_query_database_url is None:
+            raise ValueError(
+                "vllm_api_key_v2 endpoints require SPEECHNEXUS_GATEWAY_CONTROL_QUERY_DATABASE_URL"
+            )
+        pin = pinned_overrides.get(instance_id)
+        has_pin_token = pin is not None and pin.bearer_token is not None
+        if not (has_pin_token or key_ring.has_key_for(instance_id)):
+            raise ValueError(
+                f"vllm_api_key_v2 endpoint for {instance_id!r} requires a configured target subkey"
+            )
+        v2_instance_ids.add(instance_id)
+    projected_instances = frozenset({*v2_instance_ids, *pinned_overrides.keys()})
+
     if speech_configuration is not None:
         file_execution_factory = speech_configuration.build
 
@@ -462,15 +560,25 @@ def create_app(
             return
         control, cancelled = await join_thread_call(lambda: _build_control(resolved_settings))
         service, queries, drain, ownership, pool, worker, ingress, ledger = control
+        projector: LedgerGenerationProjector | None = getattr(pool, "projector", None)
         app.state.barrier_control = service
         app.state.execution_query = queries
         app.state.instance_drain = drain
         app.state.recovery_worker = worker
+        app.state.generation_projector = projector
+        if projector is not None:
+            for endpoint in v2_endpoints:
+                bind_endpoint_projector(endpoint, projector)
         file_execution: FileExecutionRuntime | None = None
         try:
             if cancelled:
                 raise asyncio.CancelledError
-            app.state.realtime_stream_preparation = RealtimeStreamPreparation(ingress, ledger)
+            app.state.realtime_stream_preparation = RealtimeStreamPreparation(
+                ingress,
+                ledger,
+                generation_projector=projector,
+                projected_instances=projected_instances,
+            )
             if asr_natives:
                 app.state.realtime_asr_processor_factories = {
                     role: RealtimeAsrRuntime(ingress, ledger, native).open
@@ -497,10 +605,16 @@ def create_app(
                             ).observe_realtime_retirement,
                         )
                     )
+                rt_resolver = (
+                    realtime_tts_configuration.endpoint.current_projected_target_pair
+                    if realtime_tts_configuration.endpoint.auth_protocol == "vllm_api_key_v2"
+                    else None
+                )
                 app.state.realtime_tts_configuration_evidence = TtsConfigurationEvidence(
                     realtime_tts_configuration.policy,
                     realtime_tts_configuration.builtin_voice_binding,
                     realtime_target,
+                    resolve_target=rt_resolver,
                 )
             if file_execution_factory is not None:
                 runtime, cancelled = await join_thread_call(
@@ -523,21 +637,29 @@ def create_app(
                     ),
                     observation=runtime,
                     committed_execution=runtime,
-                    # The same fact operators read at `/engine-reachability` also
-                    # refuses a submission before it is sent: no dispatch, no budget.
                     reachability=(
                         app.state.engine_reachability.snapshot
                         if app.state.engine_reachability is not None
                         else None
                     ),
+                    generation_projector=projector,
+                    projected_instances=projected_instances,
                 )
                 if speech_configuration is not None and speech_configuration.tts is not None:
                     tts = speech_configuration.tts
                     target = tts.endpoint.execution_target
                     if target is None:
                         raise ValueError("configured TTS target is unavailable")
+                    tts_resolver = (
+                        tts.endpoint.current_projected_target_pair
+                        if tts.endpoint.auth_protocol == "vllm_api_key_v2"
+                        else None
+                    )
                     app.state.tts_configuration_evidence = TtsConfigurationEvidence(
-                        tts.policy, tts.builtin_voice_binding, target
+                        tts.policy,
+                        tts.builtin_voice_binding,
+                        target,
+                        resolve_target=tts_resolver,
                     )
             if file_execution is not None or asr_natives or realtime_tts_configuration is not None:
                 abort_service = ExecutionAbortService(
@@ -595,6 +717,9 @@ def create_app(
             try:
                 await _finish_control(worker, pool, ownership, file_execution)
             finally:
+                for endpoint in v2_endpoints:
+                    unbind_endpoint_projector(endpoint)
+                app.state.generation_projector = None
                 app.state.barrier_control = None
                 app.state.execution_query = None
                 app.state.instance_drain = None
@@ -626,6 +751,7 @@ def create_app(
     app.state.instance_drain = instance_drain
     app.state.submit_execution = submit_execution
     app.state.abort_execution = abort_execution
+    app.state.generation_projector = None
     app.state.realtime_stream_preparation = None
     app.state.realtime_stream_opening = None
     app.state.realtime_asr_processor_factories = injected_asr_factories

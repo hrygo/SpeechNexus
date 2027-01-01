@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any, Literal, get_args
 
 from pydantic import Field, IPvAnyAddress, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from speechnexus_gateway.domain.target_credentials import parse_pinned_generation_overrides
 from speechnexus_gateway.environment import (
     PLANES,
     refuse_unrecognised_prefixed_environment,
@@ -47,6 +49,9 @@ class Settings(BaseSettings):
     control_timeout_seconds: float = Field(default=3.0, gt=0, le=30)
     recovery_config_file: Path | None = Field(default=None, repr=False)
     recovery_node_component_token: SecretStr | None = Field(default=None, repr=False)
+    instance_target_keys_file: Path | None = Field(default=None, repr=False)
+    instance_target_key: SecretStr | None = Field(default=None, min_length=1, repr=False)
+    pinned_generation_override: SecretStr | None = Field(default=None, min_length=1, repr=False)
     realtime_asr_endpoint_file: Path | None = Field(default=None, repr=False)
     realtime_asr_preview_endpoint_file: Path | None = Field(default=None, repr=False)
     realtime_tts_config_file: Path | None = Field(default=None, repr=False)
@@ -124,6 +129,42 @@ class Settings(BaseSettings):
                 raise ValueError("ingress lock directory must be an absolute host-mounted path")
             if not {"node_id", "gateway_id"} <= self.model_fields_set:
                 raise ValueError("execution control requires explicit node and gateway identities")
+        if any(
+            item is not None
+            for item in (
+                self.instance_target_keys_file,
+                self.instance_target_key,
+                self.pinned_generation_override,
+            )
+        ):
+            if not self.execution_control_enabled:
+                raise ValueError(
+                    "target subkeys and pinned generation overrides require execution control"
+                )
+            if self.instance_target_keys_file is not None and self.instance_target_key is not None:
+                raise ValueError(
+                    "configure either SPEECHNEXUS_GATEWAY_INSTANCE_TARGET_KEYS_FILE or "
+                    "SPEECHNEXUS_GATEWAY_INSTANCE_TARGET_KEY, not both"
+                )
+            if (
+                self.instance_target_keys_file is not None
+                and not self.instance_target_keys_file.is_absolute()
+            ):
+                raise ValueError(
+                    "SPEECHNEXUS_GATEWAY_INSTANCE_TARGET_KEYS_FILE must be an absolute path"
+                )
+            if (
+                self.instance_target_key is not None
+                and re.fullmatch(r"[0-9a-f]{64}", self.instance_target_key.get_secret_value())
+                is None
+            ):
+                raise ValueError(
+                    "SPEECHNEXUS_GATEWAY_INSTANCE_TARGET_KEY must be a 32-byte lowercase hex key"
+                )
+            if self.pinned_generation_override is not None:
+                parse_pinned_generation_overrides(
+                    self.pinned_generation_override.get_secret_value()
+                )
         if (self.recovery_config_file is None) != (self.recovery_node_component_token is None):
             raise ValueError("recovery requires both a configuration file and a node credential")
         if self.recovery_config_file is not None:

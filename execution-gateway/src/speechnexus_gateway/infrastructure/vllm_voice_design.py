@@ -52,14 +52,20 @@ class VllmVoiceDesignEndpoint(PrivateEngineEndpoint):
 
     def __post_init__(self) -> None:
         PrivateEngineEndpoint.__post_init__(self)
-        if self.execution_target is not None and (
-            self.execution_target.binding_revision_id != self.binding_revision_id
-            or self.bearer_token is None
-            or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
-        ):
-            raise ValueError(
-                "a controlled VoiceDesign target requires its native generation credential"
-            )
+        if self.auth_protocol == "vllm_api_key_v2" and self.execution_target is None:
+            raise ValueError("vllm_api_key_v2 VoiceDesign endpoint requires a controlled target")
+        if self.execution_target is not None:
+            if self.execution_target.binding_revision_id != self.binding_revision_id:
+                raise ValueError(
+                    "a controlled VoiceDesign target requires its native generation credential"
+                )
+            if self.auth_protocol == "vllm_api_key_v1" and (
+                self.bearer_token is None
+                or re.fullmatch(r"[0-9a-f]{64}", self.bearer_token) is None
+            ):
+                raise ValueError(
+                    "a controlled VoiceDesign target requires its native generation credential"
+                )
 
 
 def load_controlled_voice_design_endpoint(path: Path) -> VllmVoiceDesignEndpoint:
@@ -75,6 +81,7 @@ def load_controlled_voice_design_endpoint(path: Path) -> VllmVoiceDesignEndpoint
             served_model=descriptor.served_model,
             binding_revision_id=target["binding_revision_id"],
             bearer_token=descriptor.bearer_token,
+            auth_protocol=descriptor.protocol,
             execution_target=VoiceDesignExecutionTarget(**target),
         )
     except OSError, ValueError, TypeError, KeyError, UnicodeError, RecursionError:
@@ -124,11 +131,10 @@ class VllmVoiceDesignSynthesizer:
 
     @property
     def binding_revision_id(self) -> str:
-        return self._endpoint.binding_revision_id
+        return self._endpoint.effective_binding_revision_id()
 
     def validate_execution_target(self, target: VoiceDesignExecutionTarget) -> None:
-        if self._endpoint.execution_target is None or self._endpoint.execution_target != target:
-            raise ValueError("configured VoiceDesign generation does not match the admitted target")
+        self._endpoint.validate_projected_target(self._endpoint.execution_target, target)
 
     def _headers(self, request_id: str) -> dict[str, str]:
         headers = {
@@ -137,8 +143,11 @@ class VllmVoiceDesignSynthesizer:
             "Accept-Encoding": "identity",
             "X-Request-ID": request_id,
         }
-        if self._endpoint.bearer_token is not None:
-            headers["Authorization"] = "Bearer " + self._endpoint.bearer_token
+        token, _, _ = self._endpoint.resolve_outbound_auth()
+        if self._endpoint.auth_protocol == "vllm_api_key_v2" and token is None:
+            raise _invalid()
+        if token is not None:
+            headers["Authorization"] = "Bearer " + token
         return headers
 
     async def _post(self, body: bytes, *, request_id: str, timeout_seconds: float) -> bytes:

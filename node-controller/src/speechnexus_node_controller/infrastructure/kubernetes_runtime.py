@@ -644,7 +644,7 @@ class KubernetesNodeRuntime:
                 before.address,
                 port,
                 template,
-                f"Bearer {credentials.for_instance(request)}",
+                f"Bearer {credentials.for_instance(request, auth_kind=template.engine_auth)}",
                 deadline=deadline,
                 monotonic=self._monotonic,
             )

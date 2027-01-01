@@ -36,10 +36,10 @@ server {
     proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
     proxy_ssl_server_name on;
 
-    location /v1/realtime {
-        proxy_pass ${WEB_SPEECH_UPSTREAM}$request_uri;
+    location = /v1/realtime {
+        proxy_pass ${WEB_REALTIME_UPSTREAM}$request_uri;
         proxy_http_version 1.1;
-        proxy_ssl_name ${WEB_SPEECH_HOST};
+        proxy_ssl_name ${WEB_REALTIME_HOST};
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection "upgrade";
         proxy_set_header Host 127.0.0.1:8000;

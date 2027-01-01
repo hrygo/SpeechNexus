@@ -14,6 +14,7 @@ from speechnexus_backend.environment import (
     PLANES,
     refuse_unrecognised_prefixed_environment,
 )
+from speechnexus_backend.speech.application.gateway_lane_catalog import GatewayLaneCatalog
 from speechnexus_backend.speech.domain.gateway_origin import plaintext_origin_opt_in
 from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 
@@ -54,6 +55,7 @@ class Settings(BaseSettings):
     write_mux_pool_max_size: int = Field(default=4, ge=1, le=64)
     time_probe_pool_max_size: int = Field(default=4, ge=1, le=64)
     api_mux_database_url: SecretStr | None = Field(default=None, min_length=1)
+    realtime_mux_database_url: SecretStr | None = Field(default=None, min_length=1)
     time_probe_database_url: SecretStr | None = Field(default=None, min_length=1)
     object_storage_endpoint: AnyHttpUrl
     object_storage_healthcheck_url: AnyHttpUrl
@@ -204,6 +206,7 @@ class Settings(BaseSettings):
     job_event_heartbeat_seconds: float = Field(default=15, gt=0, le=60)
     job_event_send_timeout_seconds: float = Field(default=10, gt=0, le=60)
 
+    gateway_lane_catalog_file: Path | None = None
     execution_gateway_base_url: AnyHttpUrl | None = None
     execution_gateway_allow_plaintext_origin: str = ""
     execution_gateway_component_credential: SecretStr | None = Field(default=None, min_length=1)
@@ -256,9 +259,34 @@ class Settings(BaseSettings):
     speech_max_output_audio_ms: int = Field(default=120_000, ge=100, le=3_600_000)
     speech_max_payload_bytes: int = Field(default=8 * 1024 * 1024, ge=1024, le=64 * 1024 * 1024)
 
+    def load_gateway_lane_catalog(self) -> GatewayLaneCatalog | None:
+        if self.gateway_lane_catalog_file is None:
+            return None
+        return GatewayLaneCatalog.from_file(
+            self.gateway_lane_catalog_file,
+            allow_plaintext_origin=self.execution_gateway_allow_plaintext_origin,
+        )
+
     @property
     def file_asr_gateway_url(self) -> AnyHttpUrl | None:
+        catalog = self.load_gateway_lane_catalog()
+        if catalog is not None and catalog.asr_file is not None:
+            return AnyHttpUrl(catalog.asr_file.origin)
         return self.transcription_gateway_base_url or self.execution_gateway_base_url
+
+    @property
+    def file_tts_gateway_url(self) -> AnyHttpUrl | None:
+        catalog = self.load_gateway_lane_catalog()
+        if catalog is not None and catalog.tts_file is not None:
+            return AnyHttpUrl(catalog.tts_file.origin)
+        return self.execution_gateway_base_url
+
+    @property
+    def effective_speech_shared_tts_slot_enabled(self) -> bool:
+        catalog = self.load_gateway_lane_catalog()
+        if catalog is not None and catalog.tts_file is not None:
+            return self.speech_shared_tts_slot_enabled or catalog.tts_file.shared_realtime_slot
+        return self.speech_shared_tts_slot_enabled
 
     @property
     def file_asr_gateway_plaintext_origin(self) -> str:
@@ -267,9 +295,76 @@ class Settings(BaseSettings):
             or self.execution_gateway_allow_plaintext_origin
         )
 
+    @model_validator(mode="before")
+    @classmethod
+    def default_realtime_gateway_non_object_fields(cls, values: Any) -> Any:
+        if not isinstance(values, dict):
+            return values
+        raw_role = values.get("process_role") or values.get("SPEECHNEXUS_PROCESS_ROLE")
+        if isinstance(raw_role, str) and raw_role.strip() == "realtime-gateway":
+            updated = dict(values)
+            has_db = any(
+                bool(str(updated.get(k) or "").strip())
+                for k in ("database_url", "SPEECHNEXUS_DATABASE_URL")
+            )
+            if not has_db:
+                fallback_db = (
+                    updated.get("realtime_mux_database_url")
+                    or updated.get("SPEECHNEXUS_REALTIME_MUX_DATABASE_URL")
+                    or updated.get("realtime_session_database_url")
+                    or updated.get("SPEECHNEXUS_REALTIME_SESSION_DATABASE_URL")
+                )
+                if fallback_db:
+                    updated["database_url"] = fallback_db
+            for field_key, env_key, default_val in (
+                (
+                    "read_mux_pool_max_size",
+                    "SPEECHNEXUS_READ_MUX_POOL_MAX_SIZE",
+                    2,
+                ),
+                (
+                    "write_mux_pool_max_size",
+                    "SPEECHNEXUS_WRITE_MUX_POOL_MAX_SIZE",
+                    2,
+                ),
+                (
+                    "time_probe_pool_max_size",
+                    "SPEECHNEXUS_TIME_PROBE_POOL_MAX_SIZE",
+                    2,
+                ),
+                (
+                    "object_storage_endpoint",
+                    "SPEECHNEXUS_OBJECT_STORAGE_ENDPOINT",
+                    "http://127.0.0.1:9000",
+                ),
+                (
+                    "object_storage_healthcheck_url",
+                    "SPEECHNEXUS_OBJECT_STORAGE_HEALTHCHECK_URL",
+                    "http://127.0.0.1:9000/minio/health/live",
+                ),
+                (
+                    "object_storage_bucket",
+                    "SPEECHNEXUS_OBJECT_STORAGE_BUCKET",
+                    "realtime-unused",
+                ),
+            ):
+                if field_key not in updated and env_key not in updated:
+                    updated[field_key] = default_val
+            return updated
+        return values
+
+    @field_validator("process_role", mode="before")
+    @classmethod
+    def normalize_speech_api_role_alias(cls, value: Any) -> Any:
+        if isinstance(value, str) and value.strip() == "speech-api":
+            return "api"
+        return value
+
     @field_validator(
         "api_mux_database_url",
+        "realtime_mux_database_url",
         "time_probe_database_url",
+        "gateway_lane_catalog_file",
         "profile_writer_database_url",
         "model_catalog_reader_database_url",
         "artifact_reader_database_url",
@@ -408,15 +503,22 @@ class Settings(BaseSettings):
                 f"write_mux_pool_max_size={self.write_mux_pool_max_size})"
             )
         if self.db_pool_mode == "multiplexed":
-            if self.api_mux_database_url is None:
-                raise ValueError(
-                    "SPEECHNEXUS_API_MUX_DATABASE_URL is required when "
-                    "SPEECHNEXUS_DB_POOL_MODE=multiplexed"
-                )
-            if self.process_role != "api":
+            if self.process_role == "api":
+                if self.api_mux_database_url is None:
+                    raise ValueError(
+                        "SPEECHNEXUS_API_MUX_DATABASE_URL is required when "
+                        "SPEECHNEXUS_DB_POOL_MODE=multiplexed"
+                    )
+            elif self.process_role == "realtime-gateway":
+                if self.realtime_mux_database_url is None:
+                    raise ValueError(
+                        "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL is required when "
+                        "SPEECHNEXUS_DB_POOL_MODE=multiplexed on realtime-gateway"
+                    )
+            else:
                 raise ValueError(
                     "SPEECHNEXUS_DB_POOL_MODE=multiplexed on Settings requires "
-                    "SPEECHNEXUS_PROCESS_ROLE=api"
+                    "SPEECHNEXUS_PROCESS_ROLE=api or realtime-gateway"
                 )
         return self
 
@@ -438,12 +540,19 @@ class Settings(BaseSettings):
             raise ValueError("Configure one explicit binding writer mode")
         if (self.object_storage_access_key is None) != (self.object_storage_secret_key is None):
             raise ValueError("Configure both object-storage keys together")
+        catalog = self.load_gateway_lane_catalog()
         gateway_url = (
             self.execution_gateway_base_url
             or self.realtime_gateway_base_url
             or self.transcription_gateway_base_url
         )
-        if (gateway_url is None) != (self.execution_gateway_component_credential is None):
+        if catalog is not None:
+            if (
+                catalog.requires_shared_component_credential
+                and self.execution_gateway_component_credential is None
+            ):
+                raise ValueError("Configure both execution-gateway URL and credential together")
+        elif (gateway_url is None) != (self.execution_gateway_component_credential is None):
             raise ValueError("Configure both execution-gateway URL and credential together")
         for host in self.asset_allowed_hosts:
             if not host or host != host.lower() or any(c in host for c in "*/@?# "):

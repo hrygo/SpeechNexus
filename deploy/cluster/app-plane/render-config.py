@@ -271,7 +271,12 @@ def realtime_ingress(host: str, ingress_class: str, certificate: str) -> dict[st
                             {
                                 "path": "/v1/realtime",
                                 "pathType": "Exact",
-                                "backend": {"service": {"name": "api", "port": {"number": 8000}}},
+                                "backend": {
+                                    "service": {
+                                        "name": "realtime-gateway",
+                                        "port": {"number": 8000},
+                                    }
+                                },
                             },
                             {
                                 "path": "/",
@@ -673,6 +678,14 @@ def main(argv: list[str]) -> int:
     except ValueError as error:
         raise SystemExit(str(error)) from None
     recipes = {TRANSCRIPTION_RECIPE: PRIVATE / TRANSCRIPTION_RECIPE}
+    lane_catalog = PRIVATE / "gateway-lane-catalog.json"
+    if topology == "in-cluster" and (lane_catalog.exists() or lane_catalog.is_symlink()):
+        try:
+            recipes["gateway-lane-catalog.json"] = private_realtime_file(
+                "gateway-lane-catalog.json"
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from None
     browser_origins: tuple[str, ...] = WORKBENCH_ORIGINS
     if release is not None:
         recipes.update(release.files)
@@ -835,6 +848,10 @@ def main(argv: list[str]) -> int:
         ):
             if knob_val := env.get(pool_knob, "").strip():
                 api[pool_knob] = knob_val
+        if "gateway-lane-catalog.json" in recipes:
+            api["SPEECHNEXUS_GATEWAY_LANE_CATALOG_FILE"] = (
+                "/run/speechnexus-private/gateway-lane-catalog.json"
+            )
         if release is not None:
             api.update(release.api)
         if tts:
@@ -1008,6 +1025,34 @@ def main(argv: list[str]) -> int:
             )
         if release is not None:
             sources[_REALTIME_CLEANUP_SECRET] = release.cleanup_env
+            realtime_gateway_env: dict[str, str] = {
+                "SPEECHNEXUS_ENVIRONMENT": "development",
+                "SPEECHNEXUS_PROCESS_ROLE": "realtime-gateway",
+                "SPEECHNEXUS_NODE_ID": "node-app-1",
+                "SPEECHNEXUS_INSTANCE_ID": "realtime-gateway-1",
+                "SPEECHNEXUS_HOST": "0.0.0.0",
+                "SPEECHNEXUS_PORT": "8000",
+                "SPEECHNEXUS_DATABASE_SCHEMA": "speech",
+                "SPEECHNEXUS_ASSET_ALLOWED_ORIGINS": api["SPEECHNEXUS_ASSET_ALLOWED_ORIGINS"],
+                **release.api,
+            }
+            if release.gateway_routes is None:
+                realtime_gateway_env["SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"] = env[
+                    "SPEECHNEXUS_EXECUTION_GATEWAY_COMPONENT_CREDENTIAL"
+                ]
+            if "SPEECHNEXUS_GATEWAY_LANE_CATALOG_FILE" in api:
+                realtime_gateway_env["SPEECHNEXUS_GATEWAY_LANE_CATALOG_FILE"] = api[
+                    "SPEECHNEXUS_GATEWAY_LANE_CATALOG_FILE"
+                ]
+            if shared_slot := api.get("SPEECHNEXUS_SPEECH_SHARED_TTS_SLOT_ENABLED"):
+                realtime_gateway_env["SPEECHNEXUS_SPEECH_SHARED_TTS_SLOT_ENABLED"] = shared_slot
+            if rt_mux_dsn := env.get("SPEECHNEXUS_REALTIME_MUX_DATABASE_URL", "").strip():
+                realtime_gateway_env["SPEECHNEXUS_REALTIME_MUX_DATABASE_URL"] = rt_mux_dsn
+            elif env.get("SPEECHNEXUS_REALTIME_MUX_ROLE_PASSWORD", "").strip():
+                realtime_gateway_env["SPEECHNEXUS_REALTIME_MUX_DATABASE_URL"] = role_dsn(
+                    env, "sn_realtime_mux", "SPEECHNEXUS_REALTIME_MUX_ROLE_PASSWORD"
+                )
+            sources["realtime-gateway-env"] = realtime_gateway_env
         if topology == "tunnel":
             # Deliberately only the readiness units: everything else would name
             # services that this assembly does not have, and rendering them here
@@ -1023,7 +1068,8 @@ def main(argv: list[str]) -> int:
         for name, values in sources.items():
             gateway_routes = (
                 release.gateway_routes
-                if release is not None and name in ("api-env", _REALTIME_CLEANUP_SECRET)
+                if release is not None
+                and name in ("api-env", "realtime-gateway-env", _REALTIME_CLEANUP_SECRET)
                 else None
             )
             apply_secret(name, values, tmp, output, gateway_routes=gateway_routes)

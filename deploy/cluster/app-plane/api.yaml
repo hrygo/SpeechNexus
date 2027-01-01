@@ -66,6 +66,9 @@ spec:
                   install -m 0400 "$input" /run/speechnexus-private/
                 fi
               done
+              if [ -f /src/gateway-lane-catalog.json ]; then
+                install -m 0400 /src/gateway-lane-catalog.json /run/speechnexus-private/
+              fi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

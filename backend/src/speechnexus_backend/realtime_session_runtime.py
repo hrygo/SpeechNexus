@@ -56,7 +56,10 @@ def realtime_asr_sdk_defaults(settings: Settings) -> tuple[str, dict[str, Any]] 
     if config is None:
         return None
     key = "SPEECHNEXUS_REALTIME_ASR_SDK_DEFAULTS"
-    if settings.process_role != "api" or settings.realtime_asr_enabled != "true":
+    if (
+        settings.process_role not in ("api", "realtime-gateway")
+        or settings.realtime_asr_enabled != "true"
+    ):
         raise ValueError(f"{key} requires realtime ASR on the API role")
     model = config.get("model")
     if (
@@ -90,7 +93,7 @@ def realtime_sessions_enabled(settings: Settings) -> bool:
 
 
 def require_realtime_api_role(settings: Settings) -> None:
-    if settings.process_role != "api" and (
+    if settings.process_role not in ("api", "realtime-gateway") and (
         realtime_sessions_enabled(settings) or settings.realtime_session_database_url is not None
     ):
         raise ValueError("Configure an explicit API realtime session identity")
@@ -121,7 +124,10 @@ class RealtimeSessionRuntime:
             if settings.realtime_tts_recipe_file is None:
                 raise ValueError("Configure SPEECHNEXUS_REALTIME_TTS_RECIPE_FILE")
             tts = load_realtime_tts_recipe(settings.realtime_tts_recipe_file)
-            if settings.speech_shared_tts_slot_enabled and settings.speech_recipe_file is not None:
+            if (
+                settings.effective_speech_shared_tts_slot_enabled
+                and settings.speech_recipe_file is not None
+            ):
                 file_tts = load_tts_recipe(settings.speech_recipe_file)
                 (file_stage,) = file_tts.approved.stages
                 (talker,) = tts.approved.stages
@@ -161,7 +167,7 @@ class RealtimeSessionRuntime:
             tts_recipe=tts,
             duplex_recipe=duplex,
         )
-        self._shared_tts_slot = settings.speech_shared_tts_slot_enabled
+        self._shared_tts_slot = settings.effective_speech_shared_tts_slot_enabled
         self._dsn = settings.realtime_session_database_url
         self._schema = settings.database_schema
         self._timeout = settings.realtime_session_transaction_timeout_seconds

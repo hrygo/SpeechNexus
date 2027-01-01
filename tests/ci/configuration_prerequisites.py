@@ -715,6 +715,20 @@ EXEMPT: dict[tuple[str, str], str] = {
     ),
     (
         BACKEND,
+        "realtime_mux_database_url",
+    ): (
+        "S3.1 realtime-gateway 专属复用载体开关：SPEECHNEXUS_PROCESS_ROLE=realtime-gateway 且 "
+        "SPEECHNEXUS_DB_POOL_MODE=multiplexed 时强制必填，在 api 或其他角色上由 create_app 点名拒绝"
+    ),
+    (
+        BACKEND,
+        "gateway_lane_catalog_file",
+    ): (
+        "S3.1 多车道执行网关目录文件：显式配置后在 Settings 启动期立即读取并强制每个车道 origin "
+        "通过 require_safe_gateway_origin 与组件凭据成对校验"
+    ),
+    (
+        BACKEND,
         "time_probe_database_url",
     ): (
         "独立可选探针端点：multiplexed 模式下缺省复用 SPEECHNEXUS_API_MUX_DATABASE_URL，"

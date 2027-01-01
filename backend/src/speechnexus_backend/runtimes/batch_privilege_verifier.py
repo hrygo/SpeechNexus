@@ -1176,15 +1176,204 @@ class ApiMultiplexedPools:
             self._verified_roles = frozenset()
 
 
+REALTIME_MUX_ROLES: frozenset[str] = frozenset(
+    {
+        "sn_realtime_cleanup",
+        "sn_realtime_session",
+    }
+)
+
+
+class RealtimeMultiplexedPools:
+    """Own the 3 bounded physical pools (``2 + 2 + 2 = 6``) for ``realtime-gateway`` (WS-2 S3.1).
+
+    Guarantees:
+    - Carrier group ``sn_realtime_mux`` holds only ``sn_realtime_session`` and
+      ``sn_realtime_cleanup`` (zero ``sn_api`` / ``sn_job_*`` / ``sn_quarantine_release``).
+    - Default physical connection ceiling per replica: ``2 + 2 + 2 = 6``, with
+      ``time_probe_pool_max_size >= write_mux_pool_max_size``.
+    - Exactly **1** batch catalog SQL round-trip at startup via ``BatchPrivilegeVerifier``.
+    """
+
+    def __init__(
+        self,
+        *,
+        realtime_mux_database_url: str,
+        time_probe_database_url: str | None = None,
+        schema: str = "speech",
+        read_mux_pool_max_size: int = 2,
+        write_mux_pool_max_size: int = 2,
+        time_probe_pool_max_size: int = 2,
+        manifest: RoleGrantsManifest | None = None,
+        enabled_roles: Iterable[str] = ("sn_realtime_session",),
+    ) -> None:
+        if time_probe_pool_max_size < write_mux_pool_max_size:
+            raise ValueError(
+                "time_probe_pool_max_size must be >= write_mux_pool_max_size "
+                f"(got {time_probe_pool_max_size} < {write_mux_pool_max_size})"
+            )
+        self._manifest = manifest or load_role_grants_manifest()
+        self._verifier = BatchPrivilegeVerifier(
+            manifest=self._manifest,
+            carrier_group="sn_realtime_mux",
+            schema=schema,
+            subject="realtime-gateway multiplexed carrier (sn_realtime_mux)",
+        )
+        allowed = self._verifier.allowed_mux_roles & REALTIME_MUX_ROLES
+        self._schema = schema
+        self._read_mux: PsycopgRoleScopedPool = role_mux_speech_pool(
+            realtime_mux_database_url,
+            allowed_roles=allowed,
+            schema=schema,
+            max_size=read_mux_pool_max_size,
+            name="realtime-gateway-read-mux",
+        )
+        self._write_mux: PsycopgRoleScopedPool = role_mux_speech_pool(
+            realtime_mux_database_url,
+            allowed_roles=allowed,
+            schema=schema,
+            max_size=write_mux_pool_max_size,
+            name="realtime-gateway-write-mux",
+        )
+        self._time_probe: ConnectionPool[SpeechConnection] = speech_pool(
+            time_probe_database_url or realtime_mux_database_url,
+            schema=schema,
+            max_size=time_probe_pool_max_size,
+            name="realtime-gateway-time-probe",
+        )
+        self._pool_max_sizes = (
+            read_mux_pool_max_size,
+            write_mux_pool_max_size,
+            time_probe_pool_max_size,
+        )
+        self._required_roles: set[str] = set()
+        self._opened = False
+        self._verified_roles: frozenset[str] = frozenset()
+        self._preflight_query_count = 0
+        self._lock = threading.Lock()
+        self.register_roles(*enabled_roles)
+
+    @classmethod
+    def from_settings(
+        cls,
+        settings: Settings,
+        *,
+        enabled_roles: Iterable[str] | None = None,
+    ) -> RealtimeMultiplexedPools:
+        if settings.process_role != "realtime-gateway":
+            raise ValueError(
+                "RealtimeMultiplexedPools requires SPEECHNEXUS_PROCESS_ROLE=realtime-gateway"
+            )
+        if settings.realtime_mux_database_url is None:
+            raise ValueError(
+                "SPEECHNEXUS_DB_POOL_MODE=multiplexed on realtime-gateway requires "
+                "SPEECHNEXUS_REALTIME_MUX_DATABASE_URL"
+            )
+        probe_dsn = (
+            None
+            if settings.time_probe_database_url is None
+            else settings.time_probe_database_url.get_secret_value()
+        )
+        roles: Iterable[str] = ("sn_realtime_session",) if enabled_roles is None else enabled_roles
+        return cls(
+            realtime_mux_database_url=settings.realtime_mux_database_url.get_secret_value(),
+            time_probe_database_url=probe_dsn,
+            schema=settings.database_schema,
+            read_mux_pool_max_size=settings.read_mux_pool_max_size,
+            write_mux_pool_max_size=settings.write_mux_pool_max_size,
+            time_probe_pool_max_size=settings.time_probe_pool_max_size,
+            enabled_roles=roles,
+        )
+
+    @property
+    def preflight_query_count(self) -> int:
+        return self._preflight_query_count
+
+    @property
+    def pool_max_sizes(self) -> tuple[int, int, int]:
+        return self._pool_max_sizes
+
+    @property
+    def time_probe_pool(self) -> ConnectionPool[SpeechConnection]:
+        return self._time_probe
+
+    def register_roles(self, *roles: str) -> None:
+        for role in roles:
+            if role not in self._verifier.allowed_mux_roles:
+                raise ValueError(f"Role {role!r} is not allowed on sn_realtime_mux")
+            self._required_roles.add(role)
+
+    def read_pool(self, role: str, *, timeout_seconds: float = 3.0) -> SpeechPool:
+        self.register_roles(role)
+        return RoleScopedSpeechPool(
+            self._read_mux,
+            role=role,
+            read_only=True,
+            statement_timeout_ms=max(1, int(timeout_seconds * 1000)),
+            owns_pool=False,
+        )
+
+    def write_pool(
+        self,
+        role: str,
+        *,
+        read_only: bool = False,
+        timeout_seconds: float = 3.0,
+    ) -> SpeechPool:
+        self.register_roles(role)
+        return RoleScopedSpeechPool(
+            self._write_mux,
+            role=role,
+            read_only=read_only,
+            statement_timeout_ms=max(1, int(timeout_seconds * 1000)),
+            owns_pool=False,
+        )
+
+    def open_pools_only(self) -> None:
+        with self._lock:
+            if self._opened:
+                return
+            self._read_mux.open()
+            self._write_mux.open()
+            self._time_probe.open()
+            self._opened = True
+
+    def verify_once(self, *, extra_roles: Iterable[str] = ()) -> None:
+        self.open_pools_only()
+        with self._lock:
+            self.register_roles(*extra_roles)
+            target = frozenset(self._required_roles)
+            if not target:
+                return
+            if self._verified_roles and target <= self._verified_roles:
+                return
+            with self._time_probe.connection(timeout=3) as connection:
+                self._verifier.verify(connection, enabled_roles=target)
+                self._preflight_query_count += 1
+                self._verified_roles = target
+
+    def close(self) -> None:
+        with self._lock:
+            for pool in (self._time_probe, self._write_mux, self._read_mux):
+                try:
+                    pool.close()
+                except Exception:
+                    _LOG.debug("Error closing realtime multiplexed pool", exc_info=True)
+            self._opened = False
+            self._verified_roles = frozenset()
+
+
 __all__ = [
     "API_READ_MUX_ROLES",
     "API_WRITE_MUX_ROLES",
     "BATCH_PRIVILEGE_PREFLIGHT_SQL",
     "FORBIDDEN_MUX_ROLES",
+    "REALTIME_MUX_ROLES",
     "ROLE_GRANTS_SCHEMA_VERSION",
     "ApiMultiplexedPools",
     "BatchPrivilegeError",
     "BatchPrivilegeVerifier",
+    "RealtimeMultiplexedPools",
     "RoleGrantsManifest",
     "TableGrantSpec",
     "enabled_api_mux_roles",

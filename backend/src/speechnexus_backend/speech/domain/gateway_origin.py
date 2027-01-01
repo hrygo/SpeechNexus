@@ -74,30 +74,38 @@ def gateway_origin(value: str, *, label: str) -> tuple[str, SplitResult]:
 def plaintext_origin_opt_in(value: str | None) -> str | None:
     """Validate the explicit opt-in itself; an empty value means "not opted in".
 
-    A value that is not exactly one ``http`` origin is refused even when the
-    gateway uses HTTPS: an authorisation that could never match is a configuration
-    defect, and accepting it would teach operators that the key is decorative.
+    Accepts one bare ``http`` origin (or comma-separated distinct bare ``http``
+    origins for multi-lane ``GatewayLaneCatalog`` topologies). A value that is
+    not bare ``http`` origin(s) is refused even when the gateway uses HTTPS: an
+    authorisation that could never match is a configuration defect, and accepting
+    it would teach operators that the key is decorative.
     """
     if value is None or value == "":
         return None
     if _has_whitespace(value):
         raise _unusable_opt_in()
-    parsed = urlsplit(value)
-    try:
-        _ = parsed.port
-    except ValueError:
-        raise _unusable_opt_in() from None
-    if (
-        parsed.scheme not in _PLAINTEXT_SCHEMES
-        or not parsed.hostname
-        or parsed.username is not None
-        or parsed.password is not None
-        or parsed.path
-        or parsed.query
-        or parsed.fragment
-        or f"{parsed.scheme}://{parsed.netloc}" != value
-    ):
-        raise _unusable_opt_in()
+    seen: set[str] = set()
+    for item in value.split(","):
+        if not item:
+            raise _unusable_opt_in()
+        parsed = urlsplit(item)
+        try:
+            _ = parsed.port
+        except ValueError:
+            raise _unusable_opt_in() from None
+        if (
+            parsed.scheme not in _PLAINTEXT_SCHEMES
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or f"{parsed.scheme}://{parsed.netloc}" != item
+            or item in seen
+        ):
+            raise _unusable_opt_in()
+        seen.add(item)
     return value
 
 
@@ -112,7 +120,8 @@ def require_safe_gateway_origin(
     """
     origin, parsed = gateway_origin(value, label=label)
     allowance = plaintext_origin_opt_in(allow_plaintext_origin)
-    if parsed.scheme == "https" or parsed.hostname in _LOOPBACK_HOSTS or origin == allowance:
+    allowed_set = frozenset(allowance.split(",")) if allowance is not None else frozenset()
+    if parsed.scheme == "https" or parsed.hostname in _LOOPBACK_HOSTS or origin in allowed_set:
         return origin
     raise ValueError(
         f"{label} plain HTTP is allowed only for loopback; set "

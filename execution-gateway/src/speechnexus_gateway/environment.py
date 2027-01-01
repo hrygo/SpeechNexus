@@ -58,6 +58,11 @@ PLANES: tuple[NonSettingPlane, ...] = (
         suffixes=("_ROLE_PASSWORD", "_HOST_PORT"),
         owner="Compose interpolation and the role-provisioning runbook",
     ),
+    NonSettingPlane(
+        keys=("SPEECHNEXUS_GATEWAY_LANE_CATALOG_FILE",),
+        owner="the speech backend process",
+        runtime=True,
+    ),
 )
 
 

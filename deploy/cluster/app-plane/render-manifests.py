@@ -186,6 +186,7 @@ def main(argv: list[str]) -> int:
         "minio-init.yaml",
         "migrate-job.yaml",
         "api.yaml",
+        "realtime-gateway.yaml",
         "workers.yaml",
         "reconciler-deployment.yaml",
         "engine-service.yaml",

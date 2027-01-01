@@ -244,6 +244,7 @@ def test_default_controller_refuses_native_template_without_valid_key_before_dae
     )
     with pytest.raises(ValueError, match="authentication"):
         controller_app.create_app(settings=settings)
+    assert settings.intent_store_path is not None
     assert not settings.intent_store_path.exists()
 
 

@@ -324,6 +324,15 @@ def test_non_owner_object_guard_and_unsafe_mux_graph_guard(
 ) -> None:
     monkeypatch.setenv("SPEECHNEXUS_ROLE_ADMIN_DATABASE_URL", s13_isolated_db.admin_dsn)
 
+    # Ensure managed roles and mux carriers exist even when this case runs alone in its CI shard.
+    reconcile_roles(
+        s13_isolated_db.admin_dsn,
+        schema="speech",
+        phase="expand",
+        grants_only=False,
+        role_passwords={"sn_api_mux": _API_MUX_SECRET},
+    )
+
     # 1. #1230 AC #2: Restricted role owning an object aborts with RoleOwnershipViolationError.
     with psycopg.connect(s13_isolated_db.admin_dsn, autocommit=True) as admin:
         admin.execute("CREATE TABLE speech.__s13_owned_hazard (id INTEGER)")

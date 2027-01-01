@@ -543,9 +543,7 @@ def test_zero_restart_generation_rollover_readiness_void_barrier_and_fail_closed
                 db.query("SELECT count(*) AS n FROM runtime_readiness_voids")[0]["n"]
                 == voids_before
             )
-            assert (
-                db.query("SELECT count(*) AS n FROM submit_intents")[0]["n"] == submits_before
-            )
+            assert db.query("SELECT count(*) AS n FROM submit_intents")[0]["n"] == submits_before
     finally:
         if worker is not None:
             worker.close()

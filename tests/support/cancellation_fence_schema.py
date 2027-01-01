@@ -22,9 +22,25 @@ from speechnexus_backend.speech.infrastructure.public_job_schema import (
     JOBS,
     PUBLIC_JOB_DDL,
 )
+from speechnexus_backend.speech.infrastructure.readiness_renewal_schema import (
+    READINESS_RENEWAL_DDL,
+    READINESS_RENEWAL_TABLE,
+)
+from speechnexus_backend.speech.infrastructure.readiness_void_schema import (
+    READINESS_VOID_DDL,
+    READINESS_VOID_TABLE,
+)
 
 Rows = Sequence[Mapping[str, Any] | tuple[Any, ...]]
 Query = Callable[[str], Rows]
+
+
+def _table_present(query: Query, *, schema: str, table: str) -> bool:
+    rows = query(f'SELECT to_regclass(\'"{schema}"."{table}"\') AS name')
+    if not rows:
+        return False
+    row = rows[0]
+    return bool(row["name"] if isinstance(row, Mapping) else row[0])
 
 
 def ensure_cancellation_fence_schema(
@@ -39,16 +55,8 @@ def ensure_cancellation_fence_schema(
     A schema that already has the fence projection is left untouched, so the
     head fixtures keep their migration-produced object identities.
     """
-
-    def present(table: str) -> bool:
-        rows = query(f'SELECT to_regclass(\'"{schema}"."{table}"\') AS name')
-        if not rows:
-            return False
-        row = rows[0]
-        return bool(row["name"] if isinstance(row, Mapping) else row[0])
-
-    fence = present("speech_job_cancellation_fences")
-    not_submitted = present(NOT_SUBMITTED_TABLE)
+    fence = _table_present(query, schema=schema, table="speech_job_cancellation_fences")
+    not_submitted = _table_present(query, schema=schema, table=NOT_SUBMITTED_TABLE)
     if fence and not_submitted:
         return
     if fence:
@@ -56,7 +64,7 @@ def ensure_cancellation_fence_schema(
         query(statement)
     else:
         # 0012 and older predate Public Jobs; the fence FK needs speech_jobs first.
-        if not present(JOBS):
+        if not _table_present(query, schema=schema, table=JOBS):
             for statement in PUBLIC_JOB_DDL:
                 query(statement)
         for statement in JOB_CANCELLATION_FENCE_DDL:
@@ -69,4 +77,23 @@ def ensure_cancellation_fence_schema(
             query(statement)
 
 
-__all__ = ["ensure_cancellation_fence_schema"]
+def ensure_readiness_void_schema(
+    query: Query,
+    *,
+    schema: str,
+) -> None:
+    """Install 0063/0072 readiness renewal & void tables in pre-0072 test schemas.
+
+    Gateway submit checks ``runtime_readiness_voids`` against ``engine_readiness_renewals``
+    fail-closed and never treats a missing table as an unvoided generation. Historical
+    downgrade fixtures (such as 0012 and 0028) install the canonical tables when absent;
+    ``head`` fixtures already have both tables and remain untouched.
+    """
+    if not _table_present(query, schema=schema, table=READINESS_RENEWAL_TABLE):
+        query(READINESS_RENEWAL_DDL)
+    if not _table_present(query, schema=schema, table=READINESS_VOID_TABLE):
+        for statement in READINESS_VOID_DDL:
+            query(statement)
+
+
+__all__ = ["ensure_cancellation_fence_schema", "ensure_readiness_void_schema"]

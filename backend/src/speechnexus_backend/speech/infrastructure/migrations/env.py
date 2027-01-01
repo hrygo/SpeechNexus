@@ -37,12 +37,12 @@ def _migrate(connection: Connection) -> None:
     if connection.dialect.name != "postgresql":
         raise ValueError("Product migrations require PostgreSQL")
     with connection.begin():
-        connection.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout_ms}ms'"))
         connection.execute(text(f"SET LOCAL statement_timeout = '{statement_timeout_ms}ms'"))
         connection.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
             {"key": "speechnexus:migrations:" + schema},
         )
+        connection.execute(text(f"SET LOCAL lock_timeout = '{lock_timeout_ms}ms'"))
         connection.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
         connection.execute(
             text("SELECT set_config('search_path', :schema, true)"),

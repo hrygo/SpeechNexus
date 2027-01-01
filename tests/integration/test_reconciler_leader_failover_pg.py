@@ -43,7 +43,7 @@ import time
 import urllib.error
 import urllib.request
 import uuid
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from importlib.resources import files
 from urllib.parse import quote, urlunsplit
@@ -369,6 +369,22 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
             lock_thread.start()
             assert blocker_ready.wait(timeout=5.0)
 
+            def _close_callbacks(
+                conn: psycopg.Connection[object],
+            ) -> tuple[Callable[[], None], Callable[[], None]]:
+                def commit_cb() -> None:
+                    conn.commit()
+                    conn.close()
+
+                def rollback_cb() -> None:
+                    conn.rollback()
+                    conn.close()
+
+                return commit_cb, rollback_cb
+
+            def _is_leader(daemon: ReconcilerDaemon) -> bool:
+                return daemon.is_leader
+
             def stalled_leader_work(
                 _lease_tx: RoleScopedTransaction,
             ) -> WorkCallbacks[str]:
@@ -380,14 +396,8 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
                     "SET writer_owner = 'reconciler-replica-a', fencing_token = 1, "
                     "writes = writes + 1 WHERE row_key = 'target-1'"
                 )
-                return (
-                    "updated",
-                    lambda: (work_conn.commit(), work_conn.close()),
-                    lambda: (
-                        work_conn.rollback(),
-                        work_conn.close(),
-                    ),
-                )
+                commit_cb, rollback_cb = _close_callbacks(work_conn)
+                return ("updated", commit_cb, rollback_cb)
 
             old_leader_future = asyncio.create_task(
                 asyncio.to_thread(replica_a.execute_fenced_write, stalled_leader_work)
@@ -426,13 +436,13 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
             with pytest.raises(ReconcilerLeaseExpiredError):
                 await old_leader_future
 
-            assert replica_a.is_leader is False
+            assert _is_leader(replica_a) is False
             live_after_a, _ = await asyncio.to_thread(_http_get, replica_a.bound_port, "/livez")
             assert live_after_a == 200
 
             # Standby Replica B immediately unblocks and takes over with fencing_token == 2!
             assert await standby_takeover_future is True
-            assert replica_b.is_leader is True
+            assert _is_leader(replica_b) is True
             assert replica_b.fencing_token == 2
             lock_thread.join(timeout=5.0)
 
@@ -454,14 +464,8 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
                     "SET writer_owner = 'reconciler-replica-b', fencing_token = 2, "
                     "writes = writes + 1 WHERE row_key = 'target-1'"
                 )
-                return (
-                    "ok",
-                    lambda: (work_conn.commit(), work_conn.close()),
-                    lambda: (
-                        work_conn.rollback(),
-                        work_conn.close(),
-                    ),
-                )
+                commit_cb, rollback_cb = _close_callbacks(work_conn)
+                return ("ok", commit_cb, rollback_cb)
 
             assert await asyncio.to_thread(replica_b.execute_fenced_write, new_leader_work) == "ok"
             with psycopg.connect(s24_isolated_db.admin_dsn, row_factory=dict_row) as check_conn:
@@ -486,19 +490,13 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
                         "UPDATE speech.schema_meta SET authority_epoch = authority_epoch + 1 "
                         "WHERE meta_id = 'portable'"
                     )
-                return (
-                    "drifted",
-                    lambda: (work_conn.commit(), work_conn.close()),
-                    lambda: (
-                        work_conn.rollback(),
-                        work_conn.close(),
-                    ),
-                )
+                commit_cb, rollback_cb = _close_callbacks(work_conn)
+                return ("drifted", commit_cb, rollback_cb)
 
             with pytest.raises(FencedWriteAbortedError) as drift_err:
                 await asyncio.to_thread(replica_b.execute_fenced_write, epoch_drift_work)
             assert drift_err.value.code == "authority_mismatch"
-            assert replica_b.is_leader is False
+            assert _is_leader(replica_b) is False
 
             with psycopg.connect(s24_isolated_db.admin_dsn, row_factory=dict_row) as check_conn:
                 ledger_row = check_conn.execute(
@@ -509,7 +507,7 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
             # CommitUnknownError forces immediate step-down without blind retry.
             await asyncio.sleep(1.7)
             assert await asyncio.to_thread(replica_a.acquire_or_renew_lease_sync) is True
-            assert replica_a.is_leader is True
+            assert _is_leader(replica_a) is True
             assert replica_a.fencing_token == 3
 
             def unknown_commit_work(_lease_tx: RoleScopedTransaction) -> WorkCallbacks[str]:
@@ -520,7 +518,7 @@ def test_counterexample_3_lock_wait_expiry_authority_epoch_and_failover(
 
             with pytest.raises(CommitUnknownError):
                 await asyncio.to_thread(replica_a.execute_fenced_write, unknown_commit_work)
-            assert replica_a.is_leader is False
+            assert _is_leader(replica_a) is False
         finally:
             with psycopg.connect(s24_isolated_db.admin_dsn, autocommit=True) as cleanup:
                 cleanup.execute("DROP TABLE IF EXISTS speech.__s24_fenced_ledger")

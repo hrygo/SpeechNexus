@@ -41,6 +41,7 @@ POD_UID = "pod-uid-1"
 REPLACEMENT_POD_UID = "pod-uid-2"
 _PODS = f"/api/v1/namespaces/{NAMESPACE}/pods"
 _EVENTS = f"/api/v1/namespaces/{NAMESPACE}/events"
+_CONFIGMAPS = f"/api/v1/namespaces/{NAMESPACE}/configmaps"
 
 
 class FakeKubernetesCluster:
@@ -48,7 +49,12 @@ class FakeKubernetesCluster:
 
     def __init__(self) -> None:
         self.pods: dict[str, dict[str, Any]] = {}
+        self.config_maps: dict[str, dict[str, Any]] = {}
         self.created: list[dict[str, Any]] = []
+        self.created_config_maps: list[dict[str, Any]] = []
+        self.patched_pods: list[dict[str, Any]] = []
+        self.patched_config_maps: list[dict[str, Any]] = []
+        self.deleted_config_maps: list[dict[str, Any]] = []
         # Each entry is the DELETE the driver sent: the name and the request body.
         self.deletes: list[dict[str, Any]] = []
         self.requests: list[httpx.Request] = []
@@ -98,13 +104,30 @@ class FakeKubernetesCluster:
         if request.method == "GET" and path == _PODS:
             if request.url.params.get("watch") == "true":
                 return httpx.Response(200, content=b"")
-            return self._snapshot_pod(request)
+            if "fieldSelector" in request.url.params:
+                return self._snapshot_pod(request)
+            return self._list_pods(request)
         if path.startswith(_PODS + "/"):
             name = path.rsplit("/", 1)[-1]
             if request.method == "GET":
                 return self._get_pod(name)
+            if request.method == "PATCH":
+                return self._patch_pod(name, request)
             if request.method == "DELETE":
                 return self._delete_pod(name, request)
+        if path == _CONFIGMAPS:
+            if request.method == "POST":
+                return self._create_config_map(request)
+            if request.method == "GET":
+                return self._list_config_maps(request)
+        if path.startswith(_CONFIGMAPS + "/"):
+            name = path.rsplit("/", 1)[-1]
+            if request.method == "GET":
+                return self._get_config_map(name)
+            if request.method == "PATCH":
+                return self._patch_config_map(name, request)
+            if request.method == "DELETE":
+                return self._delete_config_map(name, request)
         return httpx.Response(500, json={"message": f"unexpected {request.method} {path}"})
 
     def record_event(
@@ -173,6 +196,117 @@ class FakeKubernetesCluster:
                 self._remaining[name] = remaining - 1
             self._mark_terminating(pod)
         return httpx.Response(200, json=pod)
+
+    def _list_pods(self, request: httpx.Request) -> httpx.Response:
+        if self.pod_read_status >= 400:
+            return httpx.Response(self.pod_read_status, json={"message": "pod list rejected"})
+        selectors = _label_selector(request.url.params.get("labelSelector"))
+        items: list[dict[str, Any]] = []
+        for name in list(self.pods):
+            resp = self._get_pod(name)
+            if resp.status_code == 200:
+                doc = resp.json()
+                if _matches_labels(doc, selectors):
+                    items.append(doc)
+        return httpx.Response(
+            200,
+            json={
+                "apiVersion": "v1",
+                "kind": "PodList",
+                "metadata": {"resourceVersion": self.pod_list_resource_version},
+                "items": items,
+            },
+        )
+
+    def _patch_pod(self, name: str, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        self.patched_pods.append({"name": name, "body": body})
+        pod = self.pods.get(name)
+        if pod is None:
+            return httpx.Response(404, json={"message": "not found", "reason": "NotFound"})
+        meta_patch = body.get("metadata")
+        if isinstance(meta_patch, Mapping):
+            ann_patch = meta_patch.get("annotations")
+            if isinstance(ann_patch, Mapping):
+                annotations = pod["metadata"].setdefault("annotations", {})
+                for key, val in ann_patch.items():
+                    if val is None:
+                        annotations.pop(key, None)
+                    else:
+                        annotations[str(key)] = str(val)
+        return httpx.Response(200, json=pod)
+
+    def _create_config_map(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.created_config_maps.append(body)
+        metadata = body.get("metadata") or {}
+        name = metadata.get("name")
+        if not isinstance(name, str) or not name:
+            return httpx.Response(422, json={"message": "ConfigMap requires metadata.name"})
+        if name in self.config_maps:
+            return httpx.Response(409, json={"message": f"configmaps {name!r} already exists"})
+        cm = {
+            "apiVersion": "v1",
+            "kind": "ConfigMap",
+            "immutable": bool(body.get("immutable", False)),
+            "metadata": {
+                "name": name,
+                "namespace": metadata.get("namespace", NAMESPACE),
+                "uid": metadata.get("uid") or f"cm-uid-{len(self.created_config_maps)}",
+                "labels": dict(metadata.get("labels") or {}),
+                "annotations": dict(metadata.get("annotations") or {}),
+            },
+            "data": dict(body.get("data") or {}),
+        }
+        self.config_maps[name] = cm
+        return httpx.Response(201, json=cm)
+
+    def _get_config_map(self, name: str) -> httpx.Response:
+        cm = self.config_maps.get(name)
+        if cm is None:
+            return httpx.Response(404, json={"message": "not found", "reason": "NotFound"})
+        return httpx.Response(200, json=cm)
+
+    def _list_config_maps(self, request: httpx.Request) -> httpx.Response:
+        selectors = _label_selector(request.url.params.get("labelSelector"))
+        items = [cm for cm in self.config_maps.values() if _matches_labels(cm, selectors)]
+        return httpx.Response(
+            200,
+            json={"apiVersion": "v1", "kind": "ConfigMapList", "items": items},
+        )
+
+    def _patch_config_map(self, name: str, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        self.patched_config_maps.append({"name": name, "body": body})
+        cm = self.config_maps.get(name)
+        if cm is None:
+            return httpx.Response(404, json={"message": "not found", "reason": "NotFound"})
+        if cm.get("immutable") and ("data" in body or "binaryData" in body or "immutable" in body):
+            return httpx.Response(422, json={"message": "field is immutable when immutable=true"})
+        meta_patch = body.get("metadata")
+        if isinstance(meta_patch, Mapping):
+            ann_patch = meta_patch.get("annotations")
+            if isinstance(ann_patch, Mapping):
+                annotations = cm["metadata"].setdefault("annotations", {})
+                for key, val in ann_patch.items():
+                    if val is None:
+                        annotations.pop(key, None)
+                    else:
+                        annotations[str(key)] = str(val)
+        return httpx.Response(200, json=cm)
+
+    def _delete_config_map(self, name: str, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        self.deleted_config_maps.append({"name": name, "body": body})
+        cm = self.config_maps.get(name)
+        if cm is None:
+            return httpx.Response(404, json={"message": "not found", "reason": "NotFound"})
+        precondition = body.get("preconditions")
+        uid = precondition.get("uid") if isinstance(precondition, Mapping) else None
+        if uid is not None and uid != cm["metadata"]["uid"]:
+            return httpx.Response(409, json={"message": "Precondition failed: UID"})
+        self.config_maps.pop(name, None)
+        return httpx.Response(200, json={"apiVersion": "v1", "kind": "Status", "status": "Success"})
 
     def _snapshot_pod(self, request: httpx.Request) -> httpx.Response:
         name = _field_selector(request.url.params.get("fieldSelector")).get("metadata.name")
@@ -307,6 +441,27 @@ def mark_deleting(pod: dict[str, Any], at: str = "2026-11-25T00:00:00Z") -> None
     """Script one Pod as deleted but still served, as the API server reports it."""
     pod["metadata"]["deletionTimestamp"] = at
     pod["metadata"]["deletionGracePeriodSeconds"] = 20
+
+
+def _label_selector(raw: str | None) -> dict[str, str]:
+    if not raw:
+        return {}
+    selectors: dict[str, str] = {}
+    for term in raw.split(","):
+        key, sep, value = term.partition("=")
+        if sep and key.strip():
+            selectors[key.strip()] = value.strip()
+    return selectors
+
+
+def _matches_labels(document: Mapping[str, Any], selectors: Mapping[str, str]) -> bool:
+    if not selectors:
+        return True
+    metadata = document.get("metadata")
+    labels = metadata.get("labels") if isinstance(metadata, Mapping) else {}
+    if not isinstance(labels, Mapping):
+        return False
+    return all(str(labels.get(k, "")) == v for k, v in selectors.items())
 
 
 def _field_selector(raw: str | None) -> dict[str, str]:

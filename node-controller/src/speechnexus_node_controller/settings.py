@@ -59,7 +59,7 @@ class Settings(BaseSettings):
     engine_auth_root_key: SecretStr | None = None
     approved_templates_file: Path
     variant_handoff_file: Path | None = None
-    intent_store_path: Path
+    intent_store_path: Path | None = None
     # Which node runtime adapter the composition root constructs: the local
     # container daemon, or engine Pods in this controller's own namespace. The
     # selector is explicit so a deployment cannot keep starting Docker containers
@@ -100,6 +100,13 @@ class Settings(BaseSettings):
     observation_interval_seconds: float = Field(default=2.0, gt=0, le=3600)
     observation_batch_size: int = Field(default=50, ge=1, le=500)
 
+    @field_validator("intent_store_path", mode="before")
+    @classmethod
+    def an_empty_intent_store_path_is_unset(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
+
     @field_validator(
         "engine_gpu_memory_mib",
         "engine_gpu_total_mib",
@@ -139,6 +146,10 @@ class Settings(BaseSettings):
         bound to one namespace and one ServiceAccount.
         """
         if self.runtime != KUBERNETES_RUNTIME:
+            if self.intent_store_path is None:
+                raise ValueError(
+                    "the docker runtime driver requires SPEECHNEXUS_CONTROLLER_INTENT_STORE_PATH"
+                )
             if self.variant_handoff_file is not None:
                 raise ValueError("SPEECHNEXUS_CONTROLLER_VARIANT_HANDOFF_FILE requires runtime k8s")
             if self.kubernetes_node_name is not None:

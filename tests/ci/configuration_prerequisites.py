@@ -745,6 +745,14 @@ EXEMPT: dict[tuple[str, str], str] = {
         "S2.1 紧急代次固定开关（仅限读预过滤与出向认证，不豁免写事务栅栏）："
         "启用执行控制时由 Settings.validate_control_configuration 启动期解析并校验 JSON 结构"
     ),
+    (
+        CONTROLLER,
+        "intent_store_path",
+    ): (
+        "S2.2 驱动感知存储开关：SPEECHNEXUS_CONTROLLER_RUNTIME=docker 时由 "
+        "Settings.validate_kubernetes_driver_identity 强制必填非空；"
+        "k8s 模式下走无状态 RFC 1123 ConfigMap 回执存储而无需本地 SQLite"
+    ),
 }
 
 # Classes whose optional selector fields the inventory check must see. The guard

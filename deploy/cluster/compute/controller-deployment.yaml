@@ -96,7 +96,7 @@ spec:
             - name: SPEECHNEXUS_CONTROLLER_APPROVED_TEMPLATES_FILE
               value: /etc/speechnexus/approved-templates.json
             - name: SPEECHNEXUS_CONTROLLER_INTENT_STORE_PATH
-              value: /var/lib/speechnexus/controller/intents.sqlite3
+              value: ""
             # The whole point of the port: the driver under test is the Pod one.
             - name: SPEECHNEXUS_CONTROLLER_RUNTIME
               value: k8s
@@ -149,6 +149,7 @@ spec:
               readOnly: true
             - name: controller-state
               mountPath: /var/lib/speechnexus/controller
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:

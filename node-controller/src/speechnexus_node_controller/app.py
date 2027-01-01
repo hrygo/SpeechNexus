@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from typing import Protocol
 
 from fastapi import FastAPI
 from starlette.concurrency import run_in_threadpool
@@ -17,7 +18,11 @@ from speechnexus_node_controller.application.runtime_control import (
     NodeRuntimeControlService,
 )
 from speechnexus_node_controller.application.variant_handoff import load_variant_handoff
-from speechnexus_node_controller.domain.ports import NodeRuntimePort
+from speechnexus_node_controller.domain.ports import (
+    IntentStore,
+    NodeRuntimePort,
+    StopCheckpointStore,
+)
 from speechnexus_node_controller.domain.templates import (
     ApprovedTemplateRegistry,
     EngineAuthKind,
@@ -31,6 +36,9 @@ from speechnexus_node_controller.infrastructure.engine_credentials import Engine
 from speechnexus_node_controller.infrastructure.kubernetes_api import (
     KubernetesApi,
     KubernetesApiSettings,
+)
+from speechnexus_node_controller.infrastructure.kubernetes_receipt_store import (
+    KubernetesReceiptIntentStore,
 )
 from speechnexus_node_controller.infrastructure.kubernetes_runtime import (
     KubernetesNodeRuntime,
@@ -57,16 +65,23 @@ from speechnexus_node_controller.interfaces.http.runtime_control import (
 from speechnexus_node_controller.interfaces.http.security import ComponentCredential
 from speechnexus_node_controller.settings import KUBERNETES_RUNTIME, Settings
 
+
+class ManagedIntentStore(IntentStore, StopCheckpointStore, Protocol):
+    def probe(self) -> None: ...
+
+    def close(self) -> None: ...
+
+
 # The driver is chosen once, here. Neither branch falls back to the other: a
 # deployment that names ``k8s`` and cannot reach the cluster must refuse, not
 # start Docker containers while reporting a cluster-backed node.
 RuntimeApi = DockerApi | KubernetesApi
-RuntimeFactory = Callable[[SqliteIntentStore], NodeRuntimePort]
+RuntimeFactory = Callable[[ManagedIntentStore], NodeRuntimePort]
 
 
 def _build_dependencies(
     settings: Settings,
-) -> tuple[NodeRuntimeControlService, ReadinessService, SqliteIntentStore, RuntimeApi]:
+) -> tuple[NodeRuntimeControlService, ReadinessService, ManagedIntentStore, RuntimeApi]:
     """Wire the approved templates, durable intent facts, and the selected driver."""
     approved = load_approved_templates(settings.approved_templates_file)
     templates = ApprovedTemplateRegistry(approved)
@@ -100,7 +115,12 @@ def _build_dependencies(
         )
     api, probes, build_runtime = _runtime_driver(settings, credentials)
     try:
-        store = SqliteIntentStore(settings.intent_store_path)
+        store: ManagedIntentStore
+        if settings.runtime == KUBERNETES_RUNTIME:
+            store = KubernetesReceiptIntentStore(api=api, node_id=settings.node_id)
+        else:
+            assert settings.intent_store_path is not None
+            store = SqliteIntentStore(settings.intent_store_path)
     except BaseException:
         api.close()
         raise
@@ -148,7 +168,7 @@ def _runtime_driver(
             )
         )
 
-        def build_kubernetes(store: SqliteIntentStore) -> NodeRuntimePort:
+        def build_kubernetes(store: ManagedIntentStore) -> NodeRuntimePort:
             # The same durable store that records intents also holds the stop
             # checkpoints, so the Pod UID a stop is fenced on survives a restart.
             return KubernetesNodeRuntime(
@@ -176,7 +196,7 @@ def _runtime_driver(
         timeout_seconds=settings.docker_request_timeout_seconds,
     )
 
-    def build_docker(store: SqliteIntentStore) -> NodeRuntimePort:
+    def build_docker(store: ManagedIntentStore) -> NodeRuntimePort:
         return DockerNodeRuntime(
             api=docker_api,
             node_id=settings.node_id,
@@ -207,7 +227,7 @@ def create_app(
 ) -> FastAPI:
     """Create the controller app, with explicit dependencies for tests."""
     resolved_settings = settings or Settings()
-    owned_store: SqliteIntentStore | None = None
+    owned_store: ManagedIntentStore | None = None
     owned_api: RuntimeApi | None = None
     if service is None and readiness is None:
         service, readiness, owned_store, owned_api = _build_dependencies(resolved_settings)
@@ -272,4 +292,5 @@ def create_app(
     app.state.settings = resolved_settings
     app.state.runtime_control = service
     app.state.local_observer = observer
+    app.state.intent_store = owned_store
     return app

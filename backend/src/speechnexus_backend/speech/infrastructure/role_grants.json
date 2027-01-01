@@ -35,6 +35,7 @@
       "sn_disable_settle",
       "sn_managed_readiness_renewal",
       "sn_realtime_cleanup",
+      "sn_reconciler_lease",
       "sn_runtime_delivery",
       "sn_voice_evidence"
     ]
@@ -7543,6 +7544,35 @@
           "held_attempts",
           "version"
         ],
+        "DELETE": false
+      }
+    },
+    "sn_reconciler_lease": {
+      "speech.reconciler_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "fencing_token",
+          "lease_key",
+          "lease_until",
+          "owner_id",
+          "version"
+        ],
+        "UPDATE": [
+          "fencing_token",
+          "lease_until",
+          "owner_id",
+          "version"
+        ],
+        "DELETE": false
+      },
+      "speech.schema_meta": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
         "DELETE": false
       }
     },

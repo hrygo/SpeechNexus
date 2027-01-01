@@ -187,6 +187,7 @@ def main(argv: list[str]) -> int:
         "migrate-job.yaml",
         "api.yaml",
         "workers.yaml",
+        "reconciler-deployment.yaml",
         "engine-service.yaml",
     ):
         if (OUTPUT / name).exists():

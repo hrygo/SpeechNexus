@@ -48,43 +48,19 @@ def _unit() -> str:
 
 
 class AlarmWiringTests(unittest.TestCase):
-    def test_the_alarm_runs_at_a_five_minute_interval(self) -> None:
-        unit = _unit()
-        self.assertIn('schedule: "*/5 * * * *"', unit)
-        self.assertIn("concurrencyPolicy: Forbid", unit)
-
-    def test_the_alarm_invokes_the_checker_in_json_check_mode(self) -> None:
-        unit = _unit()
-        self.assertIn("- --check", unit)
-        self.assertIn("- --json", unit)
-        # The two flags belong to the same invocation, not to different ones.
-        self.assertRegex(unit, r"- --check\n\s+- --json")
-
-    def test_the_alarm_reads_the_host_file_at_its_own_path(self) -> None:
-        unit = _unit()
-        self.assertIn(f"- {HOST_FILE}", unit)
-        self.assertIn(f"mountPath: {HOST_FILE}", unit)
-        self.assertIn(f"path: {HOST_FILE}", unit)
-        self.assertIn("type: File", unit)
-
-    def test_the_checker_arrives_from_the_repository_file(self) -> None:
-        unit = _unit()
+    def test_static_endpoint_generation_cronjob_is_retired_by_projector_and_reconciler(
+        self,
+    ) -> None:
+        workers = WORKERS.read_text(encoding="utf-8")
+        self.assertNotIn(f"name: {NAME}", workers)
+        self.assertNotIn("kind: CronJob", workers)
+        # The operator CLI checker and ConfigMap remain available for transition diagnostics.
         rendered = RENDER_CONFIG.read_text(encoding="utf-8")
         match = re.search(r"--from-file=render-endpoint\.py=\{[^}]+\}", rendered)
         if match is None:
             self.fail("render-config.py does not emit the checker ConfigMap")
         self.assertIn("deploy/cluster/render-endpoint.py", match.group(0))
-        self.assertIn(f"configMap:\n                name: {NAME}-script", unit)
-        # One definition point: the file name the ConfigMap publishes is the one the
-        # command executes, so renaming either side breaks the alarm here.
-        self.assertIn("/scripts/render-endpoint.py", unit)
         self.assertTrue(CHECKER.is_file(), "the checker the ConfigMap copies is missing")
-
-    def test_the_alarm_fails_loudly_rather_than_flapping(self) -> None:
-        unit = _unit()
-        self.assertIn("backoffLimit: 0", unit)
-        self.assertIn("failedJobsHistoryLimit: 3", unit)
-        self.assertIn("readiness-env", unit)
 
 
 if __name__ == "__main__":

@@ -148,6 +148,7 @@ _BASELINE_CLUSTER_ROLES: tuple[str, ...] = (
     "sn_operator_attestation",
     "sn_cancellation_debt_reader",
     "sn_qualification_reader",
+    "sn_reconciler_lease",
     "sn_job_writer",
     "sn_job_admission",
     "sn_job_dispatch",

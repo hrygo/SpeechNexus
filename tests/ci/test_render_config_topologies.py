@@ -879,6 +879,7 @@ _PRIVATE_CONFIG_KEYS: frozenset[str] = frozenset(
 )
 
 _NARROW_SURFACE_SECRETS: dict[str, tuple[str, frozenset[str]]] = {
+    "reconciler-env": ("reconciler_worker", frozenset()),
     "job-cancellation-env": ("job_cancellation", frozenset()),
     "admission-watch-env": ("admission_watch", frozenset({"SPEECHNEXUS_PROCESS_ROLE"})),
     "dispatch-env": (
@@ -988,6 +989,7 @@ class SecretKeySchemaConformanceTests(FileTtsRenderTests):
         probe_dsn = CLUSTER_PG.replace("speechnexus:pw@", "sn_cancel_probe:pw@")
         with self.env_file.open("a") as handle:
             handle.write("SPEECHNEXUS_API_MUX_ROLE_PASSWORD=mux-synthetic\n")
+            handle.write("SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD=rec-mux-synthetic\n")
             handle.write("SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD=role-admin-synthetic\n")
             handle.write("SPEECHNEXUS_DB_POOL_MODE=multiplexed\n")
             handle.write(f"SPEECHNEXUS_READINESS_CANCELLATION_DSN={probe_dsn}\n")
@@ -1014,6 +1016,7 @@ class SecretKeySchemaConformanceTests(FileTtsRenderTests):
                 "minio-credentials",
                 "migrate-credentials",
                 "role-admin-credentials",
+                "reconciler-env",
                 "api-env",
                 "dispatch-env",
                 "lease-reconciler-env",

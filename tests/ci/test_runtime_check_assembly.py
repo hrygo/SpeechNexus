@@ -137,28 +137,21 @@ class ConsoleScriptTests(unittest.TestCase):
         self.assertEqual(scripts["project"]["scripts"][COMMAND], MODULE)
 
 
-class CronJobTests(unittest.TestCase):
-    def setUp(self) -> None:
-        self.text = (ROOT / "deploy/cluster/app-plane/workers.yaml").read_text(encoding="utf-8")
-
-    def test_the_scheduled_unit_is_assembled(self) -> None:
-        self.assertEqual(_unit_problems(self.text), [])
-
-    def test_dropping_the_unit_is_reported(self) -> None:
-        documents = DOCUMENT.split(self.text)
-        without = "\n---\n".join(
-            document for document in documents if "metadata:\n  name: runtime-check" not in document
+class ClusterReconcilerAuditTests(unittest.TestCase):
+    def test_runtime_check_cronjob_is_converged_into_reconciler_deployment(self) -> None:
+        workers = (ROOT / "deploy/cluster/app-plane/workers.yaml").read_text(encoding="utf-8")
+        self.assertNotIn("name: runtime-check", workers)
+        reconciler = (ROOT / "deploy/cluster/app-plane/reconciler-deployment.yaml").read_text(
+            encoding="utf-8"
         )
-        with self.assertRaises(AssertionError):
-            _unit_problems(without)
-
-    def test_a_one_minute_schedule_is_reported(self) -> None:
-        mutated = _only_the_unit(self.text, 'schedule: "*/7 * * * *"', 'schedule: "*/1 * * * *"')
-        self.assertIn("outside 5-10", " ".join(_unit_problems(mutated)))
-
-    def test_allowing_overlap_is_reported(self) -> None:
-        mutated = _only_the_unit(self.text, "concurrencyPolicy: Forbid", "concurrencyPolicy: Allow")
-        self.assertIn("overlapping passes are allowed", " ".join(_unit_problems(mutated)))
+        self.assertIn("name: speechnexus-reconciler", reconciler)
+        self.assertIn('command: ["speechnexus-reconciler"]', reconciler)
+        self.assertIn("name: reconciler-env", reconciler)
+        worker_src = (
+            ROOT / "backend/src/speechnexus_backend/workers/reconciler_worker.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("sn_runtime_invariant_violations", worker_src)
+        self.assertIn("sn_readiness_ttl_remaining_seconds", worker_src)
 
 
 class ComposeUnitTests(unittest.TestCase):

@@ -452,6 +452,37 @@ def readiness_env(env: dict[str, str], topology: str) -> dict[str, str]:
     }
 
 
+def reconciler_env(
+    *,
+    mux_dsn: str,
+    api: dict[str, str],
+    dispatch: dict[str, str],
+    readiness: dict[str, str],
+    env: dict[str, str],
+    topology: str,
+) -> dict[str, str]:
+    """Settings Secret for the 2-replica fenced ``speechnexus-reconciler`` daemon (WS-4 S2.4)."""
+    cancel = job_cancellation_env(dispatch, topology)
+    check = runtime_check_env(api, readiness, env)
+    gateway_keys = tuple(key for key in cancel if "EXECUTION_GATEWAY" in key)
+    values = {
+        "SPEECHNEXUS_DATABASE_SCHEMA": "speech",
+        "SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL": mux_dsn,
+        "SPEECHNEXUS_RECONCILER_REGISTRATION_DATABASE_URL": readiness["SPEECHNEXUS_DATABASE_URL"],
+        "SPEECHNEXUS_RECONCILER_DISPATCH_DATABASE_URL": dispatch["SPEECHNEXUS_DATABASE_URL"],
+        "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL": api[
+            "SPEECHNEXUS_QUARANTINE_RELEASE_DATABASE_URL"
+        ],
+        "SPEECHNEXUS_ENGINE_HEALTH_URL": check["SPEECHNEXUS_ENGINE_HEALTH_URL"],
+        **{key: cancel[key] for key in gateway_keys},
+    }
+    if probe_dsn := env.get("SPEECHNEXUS_RECONCILER_TIME_PROBE_DATABASE_URL", "").strip():
+        values["SPEECHNEXUS_RECONCILER_TIME_PROBE_DATABASE_URL"] = probe_dsn
+    if cancel_probe := check.get("SPEECHNEXUS_READINESS_CANCELLATION_DSN", "").strip():
+        values["SPEECHNEXUS_READINESS_CANCELLATION_DSN"] = cancel_probe
+    return values
+
+
 def runtime_check_env(
     api: dict[str, str], readiness: dict[str, str], env: dict[str, str]
 ) -> dict[str, str]:
@@ -958,6 +989,23 @@ def main(argv: list[str]) -> int:
                     env, "sn_role_admin", "SPEECHNEXUS_ROLE_ADMIN_ROLE_PASSWORD"
                 ),
             }
+        reconciler_mux_dsn = env.get("SPEECHNEXUS_RECONCILER_MUX_DATABASE_URL", "").strip()
+        if (
+            not reconciler_mux_dsn
+            and env.get("SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD", "").strip()
+        ):
+            reconciler_mux_dsn = role_dsn(
+                env, "sn_reconciler_mux", "SPEECHNEXUS_RECONCILER_MUX_ROLE_PASSWORD"
+            )
+        if reconciler_mux_dsn:
+            sources["reconciler-env"] = reconciler_env(
+                mux_dsn=reconciler_mux_dsn,
+                api=api,
+                dispatch=dispatch,
+                readiness=readiness,
+                env=env,
+                topology=topology,
+            )
         if release is not None:
             sources[_REALTIME_CLEANUP_SECRET] = release.cleanup_env
         if topology == "tunnel":

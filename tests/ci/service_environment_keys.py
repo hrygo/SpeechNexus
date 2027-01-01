@@ -272,6 +272,13 @@ SURFACES: tuple[Surface, ...] = (
         "backend/src/speechnexus_backend/recover_tts.py",
         "TtsRecoverySettings",
     ),
+    Surface(
+        "reconciler_worker",
+        "backend",
+        "the reconciler worker entrypoint",
+        "backend/src/speechnexus_backend/workers/reconciler_worker.py",
+        "ReconcilerWorkerSettings",
+    ),
 )
 
 SERVICE_PREFIXES: tuple[ServicePrefix, ...] = (

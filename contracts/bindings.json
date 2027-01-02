@@ -72,7 +72,24 @@
         "AuditEventList",
         "AuditChangeSummary",
         "ModelInstanceList",
-        "ModelRuntimeInstance"
+        "ModelRuntimeInstance",
+        "TopologyZoneSummary",
+        "TopologyComputeNode",
+        "StorageWitnessSummary",
+        "ClusterTopologySnapshot",
+        "GoldenSignalsSummary",
+        "PipelineLatencyQuantiles",
+        "SloDailyWindow",
+        "SloBudgetSummary",
+        "ObservabilitySummary",
+        "ObservabilityTimeseriesPoint",
+        "ObservabilityTimeseries",
+        "ModelTierCombo",
+        "ModelTierComboList",
+        "WorkspaceQuotaSnapshot",
+        "WorkspaceDailyUsageBucket",
+        "WorkspaceUsageSummary",
+        "AdminJobsFunnel"
       ]
     },
     "workbench": {
@@ -445,6 +462,12 @@
         "/v1/nexus/admin/capacity-manifests/{manifest_id}",
         "/v1/nexus/admin/qualification-reports/{report_id}",
         "/v1/nexus/admin/diagnostics",
+        "/v1/nexus/admin/topology",
+        "/v1/nexus/admin/observability/summary",
+        "/v1/nexus/admin/observability/timeseries",
+        "/v1/nexus/admin/model-tier-combos",
+        "/v1/nexus/workspaces/{workspace_id}/usage-summary",
+        "/v1/nexus/admin/jobs/funnel",
         "/v1/nexus/admin/admission-leases/{lease_id}/quarantine-releases"
       ],
       "operations": [
@@ -460,6 +483,12 @@
         "getCapacityManifest",
         "getQualificationReport",
         "getDiagnostics",
+        "getAdminTopology",
+        "getObservabilitySummary",
+        "getObservabilityTimeseries",
+        "listModelTierCombos",
+        "getWorkspaceUsageSummary",
+        "getAdminJobsFunnel",
         "releaseQuarantinedAdmissionLease"
       ]
     },

@@ -199,6 +199,15 @@ class WorkspaceIngress:
             await self._app(scope, receive, send)
             return
         request_id = scope["state"]["request_id"]
+        if path.endswith("/usage-summary"):
+            rejection = rejected_authority(Headers(scope=scope), self._hosts, self._origins)
+            if rejection is not None:
+                await workspace_error("workspace_" + rejection + "_rejected", request_id)(
+                    scope, receive, send
+                )
+                return
+            await self._app(scope, receive, send)
+            return
         if not self._enabled():
             await workspace_error("workspace_service_unavailable", request_id)(scope, receive, send)
             return

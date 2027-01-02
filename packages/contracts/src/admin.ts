@@ -28,6 +28,23 @@ export type Contracts = Pick<
   | "AuditChangeSummary"
   | "ModelInstanceList"
   | "ModelRuntimeInstance"
+  | "TopologyZoneSummary"
+  | "TopologyComputeNode"
+  | "StorageWitnessSummary"
+  | "ClusterTopologySnapshot"
+  | "GoldenSignalsSummary"
+  | "PipelineLatencyQuantiles"
+  | "SloDailyWindow"
+  | "SloBudgetSummary"
+  | "ObservabilitySummary"
+  | "ObservabilityTimeseriesPoint"
+  | "ObservabilityTimeseries"
+  | "ModelTierCombo"
+  | "ModelTierComboList"
+  | "WorkspaceQuotaSnapshot"
+  | "WorkspaceDailyUsageBucket"
+  | "WorkspaceUsageSummary"
+  | "AdminJobsFunnel"
 >;
 const parseValue = createProfileParser(validators);
 export function parse<K extends keyof Contracts>(name: K, value: unknown): Contracts[K] {

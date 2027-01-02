@@ -1,7 +1,7 @@
 {
   "admin-openapi.yaml": {
-    "sha256": "e93075555950b43063d8a7fae59caf369a4bdf52373341b9fd5c7f624a382fa4",
-    "version": "0.1.0.dev11"
+    "sha256": "4be314220b06c37afa917e204794eeb4fd117ca766dc8b60019b0922c385a696",
+    "version": "0.1.0.dev12"
   },
   "binding-defaults-producer.openapi.yaml": {
     "sha256": "60ec5c3df7910ad40f969994fc3e5167ea1986091f0f889b0294dfd6929f9b0c",

@@ -9,6 +9,19 @@ import {
   ContractValidationError,
 } from "../src/admin-http.ts";
 
+const SUCCESS_RESPONSE_SCHEMA = {
+  listWorkspaces: "WorkspaceList",
+  getWorkspace: "Workspace",
+  createWorkspace: "Workspace",
+  updateWorkspace: "Workspace",
+  getAdminTopology: "ClusterTopologySnapshot",
+  getObservabilitySummary: "ObservabilitySummary",
+  getObservabilityTimeseries: "ObservabilityTimeseries",
+  listModelTierCombos: "ModelTierComboList",
+  getWorkspaceUsageSummary: "WorkspaceUsageSummary",
+  getAdminJobsFunnel: "AdminJobsFunnel",
+};
+
 const examples = JSON.parse(
   readFileSync(new URL("../../../tests/fixtures/contracts/admin-http.json", import.meta.url)),
 ).examples;
@@ -23,11 +36,7 @@ for (const example of examples) {
       assert.equal(check(), value);
       if (example.kind === "response") {
         const name =
-          example.status >= 400
-            ? "ErrorResponse"
-            : example.operation === "listWorkspaces"
-              ? "WorkspaceList"
-              : "Workspace";
+          example.status >= 400 ? "ErrorResponse" : SUCCESS_RESPONSE_SCHEMA[example.operation];
         assert.equal(parse(name, value.body), value.body);
       }
     } else {

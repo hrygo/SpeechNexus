@@ -688,6 +688,144 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/nexus/admin/topology": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read redacted cluster topology and compute memory snapshot
+     * @description Returns the four-zone deployment topology, compute node memory budgets,
+     *     instance slot counts, and redacted storage witness status. When a host
+     *     node has no controller hardware telemetry observation, `observed_vram_mb`
+     *     and `gpu_temp_celsius` are `null` and `telemetry_source` is
+     *     `declared_only`. Responses never expose DSNs, credentials, object keys,
+     *     or private engine endpoints.
+     */
+    get: operations["getAdminTopology"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/admin/observability/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read probe-filtered golden signals, pipeline quantiles, and 30-day SLO windows
+     * @description Aggregates low-cardinality PostgreSQL telemetry rollups across the
+     *     requested time window (`1h`, `24h`, `7d`, or `30d`, defaulting to
+     *     `24h`). Health probes (`/healthz`, `/readyz`, `/v1/nexus/version`) and
+     *     administrative reads are excluded at collection time. Unobserved
+     *     ratios, quantiles, and daily SLO windows return `null` and
+     *     `status: missing` instead of synthetic defaults.
+     */
+    get: operations["getObservabilitySummary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/admin/observability/timeseries": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read aligned business traffic and latency quantile timeseries
+     * @description Returns chronological bucketed traffic and P50/P95 latency series from
+     *     low-cardinality telemetry rollups for the selected window.
+     */
+    get: operations["getObservabilityTimeseries"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/admin/model-tier-combos": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List fast, quality, and reference model tier combinations
+     * @description Summarizes active and standby published model bindings and live
+     *     instance slot capacity grouped across the three operational release
+     *     tiers (`fast`, `quality`, `reference`).
+     */
+    get: operations["listModelTierCombos"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/workspaces/{workspace_id}/usage-summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read workspace concurrency quota snapshot and 7-day job usage
+     * @description Returns the workspace's concurrency quota snapshot and seven-day UTC
+     *     daily job volume breakdown. When a workspace exists without an explicit
+     *     `workspace_quotas` row, `quota.configured` is `false` and slot counters
+     *     report `0`.
+     */
+    get: operations["getWorkspaceUsageSummary"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/admin/jobs/funnel": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Read four-state job queue and reconciliation funnel counts
+     * @description Returns authoritative counts for queued, running, reconciling/unknown
+     *     (quarantined leases or cancelling jobs awaiting stop confirmation), and
+     *     24-hour terminal jobs, optionally filtered by `workspace_id`.
+     */
+    get: operations["getAdminJobsFunnel"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/nexus/audit-events": {
     parameters: {
       query?: never;
@@ -1092,6 +1230,174 @@ export interface components {
         param?: null;
         nexus?: never;
       };
+    };
+    TopologyZoneSummary: {
+      /** @enum {string} */
+      zone_id: "edge_ingress" | "control_plane" | "compute_pool" | "state_witness";
+      label: string;
+      /** @enum {string} */
+      status: "healthy" | "degraded" | "unready" | "unobserved";
+      active_units: number;
+      total_units: number;
+      detail: string | null;
+    };
+    TopologyComputeNode: {
+      node_id: components["schemas"]["Identifier"];
+      node_state: string;
+      memory_architecture: string;
+      allocatable_vram_mb: number;
+      claimed_vram_mb: number;
+      quarantined_vram_mb: number;
+      observed_vram_mb: number | null;
+      gpu_temp_celsius: number | null;
+      /** @enum {string} */
+      telemetry_source: "controller_observed" | "declared_only";
+      ready_instances: number;
+      draining_instances: number;
+      quarantined_instances: number;
+      active_slots: number;
+      max_active_slots: number;
+    };
+    StorageWitnessSummary: {
+      /** @enum {string} */
+      database_status: "ok" | "failed";
+      /** @enum {string} */
+      object_storage_status: "ok" | "failed";
+      active_resource_pools: number;
+      quarantined_leases: number;
+    };
+    ClusterTopologySnapshot: {
+      /** @constant */
+      object: "nexus.admin.topology";
+      /** Format: date-time */
+      generated_at: string;
+      zones: components["schemas"]["TopologyZoneSummary"][];
+      nodes: components["schemas"]["TopologyComputeNode"][];
+      storage_witness: components["schemas"]["StorageWitnessSummary"];
+    };
+    GoldenSignalsSummary: {
+      active_concurrency_slots: {
+        current: number;
+        capacity: number;
+      };
+      business_qpm: number | null;
+      asr_rtf: {
+        p50: number | null;
+        p95: number | null;
+      };
+      tts_ttft_ms: {
+        p50: number | null;
+        p95: number | null;
+      };
+      business_success_rate: number | null;
+      retried_or_healed_count: number;
+    };
+    PipelineLatencyQuantiles: {
+      /** @enum {string} */
+      pipeline_kind: "sync_asr" | "async_file_asr" | "sync_tts" | "voice_craft" | "realtime_stream";
+      total_requests: number;
+      succeeded_requests: number;
+      failed_requests: number;
+      p50_ms: number | null;
+      p95_ms: number | null;
+      p99_ms: number | null;
+    };
+    SloDailyWindow: {
+      day: string;
+      /** @enum {string} */
+      status: "ok" | "degraded" | "breach" | "missing";
+      availability_ratio: number | null;
+      total_requests: number;
+    } & unknown;
+    SloBudgetSummary: {
+      target_ratio: number;
+      observed_days: number;
+      remaining_budget_ratio: number | null;
+      daily_windows: components["schemas"]["SloDailyWindow"][];
+    };
+    ObservabilitySummary: {
+      /** @constant */
+      object: "nexus.admin.observability_summary";
+      /** @enum {string} */
+      window: "1h" | "24h" | "7d" | "30d";
+      /** Format: date-time */
+      generated_at: string;
+      golden_signals: components["schemas"]["GoldenSignalsSummary"];
+      pipeline_latencies: components["schemas"]["PipelineLatencyQuantiles"][];
+      slo_budget: components["schemas"]["SloBudgetSummary"];
+    };
+    ObservabilityTimeseriesPoint: {
+      /** Format: date-time */
+      timestamp: string;
+      total_requests: number;
+      succeeded_requests: number;
+      failed_requests: number;
+      p50_ms: number | null;
+      p95_ms: number | null;
+    };
+    ObservabilityTimeseries: {
+      /** @constant */
+      object: "nexus.admin.observability_timeseries";
+      /** @enum {string} */
+      window: "1h" | "24h" | "7d" | "30d";
+      step_seconds: number;
+      /** Format: date-time */
+      generated_at: string;
+      points: components["schemas"]["ObservabilityTimeseriesPoint"][];
+    };
+    ModelTierCombo: {
+      /** @enum {string} */
+      tier: "fast" | "quality" | "reference";
+      /** @enum {string} */
+      status: "active" | "standby" | "unqualified";
+      qualified: boolean;
+      binding_ids: components["schemas"]["Identifier"][];
+      active_instances: number;
+      active_slots: number;
+      max_active_slots: number;
+      declared_vram_mb: number;
+    };
+    ModelTierComboList: {
+      /** @constant */
+      object: "nexus.list";
+      data: components["schemas"]["ModelTierCombo"][];
+    };
+    WorkspaceQuotaSnapshot: {
+      configured: boolean;
+      max_concurrent_attempts: number;
+      held_slots: number;
+      quarantined_slots: number;
+      /** @enum {string} */
+      overflow_policy: "reject_immediately" | "queue_with_backoff";
+      policy_revision: string | null;
+    };
+    WorkspaceDailyUsageBucket: {
+      day: string;
+      asr_jobs: number;
+      tts_jobs: number;
+      voice_jobs: number;
+      succeeded_jobs: number;
+      failed_jobs: number;
+    };
+    WorkspaceUsageSummary: {
+      /** @constant */
+      object: "nexus.workspace_usage_summary";
+      workspace_id: components["schemas"]["Identifier"];
+      /** Format: date-time */
+      generated_at: string;
+      quota: components["schemas"]["WorkspaceQuotaSnapshot"];
+      daily_usage_7d: components["schemas"]["WorkspaceDailyUsageBucket"][];
+    };
+    AdminJobsFunnel: {
+      /** @constant */
+      object: "nexus.admin.jobs_funnel";
+      workspace_id: components["schemas"]["Identifier"] | null;
+      /** Format: date-time */
+      generated_at: string;
+      queued: number;
+      running: number;
+      reconciling_unknown: number;
+      terminal_24h: number;
     };
     /** @enum {string} */
     ErrorType:
@@ -2860,6 +3166,8 @@ export interface components {
     LeaseIdPath: components["schemas"]["Identifier"];
     GenerationPath: number;
     Range: string;
+    ObservabilityWindow: "1h" | "24h" | "7d" | "30d";
+    WorkspaceIdQuery: components["schemas"]["Identifier"];
   };
   requestBodies: never;
   headers: {
@@ -3644,6 +3952,171 @@ export interface operations {
           "application/json": components["schemas"]["Diagnostics"];
         };
       };
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getAdminTopology: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cluster topology snapshot. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ClusterTopologySnapshot"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getObservabilitySummary: {
+    parameters: {
+      query?: {
+        window?: components["parameters"]["ObservabilityWindow"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Observability summary snapshot. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ObservabilitySummary"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getObservabilityTimeseries: {
+    parameters: {
+      query?: {
+        window?: components["parameters"]["ObservabilityWindow"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Observability timeseries snapshot. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ObservabilityTimeseries"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  listModelTierCombos: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Model tier combinations. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ModelTierComboList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getWorkspaceUsageSummary: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        workspace_id: components["parameters"]["WorkspaceIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Workspace usage summary. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkspaceUsageSummary"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getAdminJobsFunnel: {
+    parameters: {
+      query?: {
+        workspace_id?: components["parameters"]["WorkspaceIdQuery"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Four-state job funnel counts. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AdminJobsFunnel"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
       401: components["responses"]["Unauthorized"];
       503: components["responses"]["ServiceUnavailable"];
     };

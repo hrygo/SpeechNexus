@@ -179,7 +179,13 @@ export function VoiceDesignStudioPage({
         </div>
       </section>
 
-      <Suspense fallback={<p role="status">正在加载音色创作任务通道…</p>}>
+      <Suspense
+        fallback={
+          <p role="status" className="wb-lazy-fallback">
+            正在加载音色创作任务通道…
+          </p>
+        }
+      >
         <VoiceCreateHost active={active} />
       </Suspense>
     </div>

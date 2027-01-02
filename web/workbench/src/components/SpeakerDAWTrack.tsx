@@ -132,7 +132,7 @@ export function SpeakerDAWTrack({
       )}
 
       {overlapWarnings.length > 0 ? (
-        <div className="wb-daw-warnings" aria-label="交叉重叠发言警示">
+        <div className="wb-daw-warnings" role="group" aria-label="交叉重叠发言警示">
           {overlapWarnings.map((warn) => (
             <button
               key={warn.id}
@@ -148,7 +148,7 @@ export function SpeakerDAWTrack({
       ) : null}
 
       {mergeSuggestions.length > 0 ? (
-        <div className="wb-daw-merge-row" aria-label="声纹合并建议">
+        <div className="wb-daw-merge-row" role="group" aria-label="声纹合并建议">
           {mergeSuggestions.map((item) => {
             const pct = Math.round(item.cosineSimilarity * 100);
             return (

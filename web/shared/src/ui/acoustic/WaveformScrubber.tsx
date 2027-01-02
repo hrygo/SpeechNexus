@@ -130,7 +130,7 @@ export function WaveformScrubber({
           type="button"
           className="ws-wave-btn"
           disabled={disabled}
-          aria-label={`回退 ${Math.round(stepMs / 1000)} 秒`}
+          title={`回退 ${Math.round(stepMs / 1000)} 秒 (J)`}
           onClick={() => seekTo(clampedCurrent - stepMs)}
         >
           <span>-{Math.round(stepMs / 1000)}s</span>
@@ -142,11 +142,11 @@ export function WaveformScrubber({
             type="button"
             className="ws-wave-btn ws-wave-btn--primary"
             disabled={disabled}
-            aria-label={playing ? "暂停播放" : "开始播放"}
+            title={playing ? "暂停播放 (Space)" : "开始播放 (Space)"}
             aria-pressed={playing}
             onClick={handleTogglePlay}
           >
-            <span>{playing ? "暂停" : "播放"}</span>
+            <span>{playing ? "暂停播放" : "开始播放"}</span>
             <Kbd keys={["Space"]} />
           </button>
         ) : null}
@@ -155,7 +155,7 @@ export function WaveformScrubber({
           type="button"
           className="ws-wave-btn"
           disabled={disabled}
-          aria-label={`快进 ${Math.round(stepMs / 1000)} 秒`}
+          title={`快进 ${Math.round(stepMs / 1000)} 秒 (L)`}
           onClick={() => seekTo(clampedCurrent + stepMs)}
         >
           <span>+{Math.round(stepMs / 1000)}s</span>

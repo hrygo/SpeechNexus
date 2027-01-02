@@ -185,7 +185,7 @@ export function VoiceCloneStudioPage({
         </section>
       )}
 
-      <div className="wb-pickup-bar" aria-label="单行紧凑实时拾音状态栏">
+      <div className="wb-pickup-bar" role="group" tabIndex={0} aria-label="单行紧凑实时拾音状态栏">
         <span className="wb-pickup-status">
           拾音通道：待显式授权 · 采样率 {report?.sample_rate_hz ?? 24000} Hz · 建议裁剪{" "}
           {(trimStartMs / 1000).toFixed(1)}s — {(trimEndMs / 1000).toFixed(1)}s
@@ -255,7 +255,7 @@ export function VoiceCloneStudioPage({
           }}
         />
 
-        <div className="wb-grid-4" aria-label="四宫格声学健康预检指标">
+        <div className="wb-grid-4" role="group" aria-label="四宫格声学健康预检指标">
           <article className="wb-health-card">
             <div className="wb-work-head">
               <span className="wb-card-title">信噪比 SNR</span>

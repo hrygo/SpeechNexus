@@ -97,9 +97,9 @@
 }
 
 .wb-voice-btn {
-  background: var(--nexus-voice-bg);
-  color: var(--nexus-color-voice-text);
-  border: 1px solid var(--nexus-voice-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 .wb-secondary-btn {
@@ -505,9 +505,9 @@
 }
 
 .wb-step-item[data-active="true"] {
-  background: var(--nexus-voice-bg);
-  color: var(--nexus-color-voice-text);
-  border-color: var(--nexus-voice-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--warning-border);
   font-weight: 600;
 }
 
@@ -644,9 +644,9 @@
 }
 
 .wb-mode-tab[aria-selected="true"] {
-  background: var(--nexus-voice-bg);
-  color: var(--nexus-color-voice-text);
-  border-color: var(--nexus-voice-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--warning-border);
 }
 
 .wb-mode-tab[aria-selected="true"]::after {
@@ -690,9 +690,9 @@
 }
 
 .wb-transport-play[aria-pressed="true"] {
-  background: var(--nexus-voice-bg);
-  color: var(--nexus-color-voice-text);
-  border-color: var(--nexus-voice-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border-color: var(--warning-border);
 }
 
 .wb-transport-track-meta {
@@ -771,7 +771,414 @@
   .wb-mode-tab[aria-selected="true"],
   .wb-pill-btn[aria-pressed="true"],
   .wb-voice-btn,
-  .wb-primary-btn {
+  .wb-primary-btn,
+  .wb-caption-btn[aria-pressed="true"] {
     border: 2px solid ButtonText;
   }
+}
+
+/* ==========================================================================
+   Wave 5: Component 10 FloatingCaptionBand (.nexus-caption-glass >14:1)
+   & Screens 15 (Realtime), 16 (Meetings), 17 (Intranet Assistant)
+   ========================================================================== */
+.wb-caption-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-4);
+  background: var(--nexus-caption-glass);
+  color: var(--nexus-color-neutral-dark-ink);
+  border: 1px solid var(--nexus-color-neutral-dark-overlay);
+  border-radius: var(--nexus-radius-md);
+  box-shadow: var(--shadow-md);
+}
+
+.wb-caption-band[data-pinned="true"] {
+  border-color: var(--nexus-color-voice-dark);
+}
+
+.wb-caption-band-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.wb-caption-band-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  flex-wrap: wrap;
+}
+
+.wb-caption-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--nexus-color-voice-dark);
+}
+
+.wb-caption-heading {
+  margin: 0;
+  font-size: var(--nexus-text-sm);
+  font-weight: 700;
+  color: var(--nexus-color-neutral-dark-ink);
+}
+
+.wb-caption-badge {
+  padding: 2px 8px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--nexus-color-neutral-dark-raised);
+  color: var(--nexus-color-neutral-dark-slate);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+}
+
+.wb-caption-controls,
+.wb-caption-size-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-1);
+}
+
+.wb-caption-btn {
+  min-height: 28px;
+  padding: 2px var(--nexus-space-2);
+  border-radius: var(--nexus-radius-sm);
+  border: 1px solid var(--nexus-color-neutral-dark-overlay);
+  background: var(--nexus-color-neutral-dark-raised);
+  color: var(--nexus-color-neutral-dark-ink);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.wb-caption-btn[aria-pressed="true"],
+.wb-caption-btn-accent {
+  border-color: var(--nexus-color-voice-dark);
+  color: var(--nexus-color-voice-dark);
+}
+
+.wb-caption-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  min-height: 52px;
+}
+
+.wb-caption-line {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--nexus-space-2);
+  line-height: 1.5;
+}
+
+.wb-caption-band[data-size="standard"] .wb-caption-text {
+  font-size: var(--nexus-text-md);
+}
+
+.wb-caption-band[data-size="large"] .wb-caption-text {
+  font-size: var(--nexus-text-lg);
+}
+
+.wb-caption-band[data-size="stage"] .wb-caption-text {
+  font-size: var(--nexus-text-xl);
+  font-weight: 600;
+}
+
+.wb-caption-line-final .wb-caption-text {
+  color: var(--nexus-color-neutral-dark-ink);
+}
+
+.wb-caption-line-partial .wb-caption-text {
+  color: var(--nexus-color-neutral-dark-slate);
+}
+
+.wb-caption-speaker {
+  padding: 1px 8px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--nexus-color-neutral-dark-raised);
+  color: var(--nexus-color-neutral-dark-ink);
+  border: 1px solid var(--nexus-color-neutral-dark-overlay);
+  font-size: var(--nexus-text-xs);
+  font-weight: 700;
+}
+
+.wb-caption-speaker-1 {
+  border-color: var(--speaker-1);
+}
+
+.wb-caption-speaker-2 {
+  border-color: var(--speaker-2);
+}
+
+.wb-caption-speaker-3 {
+  border-color: var(--speaker-3);
+}
+
+.wb-caption-speaker-4 {
+  border-color: var(--speaker-4);
+}
+
+.wb-caption-time,
+.wb-caption-streaming-tag,
+.wb-caption-notice,
+.wb-caption-empty {
+  margin: 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--nexus-color-neutral-dark-slate);
+}
+
+/* Screen 15 Bookmarks */
+.wb-bookmark-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.wb-bookmark-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.wb-bookmark-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-2) var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.wb-bookmark-note {
+  font-size: var(--nexus-text-sm);
+  color: var(--ink);
+}
+
+/* Screen 16 Structured Meeting Minutes */
+.wb-inline-query-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  align-items: end;
+  gap: var(--nexus-space-2);
+}
+
+.wb-meeting-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nexus-space-2);
+}
+
+.wb-structured-minutes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+}
+
+.wb-shares-block,
+.wb-chapters-block,
+.wb-quotes-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.wb-shares-bar {
+  display: flex;
+  height: 12px;
+  border-radius: var(--nexus-radius-full);
+  overflow: hidden;
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+}
+
+.wb-share-seg {
+  min-width: 8px;
+}
+
+.wb-share-seg-1 {
+  background: var(--speaker-1);
+}
+
+.wb-share-seg-2 {
+  background: var(--speaker-2);
+}
+
+.wb-share-seg-3 {
+  background: var(--speaker-3);
+}
+
+.wb-share-seg-4 {
+  background: var(--speaker-4);
+}
+
+.wb-shares-legend {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nexus-space-3);
+}
+
+.wb-share-legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+  font-size: var(--nexus-text-xs);
+  color: var(--ink);
+}
+
+.wb-share-swatch {
+  width: 10px;
+  height: 10px;
+  border-radius: var(--nexus-radius-xs);
+}
+
+.wb-chapter-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--nexus-space-2);
+}
+
+.wb-chapter-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--nexus-space-1);
+  padding: var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.wb-compact-list {
+  margin: 0;
+  padding-left: var(--nexus-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  font-size: var(--nexus-text-sm);
+  color: var(--ink);
+}
+
+.wb-quote-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.wb-inspector-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+/* Screen 17 Intranet Voice Assistant */
+.wb-isolation-banner {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-1);
+  padding: var(--nexus-space-3) var(--nexus-space-4);
+  border-radius: var(--nexus-radius-md);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  color: var(--accent-text);
+  font-size: var(--nexus-text-sm);
+}
+
+.wb-vad-cluster {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.wb-vad-orb {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--muted-subtle);
+}
+
+.wb-vad-orb[data-vad="listening"] {
+  background: var(--nexus-green);
+}
+
+.wb-vad-orb[data-vad="speaking"] {
+  background: var(--nexus-voice);
+}
+
+.wb-chat-feed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+}
+
+.wb-chat-turn {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.wb-chat-answer {
+  margin: 0;
+  font-size: var(--nexus-text-sm);
+  color: var(--ink);
+  line-height: 1.6;
+}
+
+.wb-citation-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nexus-space-2);
+}
+
+.wb-citation-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--nexus-space-2);
+  border-radius: var(--nexus-radius-sm);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+  font-size: var(--nexus-text-xs);
+  color: var(--ink);
+}
+
+.wb-chat-composer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.wb-scope-fieldset {
+  margin: 0;
+  padding: var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  border: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
 }

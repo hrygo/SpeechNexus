@@ -3,7 +3,7 @@
   "scope": "workbench HTTP surface only; other surfaces and behaviour review are separate units",
   "contract": "contracts/workbench-openapi.yaml",
   "contract_sha256": "67c39610380597aff07699538fb27f36cc9ed8c01f7390ea1fd69a48d7d352cd",
-  "audited_head": "f804c8856e9f19ba6c30b7f7fdbf0bf109c1d595",
+  "audited_head": "a3bc9f8f0b775d857a35e260f7983da0aa7fd0c9",
   "operations": [
     {
       "id": "cancelAssistantTurn",
@@ -23,7 +23,8 @@
         "tests/unit/backend/test_workbench_export_assistant_refusal_retryable.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_error_fallback.py",
-        "web/workbench/src/assistant/assistant-session.test.ts"
+        "web/workbench/src/assistant/assistant-session.test.ts",
+        "web/workbench/src/workbench-collab-pages.test.tsx"
       ],
       "status": "bound"
     },
@@ -219,7 +220,8 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
-        "tests/unit/backend/test_workbench_studio.py"
+        "tests/unit/backend/test_workbench_studio.py",
+        "web/workbench/src/workbench-collab-pages.test.tsx"
       ],
       "status": "bound"
     },
@@ -261,7 +263,8 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
-        "tests/unit/backend/test_workbench_studio.py"
+        "tests/unit/backend/test_workbench_studio.py",
+        "web/workbench/src/workbench-collab-pages.test.tsx"
       ],
       "status": "bound"
     },
@@ -1052,7 +1055,8 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
-        "tests/unit/backend/test_workbench_studio.py"
+        "tests/unit/backend/test_workbench_studio.py",
+        "web/workbench/src/workbench-collab-pages.test.tsx"
       ],
       "status": "bound"
     },
@@ -1396,7 +1400,8 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
-        "tests/unit/backend/test_workbench_studio.py"
+        "tests/unit/backend/test_workbench_studio.py",
+        "web/workbench/src/workbench-collab-pages.test.tsx"
       ],
       "status": "bound"
     },

@@ -14,6 +14,7 @@ import {
   type AcousticVoiceApi,
   type VoiceFamilyV2,
 } from "./api/workbench-studio-client";
+import { type CaptionEntry, type CaptionSize } from "./components/FloatingCaptionBand";
 import { TransportDock, type TransportDockTrack } from "./components/TransportDock";
 import { WorkbenchClient, type Contracts } from "./manuscripts/workbench-client";
 import {
@@ -22,7 +23,14 @@ import {
   type DubbingStudioMode,
 } from "./pages/DubbingStudioPage";
 import { FileAsrInspector, FileAsrPage } from "./pages/FileAsrPage";
+import {
+  IntranetAssistantInspector,
+  IntranetAssistantPage,
+  type KnowledgeScope,
+} from "./pages/IntranetAssistantPage";
+import { MeetingAssistantInspector, MeetingAssistantPage } from "./pages/MeetingAssistantPage";
 import { OverviewInspector, OverviewProjectsPage } from "./pages/OverviewProjectsPage";
+import { RealtimeCaptionInspector, RealtimeCaptionPage } from "./pages/RealtimeCaptionPage";
 import { SharedVoicesInspector, SharedVoicesPage } from "./pages/SharedVoicesPage";
 import { VoiceCloneInspector, VoiceCloneStudioPage } from "./pages/VoiceCloneStudioPage";
 import { VoiceDesignInspector, VoiceDesignStudioPage } from "./pages/VoiceDesignStudioPage";
@@ -313,13 +321,13 @@ export function App({ workbench: providedWorkbench, acousticApi, initialRoute }:
   >();
 
   // Lazy mount flags so inactive stateful hosts retain tab recovery state while active=false halts media.
-  const [voiceDesignOpened, setVoiceDesignOpened] = useState(initialRoute === "voice-design");
-  const [realtimeOpened, setRealtimeOpened] = useState(initialRoute === "realtime");
-  const [meetingOpened, setMeetingOpened] = useState(initialRoute === "meetings");
-  const [assistantOpened, setAssistantOpened] = useState(initialRoute === "assistant");
+  const [voiceDesignOpened, setVoiceDesignOpened] = useState(() => route === "voice-design");
+  const [realtimeOpened, setRealtimeOpened] = useState(() => route === "realtime");
+  const [meetingOpened, setMeetingOpened] = useState(() => route === "meetings");
+  const [assistantOpened, setAssistantOpened] = useState(() => route === "assistant");
   const [manuscriptsOpen, setManuscriptsOpen] = useState(false);
 
-  // Shared screen & inspector state across Screens 09-14.
+  // Shared screen & inspector state across Screens 09-17.
   const [overviewDeletionOpen, setOverviewDeletionOpen] = useState(false);
   const [voicesDeletionOpen, setVoicesDeletionOpen] = useState(false);
   const [deletionEverOpened, setDeletionEverOpened] = useState(false);
@@ -333,6 +341,26 @@ export function App({ workbench: providedWorkbench, acousticApi, initialRoute }:
   const [cloneReport, setCloneReport] = useState<AcousticPreflightReport | null>(null);
   const [voiceFamilies, setVoiceFamilies] = useState<readonly VoiceFamilyV2[]>([]);
   const [selectedFamilyId, setSelectedFamilyId] = useState<string | null>(null);
+  const [captionFinalized, setCaptionFinalized] = useState<CaptionEntry | null>(null);
+  const [captionPartial] = useState<CaptionEntry | null>(null);
+  const [captionSize, setCaptionSize] = useState<CaptionSize>("standard");
+  const [captionPinned, setCaptionPinned] = useState(false);
+  const [realtimeBookmarks, setRealtimeBookmarks] = useState<
+    readonly Contracts["MeetingBookmark"][]
+  >([]);
+  const [structuredMinutes, setStructuredMinutes] = useState<
+    Contracts["MeetingStructuredMinutes"] | null
+  >(null);
+  const [assistantProjectId, setAssistantProjectId] = useState("");
+  const [assistantVoiceId, setAssistantVoiceId] = useState("voice-anchor-01");
+  const [assistantVoiceRevision, setAssistantVoiceRevision] = useState("1");
+  const [assistantScopes, setAssistantScopes] = useState<readonly KnowledgeScope[]>([
+    "project_transcripts",
+    "sealed_meetings",
+  ]);
+  const [groundedTurns, setGroundedTurns] = useState<readonly Contracts["GroundedAssistantTurn"][]>(
+    [],
+  );
 
   // Persistent bottom 48px TransportDock state.
   const [dockTrack, setDockTrack] = useState<TransportDockTrack>({
@@ -504,32 +532,45 @@ export function App({ workbench: providedWorkbench, acousticApi, initialRoute }:
         break;
       case "realtime":
         routeInspector = (
-          <section className="wb-inspector-section" aria-label="实时字幕边界说明">
-            <h3 className="wb-inspector-heading">实时采集与会话释放</h3>
-            <p className="wb-empty-hint">
-              切换功能视图会立即停止麦克风采集并中止活跃实时会话，已确认的最终字幕草稿保留在当前标签页。
-            </p>
-          </section>
+          <RealtimeCaptionInspector
+            workbench={workbench}
+            bookmarks={realtimeBookmarks}
+            onBookmarksLoaded={setRealtimeBookmarks}
+            onBookmarkCreated={(item) => setRealtimeBookmarks((prev) => [item, ...prev])}
+            onPreviewCaption={setCaptionFinalized}
+          />
         );
         break;
       case "meetings":
         routeInspector = (
-          <section className="wb-inspector-section" aria-label="会议助手边界说明">
-            <h3 className="wb-inspector-heading">会议封存与内网纪要</h3>
-            <p className="wb-empty-hint">
-              封存后的会议稿支持离线结构化统计；内网文本纪要模型默认关闭，未配置时绝不回退公有云。
-            </p>
-          </section>
+          <MeetingAssistantInspector
+            structured={structuredMinutes}
+            onJumpChapter={(chapter) =>
+              handleAuditionTrack(
+                `章节 ${chapter.index + 1}：${chapter.title}`,
+                structuredMinutes ? `会议 ${structuredMinutes.meeting_id}` : "归档会议",
+                Math.max(1000, chapter.end_ms - chapter.start_ms),
+              )
+            }
+          />
         );
         break;
       case "assistant":
         routeInspector = (
-          <section className="wb-inspector-section" aria-label="内网语音助手边界说明">
-            <h3 className="wb-inspector-heading">严格内网隔离边界</h3>
-            <p className="wb-empty-hint">
-              助手仅消费服务端配置的内网模型与本部署音频资产，客户端无法指定外部端点。
-            </p>
-          </section>
+          <IntranetAssistantInspector
+            projectId={assistantProjectId}
+            onProjectIdChange={setAssistantProjectId}
+            voiceId={assistantVoiceId}
+            onVoiceIdChange={setAssistantVoiceId}
+            voiceRevision={assistantVoiceRevision}
+            onVoiceRevisionChange={setAssistantVoiceRevision}
+            scopes={assistantScopes}
+            onToggleScope={(scope) =>
+              setAssistantScopes((prev) =>
+                prev.includes(scope) ? prev.filter((item) => item !== scope) : [...prev, scope],
+              )
+            }
+          />
         );
         break;
     }
@@ -674,25 +715,81 @@ export function App({ workbench: providedWorkbench, acousticApi, initialRoute }:
 
       <div hidden={route !== "realtime"}>
         {realtimeOpened ? (
-          <Suspense fallback={<p role="status">正在加载实时字幕工作台…</p>}>
-            <RealtimeHost active={route === "realtime"} />
-          </Suspense>
+          <RealtimeCaptionPage
+            finalizedLine={captionFinalized}
+            partialLine={captionPartial}
+            captionSize={captionSize}
+            onCaptionSizeChange={setCaptionSize}
+            captionPinned={captionPinned}
+            onCaptionPinnedChange={setCaptionPinned}
+            bookmarks={realtimeBookmarks}
+            vuLevelDb={-42}
+            vuActive={false}
+          >
+            <Suspense
+              fallback={
+                <p role="status" className="wb-lazy-fallback">
+                  正在加载实时字幕工作台…
+                </p>
+              }
+            >
+              <RealtimeHost active={route === "realtime"} />
+            </Suspense>
+          </RealtimeCaptionPage>
         ) : null}
       </div>
 
       <div hidden={route !== "meetings"}>
         {meetingOpened ? (
-          <Suspense fallback={<p role="status">正在加载会议助手工作台…</p>}>
-            <MeetingHost active={route === "meetings"} />
-          </Suspense>
+          <MeetingAssistantPage
+            workbench={workbench}
+            structured={structuredMinutes}
+            onStructuredLoaded={setStructuredMinutes}
+            onAuditionTrack={handleAuditionTrack}
+          >
+            <Suspense
+              fallback={
+                <p role="status" className="wb-lazy-fallback">
+                  正在加载会议助手工作台…
+                </p>
+              }
+            >
+              <MeetingHost active={route === "meetings"} />
+            </Suspense>
+          </MeetingAssistantPage>
         ) : null}
       </div>
 
       <div hidden={route !== "assistant"}>
         {assistantOpened ? (
-          <Suspense fallback={<p role="status">正在加载语音助手工作台…</p>}>
-            <AssistantHost active={route === "assistant"} />
-          </Suspense>
+          <IntranetAssistantPage
+            workbench={workbench}
+            projectId={assistantProjectId}
+            voiceId={assistantVoiceId}
+            voiceRevision={assistantVoiceRevision}
+            scopes={assistantScopes}
+            turns={groundedTurns}
+            onTurnAdded={(turn) => setGroundedTurns((prev) => [turn, ...prev])}
+            onTurnUpdated={(turn) =>
+              setGroundedTurns((prev) =>
+                prev.map((item) => (item.turn.id === turn.turn.id ? turn : item)),
+              )
+            }
+            onHandoffToDubbing={() => {
+              setDubbingMode("segments");
+              navigate("tts");
+            }}
+          >
+            <Suspense
+              fallback={
+                <p role="status" className="wb-lazy-fallback">
+                  正在加载语音助手工作台…
+                </p>
+              }
+            >
+              <AssistantHost active={route === "assistant"} />
+            </Suspense>
+          </IntranetAssistantPage>
         ) : null}
       </div>
     </WorkstationShell>

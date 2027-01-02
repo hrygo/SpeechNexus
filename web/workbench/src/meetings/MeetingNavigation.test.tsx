@@ -62,7 +62,7 @@ function setup(loseCreate = false) {
   return writes;
 }
 async function select() {
-  fireEvent.click(screen.getByRole("button", { name: "会议记录" }));
+  fireEvent.click(screen.getByRole("button", { name: "会议助手" }));
   fireEvent.click(
     await screen.findByRole("button", {
       name: parse("ProjectList", sample("listProjects")).data[0]!.name,
@@ -94,14 +94,14 @@ describe("Meeting memory survives outer navigation", () => {
     });
     await screen.findByText(/本地恢复信息未能保存/);
     fireEvent.click(screen.getByRole("button", { name: "文件转写" }));
-    fireEvent.click(screen.getByRole("button", { name: "会议记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "会议助手" }));
     expect(await screen.findByLabelText("会议校对正文")).toHaveValue(" 仅内存 e\u0301😀\n ");
     expect(screen.getByRole("button", { name: "重试保存恢复信息" })).toBeEnabled();
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "重试保存恢复信息" }));
     await waitFor(() => expect(screen.queryByText(/本地恢复信息未能保存/)).not.toBeInTheDocument());
     fireEvent.click(screen.getByRole("button", { name: "文件转写" }));
-    fireEvent.click(screen.getByRole("button", { name: "会议记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "会议助手" }));
     expect(await screen.findByLabelText("会议校对正文")).toHaveValue(" 仅内存 e\u0301😀\n ");
   });
   it("preserves the unknown original create intent across feature switches", async () => {
@@ -113,7 +113,7 @@ describe("Meeting memory survives outer navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "创建会议记录" }));
     await screen.findByText(/提交结果尚未确认/);
     fireEvent.click(screen.getByRole("button", { name: "文件转写" }));
-    fireEvent.click(screen.getByRole("button", { name: "会议记录" }));
+    fireEvent.click(screen.getByRole("button", { name: "会议助手" }));
     fireEvent.click(await screen.findByRole("button", { name: "按原键重放" }));
     await screen.findByLabelText("当前会议编号");
     expect(writes).toHaveLength(2);

@@ -21,7 +21,7 @@
 - **行为层①**：摘掉 `disabled` 后真实点击，发送数仍不变。证明渲染层还有第二道门。
 - **行为层②**：直接调用 React 挂在节点上的 `onClick`，发送数仍不变。这是唯一能证明应用侧动作守卫存在的证据。
 
-行为层①不能替代②：它只走渲染层，摘掉属性后点击仍到不了 handler（实测 0 次调用），删掉应用侧守卫它也不会转红；转红的是直调 `onClick` 的那一层。守卫定义在 `workbench/src/books/RenderUnitPanel.tsx` 的 `execute` 里，用 `!RECOVERED_INTENT[intent].replay` 早退。
+行为层①不能替代②：它只走渲染层，摘掉属性后点击仍到不了 handler（实测 0 次调用），删掉应用侧守卫它也不会转红；转红的是直调 `onClick` 的那一层。守卫定义在 `workbench/src/dubbing/RenderUnitPanel.tsx` 的 `execute` 里，用 `!RECOVERED_INTENT[intent].replay` 早退。
 
 ### `click({ force: true })` 打 `disabled` 控件不是证据
 
@@ -95,7 +95,7 @@ expect(view.generate).toHaveBeenCalledTimes(1);
 ### 现成示例
 
 - [`render-refusal.behavior.spec.mjs`](../tests/web/render-refusal.behavior.spec.mjs) 的 `415：两层守卫之下，可点的重放控件也发不出已结算的键` 与 `415：刷新之后仍然不可重放，强制点击也不发出已结算的键`：两层齐备，`__reactProps$` 经 `locator.evaluate` 取。
-- [`workbench/src/books/RenderUnitPanel.test.tsx`](workbench/src/books/RenderUnitPanel.test.tsx) 的 `invokeReplayHandler`：取 `__reactProps$` 的 `onClick` 并用 `act` 包裹；该文件据此调用被禁用控件的 handler。
+- [`workbench/src/dubbing/RenderUnitPanel.test.tsx`](workbench/src/dubbing/RenderUnitPanel.test.tsx) 的 `invokeReplayHandler`：取 `__reactProps$` 的 `onClick` 并用 `act` 包裹；该文件据此调用被禁用控件的 handler。
 
 同一个浏览器规格里的 `settledReplayIsUnavailable` 只断言展示层（`toBeDisabled()` 加 `click({ force: true })`），不承担行为层证据。
 

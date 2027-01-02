@@ -391,7 +391,7 @@ function initialize(client?: WorkbenchClient, storage?: DeletionStorage) {
     return null;
   }
 }
-export default function DeletionHost({
+export function DeletionPreflightPanel({
   client,
   storage,
   active = true,
@@ -413,3 +413,5 @@ export default function DeletionHost({
     </section>
   );
 }
+
+export default DeletionPreflightPanel;

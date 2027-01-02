@@ -58,7 +58,7 @@ page.on("request", (r) => {
 });
 const region = () => page.getByRole("region", { name: "会议记录工作台" });
 async function enter() {
-  await page.getByRole("button", { name: "会议记录", exact: true }).click();
+  await page.getByRole("button", { name: "会议助手", exact: true }).click();
   await expect(region()).toBeVisible();
 }
 try {

@@ -275,6 +275,7 @@ try {
       .setInputFiles({ name: "synthetic-probe.wav", mimeType: "audio/wav", buffer: audio });
   };
   await page.goto(`${origin}/?dev-scenario=file-task`);
+  await button("文件转写").click();
   await expect(button("上传并转写")).toBeVisible();
   assert.equal(requests, 0);
   assertOnlySameVersionRequests(identityUrls);
@@ -404,6 +405,7 @@ try {
   const resume = await resumeContext.newPage();
   resume.on("pageerror", () => pageErrors.push("pageerror"));
   await resume.goto(origin);
+  await resume.getByRole("button", { name: "文件转写", exact: true }).click();
   await resume.getByLabel("转写模型", { exact: true }).fill("asr-quality");
   const original = { name: "synthetic-probe.wav", mimeType: "audio/wav", buffer: audio };
   await resume.getByLabel("音频文件", { exact: true }).setInputFiles(original);
@@ -435,6 +437,7 @@ try {
   const correction = await rejectionContext.newPage();
   correction.on("pageerror", () => pageErrors.push("pageerror"));
   await correction.goto(origin);
+  await correction.getByRole("button", { name: "文件转写", exact: true }).click();
   await correction.getByLabel("转写模型", { exact: true }).fill("asr-quality");
   await correction.getByLabel("音频文件", { exact: true }).setInputFiles(original);
   const createsBeforeRejection = creates.length;
@@ -472,6 +475,7 @@ try {
   const blocked = await blockedContext.newPage();
   const beforeBlocked = requests;
   await blocked.goto(origin);
+  await blocked.getByRole("button", { name: "文件转写", exact: true }).click();
   await expect(blocked.getByRole("alert")).toContainText("恢复信息不可用");
   assert.equal(requests, beforeBlocked);
   await expect(blocked.getByRole("button", { name: "上传并转写", exact: true })).toHaveCount(0);

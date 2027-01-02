@@ -144,7 +144,7 @@ try {
   const productionOrigin = `http://127.0.0.1:${production.httpServer.address().port}`;
   allowed.add(productionOrigin);
   await page.goto(`${productionOrigin}/?dev-scenario=tts-task`);
-  await expect(page.getByRole("heading", { name: "语音任务集中完成", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "创作总览与项目作品库", exact: true })).toBeVisible();
   await expect(page.getByLabel("配音演练场景")).toHaveCount(0);
   assert.deepEqual(errors, []);
   assert.deepEqual(unexpected, []);

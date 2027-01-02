@@ -160,7 +160,8 @@ async function installBackend(page) {
 
 async function openWorkbench(page) {
   await page.goto(`${workbench}/`);
-  await expect(page.getByRole("heading", { name: "文件转写" })).toBeVisible();
+  await page.getByRole("button", { name: "文件转写", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "文件转写", exact: true })).toBeVisible();
   await expect(page.locator("#file-task-model")).toBeEnabled();
 }
 
@@ -314,7 +315,7 @@ test("取消被确定拒绝：可放弃，且刷新后仍是作废态而不复�
   // The verdict is persisted before it is shown, so a reload keeps it instead of
   // rebuilding "result unconfirmed" from a pending record.
   await page.reload();
-  await expect(page.getByRole("heading", { name: "文件转写" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "文件转写", exact: true })).toBeVisible();
   await expect(panel(page).getByText("原请求已被协议确定性拒绝，原意图作废")).toBeVisible();
   await expect(panel(page).getByText("刷新也不会再变回")).toBeVisible();
   await expect(notice(page)).toContainText("该取消请求已被协议确定性拒绝并作废");
@@ -501,7 +502,7 @@ test("取消被 409 idempotency_conflict 拒绝：结算为作废，重载保持
   // (#1367), so what this spec pins is that the reload itself adds none.
   const readsBeforeReload = backend.calls.reads;
   await page.reload();
-  await expect(page.getByRole("heading", { name: "文件转写" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "文件转写", exact: true })).toBeVisible();
   await expect(notice(page)).toHaveText(
     "已找到原任务身份；该取消请求已被协议确定性拒绝并作废。请读取原任务核对，再显式收尾。",
   );
@@ -589,7 +590,7 @@ test("413 首答重载：保持不可重放的作废态，三步显式放弃", a
   // Reload restores the third class from the journal alone; the restored notice is the
   // session's own unreplayable wording (file-task-session.ts:422).
   await page.reload();
-  await expect(page.getByRole("heading", { name: "文件转写" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "文件转写", exact: true })).toBeVisible();
   await expect(notice(page)).toHaveText(
     "已找到原任务身份；协议已拒绝这次请求且不能按原键再次提交，原意图作废。",
   );

@@ -61,8 +61,7 @@
 }
 
 .ws-masthead {
-  position: sticky;
-  top: 0;
+  position: relative;
   z-index: 30;
   display: flex;
   flex-wrap: wrap;
@@ -442,8 +441,7 @@
 
 /* Bottom Transport Dock (48px) */
 .ws-transport-dock {
-  position: sticky;
-  bottom: 0;
+  position: relative;
   z-index: 25;
   min-height: 48px;
   padding: var(--nexus-space-2) var(--nexus-space-4);
@@ -1214,7 +1212,72 @@
   }
 
   .ws-inspector {
+    position: static;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    z-index: auto;
     width: 100%;
     max-width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--line);
+    box-shadow: none;
   }
+
+  .ws-transport-dock {
+    position: static;
+  }
+}
+
+/* ==========================================================================
+   Reusable Deletion Preflight Drawer (Hosted in 09 Overview & 14 Voices)
+   ========================================================================== */
+.ws-preflight-drawer {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-3);
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-preflight-drawer[hidden] {
+  display: none;
+}
+
+.ws-preflight-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+  padding-bottom: var(--nexus-space-2);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.ws-preflight-drawer-heading-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ws-preflight-drawer-title {
+  margin: 0;
+  font-size: var(--nexus-text-sm);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ws-preflight-drawer-summary {
+  margin: 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-preflight-drawer-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  min-width: 0;
 }

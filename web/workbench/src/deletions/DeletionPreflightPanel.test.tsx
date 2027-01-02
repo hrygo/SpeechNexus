@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { parse, WorkbenchClient } from "../manuscripts/workbench-client";
 import { sample } from "../meetings/meeting-fixtures";
-import DeletionHost from "./DeletionHost";
+import DeletionPreflightPanel from "./DeletionPreflightPanel";
 
 function setup() {
   const p = parse("DeletionPlan", sample("workbenchCreateDeletionPlan"));
@@ -61,7 +61,7 @@ function setup() {
 describe("reviewable deletion UI", () => {
   it("requires every exact target and shows retained dependencies separately from accepted and current facts", async () => {
     const f = setup();
-    render(<DeletionHost client={f.client} storage={f.storage} />);
+    render(<DeletionPreflightPanel client={f.client} storage={f.storage} />);
     fireEvent.click(await screen.findByRole("button", { name: f.project.name }));
     fireEvent.change(screen.getByLabelText("删除方式"), { target: { value: "cascade" } });
     fireEvent.click(await screen.findByRole("button", { name: "生成删除预检" }));
@@ -83,7 +83,9 @@ describe("reviewable deletion UI", () => {
   it("never replaces a corrupt recovery record or displays raw service errors", () => {
     const f = setup(),
       setItem = vi.fn();
-    render(<DeletionHost client={f.client} storage={{ getItem: () => "broken", setItem }} />);
+    render(
+      <DeletionPreflightPanel client={f.client} storage={{ getItem: () => "broken", setItem }} />,
+    );
     expect(screen.getByRole("alert")).toHaveTextContent("恢复信息不可读取");
     fireEvent.click(screen.getByRole("button", { name: "重新读取恢复信息" }));
     expect(setItem).not.toHaveBeenCalled();

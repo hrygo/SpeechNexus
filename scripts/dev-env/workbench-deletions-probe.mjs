@@ -46,7 +46,9 @@ page.on("request", (r) => {
 });
 const region = () => page.getByRole("region", { name: "删除与恢复工作台" });
 const enter = async () => {
-  await page.getByRole("button", { name: "删除与恢复", exact: true }).click();
+  await page.getByRole("button", { name: "创作总览", exact: true }).click();
+  const toggle = page.getByRole("button", { name: "删除预检与恢复", exact: true });
+  if ((await toggle.count()) > 0) await toggle.click();
   await expect(region()).toBeVisible();
 };
 const select = async () => {

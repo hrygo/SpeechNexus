@@ -363,7 +363,7 @@ try {
     await expect(p.getByLabel("校对草稿")).toBeEnabled();
   }
   await open(page);
-  await expect(page.getByLabel("部署数据边界")).toContainText("共享");
+  await expect(page.locator(".ws-boundary-chip")).toContainText("共享");
   await button("更多项目").click();
   await expect(button("第二个合成项目")).toBeVisible();
   await page.getByLabel("校对草稿").fill("合成校对 e\u0301😀\n ");
@@ -466,6 +466,7 @@ try {
   });
   const asrPage = await asrContext.newPage();
   await asrPage.goto(origin);
+  await asrPage.getByRole("button", { name: "文件转写", exact: true }).click();
   await asrPage.getByRole("button", { name: "读取原状态", exact: true }).click();
   await asrPage.getByRole("button", { name: "导入到项目稿件", exact: true }).click();
   await asrPage.getByRole("button", { name: "合成项目", exact: true }).click();

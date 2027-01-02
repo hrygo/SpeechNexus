@@ -6,7 +6,7 @@ import {
 } from "../manuscripts/workbench-client";
 import { BookExportPanel } from "./BookExportPanel";
 import { RenderUnitPanel } from "./RenderUnitPanel";
-import "./books.css";
+import "./dubbing.css";
 
 export interface BookStorage {
   getItem(key: string): string | null;
@@ -46,7 +46,7 @@ function remembered(storage: BookStorage, projectId: string): string | null {
  * The project's books and the open book's chapters come from their list operations, so
  * nothing here depends on remembering an id in this browser.
  */
-export function BooksHost({
+export function DubbingUnitsVerifyHost({
   client,
   active = true,
   storage,
@@ -435,4 +435,4 @@ export function BooksHost({
   );
 }
 
-export default BooksHost;
+export default DubbingUnitsVerifyHost;

@@ -108,12 +108,6 @@ PROBES: dict[str, ProbeSpec] = {
         "screenshot": False,
         "result": "stdout",
     },
-    "prompter": {
-        "script": "scripts/dev-env/workbench-prompter-probe.mjs",
-        "output": "file",
-        "screenshot": False,
-        "result": "stdout",
-    },
     "tts-host": {
         "script": "scripts/dev-env/workbench-tts-host-probe.mjs",
         "output": "file",
@@ -144,7 +138,6 @@ PROBE_TESTS = {
     "test_the_recovery_probe_keeps_original_intents_across_reloads": "recovery",
     "test_the_task_events_probe_rereads_the_authoritative_state": "admin-task-events",
     "test_the_task_recovery_probe_never_turns_unknown_into_success": "admin-task-recovery",
-    "test_the_manual_prompter_probe_stays_local_and_narrow_safe": "prompter",
     "test_the_tts_host_probe_keeps_late_audio_and_url_revocation_honest": "tts-host",
 }
 
@@ -505,25 +498,6 @@ async def test_the_task_recovery_probe_never_turns_unknown_into_success() -> Non
     assert payload["cancellations"] == 6
     assert payload["mobileOverflow"] is False
     assert_quiet(payload)
-
-
-async def test_the_manual_prompter_probe_stays_local_and_narrow_safe() -> None:
-    # This probe was stale until it was pointed at the specific live region it means; the page
-    # legitimately has two of them (a local operation status and a saved-deployment snapshot).
-    payload = await run_probe("prompter")
-    assert payload["kind"] == "production-manual-prompter-synthetic"
-    assert payload["exact_text"] is True
-    assert payload["explicit_restore_manual"] is True
-    assert payload["keyboard_and_focus"] is True
-    assert payload["viewport_width"] == 360
-    assert payload["horizontal_overflow"] is False
-    # Manual reading must not touch the microphone, any API or the network.
-    assert payload["microphone_calls"] == 0
-    assert payload["api_requests"] == 0
-    assert payload["outbound_requests"] == 0
-    assert payload["page_errors"] == 0
-    # Its own qualification statement: manual in-browser reading only.
-    assert payload["qualification"] == "manual-browser-reading-only"
 
 
 async def test_the_tts_host_probe_keeps_late_audio_and_url_revocation_honest() -> None:

@@ -403,7 +403,8 @@ const activate = async (name) => {
 };
 try {
   await page.goto(origin);
-  await page.getByRole("button", { name: "实时配音", exact: true }).click();
+  await page.getByRole("button", { name: "配音台", exact: true }).click();
+  await page.getByRole("tab", { name: "实时配音", exact: true }).click();
   await page.getByLabel("TTS profile ID", { exact: true }).fill(profile.id);
   await page.getByLabel("TTS profile revision", { exact: true }).fill("1");
   await page.getByLabel("TTS model ID", { exact: true }).fill(models.tts.id);
@@ -413,7 +414,8 @@ try {
   await activate("创建实时配音会话");
   await expect(page.getByRole("alert")).toContainText("请求结果尚未确认");
   await page.reload();
-  await page.getByRole("button", { name: "实时配音", exact: true }).click();
+  await page.getByRole("button", { name: "配音台", exact: true }).click();
+  await page.getByRole("tab", { name: "实时配音", exact: true }).click();
   assert.equal(await page.evaluate(() => window.__ttsContexts.length), 0);
   await page.evaluate(() => {
     Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
@@ -543,7 +545,8 @@ try {
     await expect
       .poll(() => page.evaluate(() => window.__ttsContexts.every((c) => c.state === "closed")))
       .toBe(true);
-    await page.getByRole("button", { name: "实时配音", exact: true }).click();
+    await page.getByRole("button", { name: "配音台", exact: true }).click();
+    await page.getByRole("tab", { name: "实时配音", exact: true }).click();
     await expect(page.getByRole("textbox", { name: "待追加文本", exact: true })).toHaveValue(
       drainText,
     );

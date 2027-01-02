@@ -63,7 +63,8 @@ await context.route("**/*", async (route) => {
 try {
   await page.goto(origin);
   await page.waitForLoadState("networkidle");
-  await page.getByRole("button", { name: "有声书导出", exact: true }).click();
+  await page.getByRole("button", { name: "配音台", exact: true }).click();
+  await page.getByRole("tab", { name: "渲染单元与导出对账", exact: true }).click();
 
   const section = page.getByRole("region", { name: "有声书与导出工作台" });
   await expect(section).toBeVisible();

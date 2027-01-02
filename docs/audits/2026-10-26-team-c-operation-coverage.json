@@ -3,7 +3,7 @@
   "scope": "workbench HTTP surface only; other surfaces and behaviour review are separate units",
   "contract": "contracts/workbench-openapi.yaml",
   "contract_sha256": "67c39610380597aff07699538fb27f36cc9ed8c01f7390ea1fd69a48d7d352cd",
-  "audited_head": "da316ab4d83fd0ea2d187c603e6b22bd0a2ed4b6",
+  "audited_head": "f804c8856e9f19ba6c30b7f7fdbf0bf109c1d595",
   "operations": [
     {
       "id": "cancelAssistantTurn",
@@ -37,7 +37,7 @@
         "python_http_schema": true
       },
       "consumers": [
-        "web/workbench/src/books/book-journal.ts",
+        "web/workbench/src/dubbing/book-journal.ts",
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
@@ -45,8 +45,8 @@
         "tests/unit/backend/test_workbench_export_assistant_refusal_retryable.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_error_fallback.py",
-        "web/workbench/src/books/BookExportPanel.test.tsx",
-        "web/workbench/src/books/book-export.test.ts",
+        "web/workbench/src/dubbing/BookExportPanel.test.tsx",
+        "web/workbench/src/dubbing/book-export.test.ts",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -89,7 +89,7 @@
       "tests": [
         "tests/integration/test_workbench_exports_http.py",
         "tests/integration/test_workbench_render_units_http.py",
-        "web/workbench/src/books/BooksHost.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -104,7 +104,7 @@
         "python_http_schema": true
       },
       "consumers": [
-        "web/workbench/src/books/book-journal.ts",
+        "web/workbench/src/dubbing/book-journal.ts",
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
@@ -112,8 +112,8 @@
         "tests/unit/backend/test_workbench_export_assistant_refusal_retryable.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_error_fallback.py",
-        "web/workbench/src/books/BookExportPanel.test.tsx",
-        "web/workbench/src/books/book-export.test.ts",
+        "web/workbench/src/dubbing/BookExportPanel.test.tsx",
+        "web/workbench/src/dubbing/book-export.test.ts",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -133,7 +133,7 @@
       "tests": [
         "tests/integration/test_workbench_exports_http.py",
         "tests/integration/test_workbench_render_units_http.py",
-        "web/workbench/src/books/BooksHost.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -312,7 +312,6 @@
         "tests/integration/test_workbench_real_runtime_browser.py",
         "tests/integration/test_workbench_real_runtime_chapter_create_browser.py",
         "tests/integration/test_workbench_real_runtime_minutes_browser.py",
-        "tests/integration/test_workbench_real_runtime_prompter_state_browser.py",
         "tests/integration/test_workbench_real_runtime_voice_catalogue_browser.py",
         "tests/integration/test_workbench_recovery_postgres.py",
         "tests/integration/test_workbench_runtime.py",
@@ -344,7 +343,7 @@
         "tests/contract/test_workbench_v2_migration.py",
         "tests/unit/backend/test_workbench_http_contract_migration.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "consumer_pending",
@@ -365,7 +364,7 @@
         "python_http_schema": true
       },
       "consumers": [
-        "web/workbench/src/books/book-journal.ts",
+        "web/workbench/src/dubbing/book-journal.ts",
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
@@ -374,7 +373,7 @@
         "tests/integration/test_workbench_render_units_http.py",
         "tests/unit/backend/test_workbench_http_contract_migration.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -451,7 +450,7 @@
         "tests/contract/test_workbench_streaming_tcp.py",
         "tests/unit/backend/test_workbench_http_downloads.py",
         "tests/unit/backend/test_workbench_http_management.py",
-        "web/workbench/src/books/BookExportPanel.test.tsx",
+        "web/workbench/src/dubbing/BookExportPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-download-client.test.ts"
       ],
       "status": "bound"
@@ -510,7 +509,7 @@
       "tests": [
         "tests/contract/test_workbench_v2_migration.py",
         "tests/unit/backend/test_workbench_render_generation_http.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx"
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx"
       ],
       "status": "consumer_pending",
       "pending": {
@@ -530,7 +529,7 @@
         "python_http_schema": true
       },
       "consumers": [
-        "web/workbench/src/books/book-journal.ts",
+        "web/workbench/src/dubbing/book-journal.ts",
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
@@ -540,7 +539,7 @@
         "tests/unit/backend/test_workbench_http_error_fallback.py",
         "tests/unit/backend/test_workbench_render_generation_http.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/recovery/refusal-parity.test.tsx"
       ],
       "status": "bound"
@@ -584,8 +583,8 @@
         "tests/integration/test_workbench_runtime_export_dispatch.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/BooksHost.test.tsx",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -610,8 +609,8 @@
         "tests/unit/backend/test_workbench_export_views.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_error_fallback.py",
-        "web/workbench/src/books/BookExportPanel.test.tsx",
-        "web/workbench/src/books/book-export.test.ts",
+        "web/workbench/src/dubbing/BookExportPanel.test.tsx",
+        "web/workbench/src/dubbing/book-export.test.ts",
         "web/workbench/src/manuscripts/workbench-client.test.ts",
         "web/workbench/src/manuscripts/workbench-download-client.test.ts"
       ],
@@ -758,7 +757,7 @@
         "tests/integration/test_workbench_runtime_export_dispatch.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_versions.py",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-session.test.ts",
         "web/workbench/src/manuscripts/ManuscriptHost.test.tsx",
         "web/workbench/src/manuscripts/editor-session.test.ts",
@@ -811,7 +810,7 @@
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_error_fallback.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx"
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx"
       ],
       "status": "bound"
     },
@@ -830,7 +829,7 @@
       "tests": [
         "tests/integration/test_workbench_runtime_saved_assets_http.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-download-client.test.ts"
       ],
       "status": "bound"
@@ -849,8 +848,7 @@
       ],
       "tests": [
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "tests/unit/backend/test_workbench_http_teleprompter.py",
-        "web/workbench/src/teleprompter/teleprompter-state.test.ts"
+        "tests/unit/backend/test_workbench_http_teleprompter.py"
       ],
       "status": "bound"
     },
@@ -951,7 +949,7 @@
         "tests/unit/backend/test_workbench_http_meetings.py",
         "tests/unit/backend/test_workbench_http_teleprompter.py",
         "tests/unit/backend/test_workbench_voices_http.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -1029,7 +1027,7 @@
         "tests/unit/backend/test_workbench_http_meetings.py",
         "web/workbench/src/assistant/AssistantHost.test.tsx",
         "web/workbench/src/assistant/assistant-session.test.ts",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-session.test.ts",
         "web/workbench/src/manuscripts/ManuscriptHost.test.tsx",
         "web/workbench/src/manuscripts/editor-session.test.ts",
@@ -1074,7 +1072,7 @@
         "tests/integration/test_workbench_real_runtime_chapter_create_browser.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/BooksHost.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -1095,7 +1093,7 @@
         "tests/integration/test_workbench_real_runtime_chapter_create_browser.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/BooksHost.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -1170,9 +1168,9 @@
         "tests/unit/backend/test_workbench_http_management.py",
         "tests/web/render-refusal.behavior.spec.mjs",
         "web/workbench/src/assistant/AssistantHost.test.tsx",
-        "web/workbench/src/books/BooksHost.test.tsx",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-session.test.ts",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/ManuscriptHost.test.tsx",
         "web/workbench/src/manuscripts/editor-session.test.ts",
         "web/workbench/src/manuscripts/workbench-client.test.ts",
@@ -1198,7 +1196,7 @@
       "tests": [
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_render_history_http.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx"
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx"
       ],
       "status": "bound"
     },
@@ -1241,8 +1239,8 @@
         "tests/integration/test_workbench_render_units_http.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/web/render-refusal.behavior.spec.mjs",
-        "web/workbench/src/books/BooksHost.test.tsx",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts",
         "web/workbench/src/recovery/refusal-parity.test.tsx"
       ],
@@ -1264,7 +1262,7 @@
         "tests/contract/test_workbench_http_errors.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_management.py",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-session.test.ts",
         "web/workbench/src/manuscripts/ManuscriptHost.test.tsx",
         "web/workbench/src/manuscripts/editor-session.test.ts",
@@ -1297,7 +1295,7 @@
         "tests/web/render-refusal.behavior.spec.mjs",
         "web/workbench/src/assistant/AssistantHost.test.tsx",
         "web/workbench/src/assistant/assistant-session.test.ts",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts",
         "web/workbench/src/recovery/refusal-parity.test.tsx"
       ],
@@ -1318,7 +1316,7 @@
       "tests": [
         "tests/integration/test_workbench_real_runtime_download_browser.py",
         "tests/integration/test_workbench_runtime_saved_assets_http.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/file-workflow/TtsTaskHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
@@ -1418,7 +1416,7 @@
         "tests/contract/test_workbench_http_errors.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
         "tests/unit/backend/test_workbench_http_versions.py",
-        "web/workbench/src/books/BooksHost.test.tsx",
+        "web/workbench/src/dubbing/DubbingUnitsVerifyHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -1436,7 +1434,7 @@
       "tests": [
         "tests/contract/test_workbench_v2_migration.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "consumer_pending",
@@ -1457,13 +1455,13 @@
         "python_http_schema": true
       },
       "consumers": [
-        "web/workbench/src/books/book-journal.ts",
+        "web/workbench/src/dubbing/book-journal.ts",
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
         "tests/integration/test_workbench_render_units_http.py",
         "tests/unit/backend/test_workbench_http_degradations.py",
-        "web/workbench/src/books/RenderUnitPanel.test.tsx",
+        "web/workbench/src/dubbing/RenderUnitPanel.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
       ],
       "status": "bound"
@@ -1481,8 +1479,7 @@
         "web/workbench/src/manuscripts/workbench-client.ts"
       ],
       "tests": [
-        "tests/unit/backend/test_workbench_http_teleprompter.py",
-        "web/workbench/src/teleprompter/teleprompter-state.test.ts"
+        "tests/unit/backend/test_workbench_http_teleprompter.py"
       ],
       "status": "bound"
     },
@@ -1509,7 +1506,7 @@
         "tests/integration/test_workbench_runtime.py",
         "tests/integration/test_workbench_runtime_export_dispatch.py",
         "tests/integration/test_workbench_runtime_saved_assets_http.py",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-core.test.ts",
         "web/workbench/src/deletions/deletion-session.test.ts"
       ],
@@ -1539,7 +1536,7 @@
         "tests/integration/test_workbench_runtime_export_dispatch.py",
         "tests/integration/test_workbench_runtime_saved_assets_http.py",
         "tests/unit/backend/test_workbench_http_management.py",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-core.test.ts",
         "web/workbench/src/deletions/deletion-session.test.ts"
       ],
@@ -1561,7 +1558,7 @@
         "tests/contract/test_workbench_http_errors.py",
         "tests/integration/test_workbench_recovery_postgres.py",
         "tests/unit/backend/test_workbench_http_management.py",
-        "web/workbench/src/deletions/DeletionHost.test.tsx",
+        "web/workbench/src/deletions/DeletionPreflightPanel.test.tsx",
         "web/workbench/src/deletions/deletion-core.test.ts",
         "web/workbench/src/deletions/deletion-session.test.ts"
       ],

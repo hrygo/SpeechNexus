@@ -62,8 +62,8 @@ REFUSAL_STATUSES = sorted(_REFUSAL_STATUSES)
 
 ROOT = Path(__file__).resolve().parents[2]
 CONTRACT = ROOT / "contracts" / "workbench-openapi.yaml"
-PANEL_VOCABULARY = ROOT / "web" / "workbench" / "src" / "books" / "render-refusals.ts"
-PANEL = ROOT / "web" / "workbench" / "src" / "books" / "RenderUnitPanel.tsx"
+PANEL_VOCABULARY = ROOT / "web" / "workbench" / "src" / "dubbing" / "render-refusals.ts"
+PANEL = ROOT / "web" / "workbench" / "src" / "dubbing" / "RenderUnitPanel.tsx"
 # The public Job handler that answers this adapter's create call. Reachability is a
 # property of *that* table, not of the vocabulary it draws from.
 JOBS_HTTP = (
@@ -108,7 +108,7 @@ def test_the_backend_and_the_panel_agree_on_the_vocabulary() -> None:
 
     assert backend == panel, (
         "every render_submission_* code in the backend table must be listed in "
-        "web/workbench/src/books/render-refusals.ts and vice versa: a code the panel "
+        "web/workbench/src/dubbing/render-refusals.ts and vice versa: a code the panel "
         "does not know falls through to the '结果尚未确认' alert"
     )
     assert backend, "the dispatch refusal vocabulary must not be empty"

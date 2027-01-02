@@ -157,7 +157,7 @@ try {
   const productionOrigin = `http://127.0.0.1:${productionAddress.port}`;
   allowedOrigins.add(productionOrigin);
   await page.goto(`${productionOrigin}/?dev-scenario=file-task`);
-  await expect(page.getByRole("heading", { name: "语音任务集中完成", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "创作总览与项目作品库", exact: true })).toBeVisible();
   await expect(page.getByLabel("故障场景")).toHaveCount(0);
   assert.deepEqual(errors, [], "Browser page errors");
   assert.deepEqual(unexpected, [], "No service request is allowed from the fake scenario");

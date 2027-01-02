@@ -141,6 +141,7 @@ try {
     // Give the identity check time to answer and render its verdict.
     await page.waitForTimeout(2500);
   } else {
+    await page.getByRole("button", { name: "文件转写", exact: true }).click();
     const read = page.getByRole("button", { name: "读取原状态" });
     await read.waitFor({ state: "visible", timeout: 20_000 });
     await read.click();

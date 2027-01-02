@@ -10,6 +10,7 @@ export { readSse } from "./protocol/sse";
 
 export { WorkstationShell } from "./ui/shell/WorkstationShell";
 export { CommandPalette } from "./ui/shell/CommandPalette";
+export { DeletionPreflightDrawer } from "./ui/shell/DeletionPreflightDrawer";
 export { Kbd } from "./ui/shell/Kbd";
 export { SidebarStatusCard } from "./ui/shell/SidebarStatusCard";
 export {
@@ -37,6 +38,7 @@ export type {
   WorkstationSurfaceLink,
 } from "./ui/shell/WorkstationShell";
 export type { CommandItem, CommandPaletteProps } from "./ui/shell/CommandPalette";
+export type { DeletionPreflightDrawerProps } from "./ui/shell/DeletionPreflightDrawer";
 export type { KbdProps } from "./ui/shell/Kbd";
 export type { SidebarHealthState, SidebarStatusCardProps } from "./ui/shell/SidebarStatusCard";
 export type { ThemePreference } from "./ui/shell/ThemeController";

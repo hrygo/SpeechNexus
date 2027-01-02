@@ -237,15 +237,16 @@ export function App({ api, initialRoute }: AppProps = {}) {
   const navigate = useCallback((next: AdminRouteId) => {
     setRoute(next);
     if (typeof window !== "undefined") {
-      const target = ADMIN_ROUTES.find((item) => item.id === next);
-      if (target) {
-        const prefix = window.location.pathname.startsWith("/admin") ? "/admin" : "";
-        const nextUrl = next === "overview" ? `${prefix || "/"}` : `${prefix}${target.path}`;
-        try {
-          window.history.pushState({ route: next }, "", nextUrl);
-        } catch {
-          // Ignore pushState restrictions in synthetic test origins.
+      try {
+        const url = new URL(window.location.href);
+        if (next === "overview") {
+          url.searchParams.delete("view");
+        } else {
+          url.searchParams.set("view", next);
         }
+        window.history.pushState({ route: next }, "", `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // Ignore pushState restrictions in synthetic test origins.
       }
     }
   }, []);

@@ -35,15 +35,22 @@ describe("AdminUI 6-screen WorkstationShell", () => {
     fireEvent.click(screen.getByRole("button", { name: "工作区与预算池" }));
     expect(screen.getByRole("heading", { name: "共享工作空间" })).toBeInTheDocument();
 
-    // Switch to Screen 07 Profiles
+    // Switch to Screen 07 Profiles — stays on current pathname with ?view=profiles so static hosts reload cleanly
     fireEvent.click(screen.getByRole("button", { name: "场景预设与词典" }));
     expect(screen.getByRole("heading", { name: "场景预设草稿" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?view=profiles");
 
     // Switch to Screen 08 Tasks
     fireEvent.click(screen.getByRole("button", { name: "任务队列与恢复" }));
     expect(
       screen.getByRole("heading", { level: 1, name: "任务队列与异常恢复" }),
     ).toBeInTheDocument();
+    expect(window.location.search).toBe("?view=tasks");
+
+    // Return to Overview clears ?view= query
+    fireEvent.click(screen.getByRole("button", { name: "运行总览与拓扑" }));
+    expect(window.location.search).toBe("");
   });
 
   it("renders BrandMark with unique gradient IDs, CSS token stops, and decorative a11y support", () => {

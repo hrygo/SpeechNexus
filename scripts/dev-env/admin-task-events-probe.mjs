@@ -166,7 +166,8 @@ try {
     state = stateFor(scenario);
     const beforeIdentity = identityRequests;
     await page.goto(`${origin}/`);
-    await expect(page.getByRole("heading", { name: "运行事实管理", exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "平台运行总览与拓扑", exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "任务队列与恢复", exact: true }).click();
     assert.equal(state.httpRequests, 0, "Production host accessed API without explicit action");
     // The only contact a mounting page makes is the same-version identity check
     // (#853); it is asserted on its own, so any other first-paint request still

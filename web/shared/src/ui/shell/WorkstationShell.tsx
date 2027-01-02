@@ -186,7 +186,7 @@ export function WorkstationShell({
               />
             </svg>
           </button>
-          <a className="ws-brand" href="/" aria-label="SpeechNexus 声枢首页">
+          <a className="ws-brand" href="/">
             <BrandMark tone={tone} size={30} decorative />
             <span className="ws-brand-text">
               <strong>SpeechNexus</strong>
@@ -225,7 +225,7 @@ export function WorkstationShell({
         ) : null}
 
         <div className="ws-masthead-right">
-          <span className="ws-boundary-chip" aria-label="部署数据边界">
+          <span className="ws-boundary-chip" title="部署数据边界">
             {boundaryLabel}
           </span>
           <span className="airgap-badge" title="模型本地离线推理，数据不出部署网络">
@@ -237,13 +237,14 @@ export function WorkstationShell({
               <button
                 type="button"
                 className="ws-search-trigger"
-                aria-label="打开全局检索与命令面板"
                 aria-haspopup="dialog"
                 aria-expanded={paletteOpen}
                 onClick={() => setPaletteOpen(true)}
               >
                 <span>全局检索</span>
-                <Kbd keys={["Ctrl", "K"]} />
+                <span aria-hidden="true">
+                  <Kbd keys={["Ctrl", "K"]} />
+                </span>
               </button>
             </search>
           ) : null}
@@ -252,20 +253,21 @@ export function WorkstationShell({
             <button
               type="button"
               className="ws-toolbar-btn"
-              aria-label="切换右侧详情检查器"
               aria-expanded={inspectorOpen}
               aria-controls={inspectorId}
               onClick={toggleInspector}
             >
               <span>详情</span>
-              <Kbd keys={["Alt", "I"]} />
+              <span aria-hidden="true">
+                <Kbd keys={["Alt", "I"]} />
+              </span>
             </button>
           ) : null}
 
           <button
             type="button"
             className="ws-toolbar-btn"
-            aria-label={`切换界面主题，当前${THEME_LABELS[activeTheme]}`}
+            aria-label={`主题：${THEME_LABELS[activeTheme]}，切换界面主题`}
             onClick={cycleTheme}
           >
             <span>主题：{THEME_LABELS[activeTheme]}</span>
@@ -299,7 +301,9 @@ export function WorkstationShell({
                         ) : null}
                         {!collapsed ? <span className="ws-nav-label">{item.label}</span> : null}
                         {!collapsed && item.badge ? (
-                          <span className="ws-nav-badge">{item.badge}</span>
+                          <span className="ws-nav-badge" aria-hidden="true">
+                            {item.badge}
+                          </span>
                         ) : null}
                         {!collapsed && !item.badge && item.state ? (
                           <span className="ws-nav-state" data-state={item.state}>
@@ -316,6 +320,7 @@ export function WorkstationShell({
                             href={item.href}
                             className="ws-nav-item"
                             data-accent={accent}
+                            aria-label={collapsed ? item.label : undefined}
                             aria-current={item.active ? "page" : undefined}
                             title={collapsed ? item.label : undefined}
                           >
@@ -326,6 +331,7 @@ export function WorkstationShell({
                             type="button"
                             className="ws-nav-item"
                             data-accent={accent}
+                            aria-label={collapsed ? item.label : undefined}
                             aria-current={item.active ? "page" : undefined}
                             disabled={Boolean(item.disabled)}
                             title={collapsed ? item.label : undefined}

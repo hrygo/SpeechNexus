@@ -34,7 +34,11 @@ export function SidebarStatusCard({
       aria-label={`${primaryLabel}：${HEALTH_ARIA[health]}`}
     >
       <div className="ws-sidebar-status-row">
-        <span className="ws-sidebar-status-dot" data-health={health} aria-hidden="true" />
+        <span
+          className="status-dot ws-sidebar-status-dot"
+          data-health={health}
+          aria-hidden="true"
+        />
         <strong className="ws-sidebar-status-title">{primaryLabel}</strong>
         {badgeText ? <span className="ws-sidebar-status-badge">{badgeText}</span> : null}
       </div>

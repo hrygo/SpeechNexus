@@ -1,0 +1,569 @@
+/* ==========================================================================
+   AdminUI 6-Screen Enterprise Workstation Stylesheet (Screens 03-08)
+   Consumes exclusively registered tokens from web/shared/src/ui/styles.css.
+   ========================================================================== */
+
+.admin-page-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+  min-width: 0;
+}
+
+.admin-action-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-3) var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.admin-action-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.admin-primary-btn,
+.admin-secondary-btn,
+.admin-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--nexus-space-2);
+  min-height: 36px;
+  padding: var(--nexus-space-1) var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  font-size: var(--nexus-text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.admin-primary-btn {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border: 1px solid var(--accent);
+}
+
+.admin-secondary-btn {
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+}
+
+.admin-pill-btn {
+  min-height: 32px;
+  padding: var(--nexus-space-1) var(--nexus-space-3);
+  border-radius: var(--nexus-radius-full);
+  background: var(--surface-recessed);
+  color: var(--muted);
+  border: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+}
+
+.admin-pill-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.admin-primary-btn:disabled,
+.admin-secondary-btn:disabled,
+.admin-pill-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.admin-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--nexus-space-3);
+}
+
+.admin-kpi-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--nexus-space-3);
+}
+
+.admin-panel,
+.admin-topology-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+  min-width: 0;
+}
+
+.admin-panel-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.admin-section-title {
+  margin: 0;
+  font-size: var(--nexus-text-base);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-section-subtitle {
+  margin: var(--nexus-space-1) 0 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.admin-chip-neutral {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--nexus-space-2);
+  border-radius: var(--nexus-radius-full);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+}
+
+.admin-alert-box {
+  padding: var(--nexus-space-3);
+  border-radius: var(--nexus-radius-sm);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  color: var(--warning);
+  font-size: var(--nexus-text-sm);
+}
+
+/* 4-Zone Cluster Topology */
+.admin-topology-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: var(--nexus-space-3);
+}
+
+.admin-topology-step {
+  display: flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  min-width: 0;
+}
+
+.admin-topology-card {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+}
+
+.admin-topology-card[data-zone-status="healthy"] {
+  border-top: 3px solid var(--metric-healthy);
+}
+
+.admin-topology-card[data-zone-status="degraded"] {
+  border-top: 3px solid var(--metric-busy);
+}
+
+.admin-topology-card[data-zone-status="unready"] {
+  border-top: 3px solid var(--metric-danger);
+}
+
+.admin-topology-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.admin-topology-index {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.admin-zone-pill,
+.admin-tier-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px var(--nexus-space-2);
+  border-radius: var(--nexus-radius-full);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  background: var(--surface-recessed);
+  color: var(--muted);
+}
+
+.admin-zone-pill[data-zone-status="healthy"],
+.admin-tier-badge[data-tier-status="active"] {
+  background: var(--status-ready-bg);
+  color: var(--status-ready-text);
+}
+
+.admin-zone-pill[data-zone-status="degraded"],
+.admin-tier-badge[data-tier-status="standby"] {
+  background: var(--status-contract-bg);
+  color: var(--status-contract-text);
+}
+
+.admin-zone-pill[data-zone-status="unready"],
+.admin-tier-badge[data-tier-status="unqualified"] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.admin-topology-label {
+  margin: 0;
+  font-size: var(--nexus-text-sm);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-topology-units {
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: var(--nexus-space-2);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-lg);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.admin-topology-units-caption {
+  font-family: inherit;
+  font-size: var(--nexus-text-xs);
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.admin-topology-detail {
+  margin: 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+  word-break: break-word;
+}
+
+.admin-topology-arrow {
+  flex: 0 0 auto;
+  color: var(--muted-subtle);
+  display: inline-flex;
+  align-items: center;
+}
+
+/* Compute Node Gauges & Model Tier Cards */
+.admin-gauge-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--nexus-space-3);
+}
+
+.admin-tier-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--nexus-space-3);
+}
+
+.admin-tier-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-4);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.admin-tier-card[data-tier="fast"] {
+  border-top: 3px solid var(--nexus-tier-fast);
+}
+
+.admin-tier-card[data-tier="quality"] {
+  border-top: 3px solid var(--nexus-primary);
+}
+
+.admin-tier-card[data-tier="reference"] {
+  border-top: 3px solid var(--nexus-tier-ref);
+}
+
+.admin-tier-card[data-selected="true"] {
+  border-color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+
+.admin-tier-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.admin-tier-title {
+  margin: 0;
+  font-size: var(--nexus-text-base);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-tier-summary {
+  margin: var(--nexus-space-1) 0 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.admin-tier-metrics {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-2);
+  background: var(--surface-recessed);
+  border-radius: var(--nexus-radius-sm);
+}
+
+.admin-tier-metrics dt {
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.admin-tier-metrics dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-sm);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.admin-tier-bindings-label {
+  display: block;
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: var(--nexus-space-1);
+}
+
+.admin-tier-binding-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--nexus-space-1);
+}
+
+.admin-tier-binding-list code {
+  padding: 2px 6px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-xs);
+  font-size: var(--nexus-text-xs);
+  color: var(--ink);
+}
+
+.admin-empty-hint {
+  margin: 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+/* Data Tables & Inline Charts */
+.admin-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--nexus-text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.admin-table th,
+.admin-table td {
+  padding: var(--nexus-space-2) var(--nexus-space-3);
+  text-align: left;
+  border-bottom: 1px solid var(--line-subtle);
+  color: var(--ink);
+}
+
+.admin-table th {
+  font-size: var(--nexus-text-xs);
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-recessed);
+}
+
+.admin-chart-figure {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.admin-chart-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+}
+
+.admin-chart-bar {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1;
+}
+
+.admin-chart-line-p50 {
+  fill: none;
+  stroke: var(--nexus-primary);
+  stroke-width: 2;
+}
+
+.admin-chart-line-p95 {
+  fill: none;
+  stroke: var(--metric-busy);
+  stroke-width: 2;
+  stroke-dasharray: 4 3;
+}
+
+/* Inspector Cards & Forms */
+.admin-inspector-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding-bottom: var(--nexus-space-3);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.admin-inspector-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+}
+
+.admin-inspector-heading {
+  margin: 0;
+  font-size: var(--nexus-text-sm);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.admin-kv-list {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.admin-kv-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+  font-size: var(--nexus-text-xs);
+}
+
+.admin-kv-row dt {
+  color: var(--muted);
+}
+
+.admin-kv-row dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-weight: 600;
+  color: var(--ink);
+  text-align: right;
+}
+
+.admin-reconcile-steps {
+  margin: 0;
+  padding-left: var(--nexus-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.admin-reconcile-steps strong {
+  color: var(--ink);
+}
+
+.admin-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.admin-field-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.admin-field-input {
+  width: 100%;
+  padding: var(--nexus-space-2);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nexus-radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+}
+
+.admin-audit-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.admin-audit-item {
+  padding: var(--nexus-space-2);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-xs);
+  font-size: var(--nexus-text-xs);
+}
+
+.admin-audit-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+  font-family: var(--font-mono);
+  color: var(--muted);
+}
+
+@media (max-width: 640px) {
+  .admin-topology-arrow {
+    display: none;
+  }
+}

@@ -69,6 +69,7 @@ async function open({ storageFailure = false } = {}) {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(origin.origin);
   await page.waitForLoadState("networkidle");
+  await page.getByRole("button", { name: "场景预设与词典", exact: true }).click();
   const scope = page.getByRole("region", { name: "场景预设草稿管理" });
   await expect(scope.getByRole("heading", { name: "场景预设草稿" })).toBeVisible();
   return { page, scope, context };

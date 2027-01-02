@@ -165,6 +165,7 @@ try {
     await read();
   };
   await page.goto(origin);
+  await page.getByRole("button", { name: "任务队列与恢复", exact: true }).click();
   await expect(button("读取任务列表")).toBeVisible();
   assert.equal(requests, 0);
   assertOnlySameVersionRequests(identityUrls);
@@ -290,6 +291,7 @@ try {
     });
   });
   await deniedPage.goto(origin);
+  await deniedPage.getByRole("button", { name: "任务队列与恢复", exact: true }).click();
   await expect(deniedPage.getByTestId("task-recovery-state")).toContainText("已阻止取消与事件推进");
   await deniedPage.close();
   let mobileOverflow = false;

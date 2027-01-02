@@ -34,7 +34,7 @@ const applications = [
     name: "admin",
     origin: deployedOrigins.admin,
     mixedOrigin: mixedOrigins.admin,
-    heading: "运行事实管理",
+    heading: "平台运行总览与拓扑",
   },
   {
     name: "workbench",

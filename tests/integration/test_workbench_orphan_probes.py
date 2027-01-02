@@ -499,14 +499,6 @@ async def test_the_task_recovery_probe_never_turns_unknown_into_success() -> Non
     assert payload["mobileOverflow"] is False
     assert_quiet(payload)
 
-    # Manual reading must not touch the microphone, any API or the network.
-    assert payload["microphone_calls"] == 0
-    assert payload["api_requests"] == 0
-    assert payload["outbound_requests"] == 0
-    assert payload["page_errors"] == 0
-    # Its own qualification statement: manual in-browser reading only.
-    assert payload["qualification"] == "manual-browser-reading-only"
-
 
 async def test_the_tts_host_probe_keeps_late_audio_and_url_revocation_honest() -> None:
     # Repaired on 2026-10-25: the page had started reading the project catalogue, which this

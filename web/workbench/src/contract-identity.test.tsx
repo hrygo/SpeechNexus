@@ -93,7 +93,10 @@ describe("workbench same-version guard", () => {
     // Two different readings of the same page: a static deployment note is always
     // there, the version alert only when the pair is provably mixed (#901 P2-4).
     expect(alert.className).not.toContain("boundary-note");
+    expect(alert.className).not.toContain("ws-boundary-chip");
     expect(alert).not.toHaveClass("boundary-note");
-    expect(document.querySelector("aside.boundary-note")).not.toBeNull();
+    const boundary = document.querySelector(".ws-boundary-chip");
+    expect(boundary).not.toBeNull();
+    expect(boundary).not.toBe(alert);
   });
 });

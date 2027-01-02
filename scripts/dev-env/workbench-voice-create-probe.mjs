@@ -220,7 +220,7 @@ try {
   page.on("pageerror", (e) => errors.push(String(e)));
   const open = async () => {
     await page.goto(origin);
-    await page.getByRole("button", { name: "音色创作", exact: true }).click();
+    await page.getByRole("button", { name: "音色设计", exact: true }).click();
     await expect(page.getByRole("heading", { name: "音色创作任务" })).toBeVisible();
   };
   await open();
@@ -288,7 +288,7 @@ try {
   await page.screenshot({ path: resolve(output, "voice-360.png"), fullPage: true });
   const quota = await context.newPage();
   await quota.goto(origin);
-  await quota.getByRole("button", { name: "音色创作", exact: true }).click();
+  await quota.getByRole("button", { name: "音色设计", exact: true }).click();
   await quota.evaluate(() => {
     const old = Storage.prototype.setItem;
     Storage.prototype.setItem = function (k, v) {
@@ -308,7 +308,7 @@ try {
   const corrected = await context.newPage();
   corrected.on("pageerror", (e) => errors.push(String(e)));
   await corrected.goto(origin);
-  await corrected.getByRole("button", { name: "音色创作", exact: true }).click();
+  await corrected.getByRole("button", { name: "音色设计", exact: true }).click();
   for (const [name, value] of [
     ["工作空间编号", "ws-default"],
     ["创作模型编号", "unsupported-model"],
@@ -329,7 +329,7 @@ try {
   recovery.on("pageerror", (e) => errors.push(String(e)));
   const openRecovery = async () => {
     await recovery.goto(origin);
-    await recovery.getByRole("button", { name: "音色创作", exact: true }).click();
+    await recovery.getByRole("button", { name: "音色设计", exact: true }).click();
   };
   await openRecovery();
   for (const [name, value] of [

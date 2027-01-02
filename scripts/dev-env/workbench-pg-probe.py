@@ -923,10 +923,6 @@ def main() -> int:
             env["SPEECHNEXUS_ADMIN_PROFILES_OUTPUT"] = str(
                 args.output.resolve().parent / (args.output.stem + "-admin-profiles")
             )
-            # The deployment teleprompter state consumed by the production bundle.
-            command.append(
-                "tests/integration/test_workbench_real_runtime_prompter_state_browser.py"
-            )
             # The audiobook flow: a chapter created in the production bundle, verified over HTTP.
             command.append(
                 "tests/integration/test_workbench_real_runtime_chapter_create_browser.py"

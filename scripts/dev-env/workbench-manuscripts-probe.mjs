@@ -466,6 +466,7 @@ try {
   });
   const asrPage = await asrContext.newPage();
   await asrPage.goto(origin);
+  await asrPage.getByRole("button", { name: "文件转写", exact: true }).click();
   await asrPage.getByRole("button", { name: "读取原状态", exact: true }).click();
   await asrPage.getByRole("button", { name: "导入到项目稿件", exact: true }).click();
   await asrPage.getByRole("button", { name: "合成项目", exact: true }).click();

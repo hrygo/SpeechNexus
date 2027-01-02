@@ -40,7 +40,7 @@ const applications = [
     name: "workbench",
     origin: deployedOrigins.workbench,
     mixedOrigin: mixedOrigins.workbench,
-    heading: "语音任务集中完成",
+    heading: "创作总览与项目作品库",
   },
 ];
 

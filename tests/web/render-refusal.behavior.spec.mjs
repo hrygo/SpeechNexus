@@ -12,7 +12,7 @@ import { lockToPreview, expectNetworkLocked } from "./network-lock.mjs";
  * re-sends through the real client and the real bundle, and that the next-step copy is
  * actually laid out on screen rather than merely present in the DOM. This file drives
  * the production preview bundle of the workbench, so every string it asserts is the
- * product copy from `web/workbench/src/books/`, and every request it counts is built by
+ * product copy from `web/workbench/src/dubbing/`, and every request it counts is built by
  * the real `WorkbenchClient` (`web/workbench/src/manuscripts/workbench-client.ts`).
  *
  * The HTTP boundary is the only thing replaced: `page.route` answers the workbench API
@@ -187,10 +187,11 @@ async function installBackend(page) {
   return { calls, plan };
 }
 
-/** Four real clicks to the panel: nav → book list → chapter list. */
+/** Five real clicks to the panel: nav → reconciliation tab → collection list → chapter list. */
 async function openRenderUnits(page) {
   await page.goto(`${workbench}/`);
-  await page.getByRole("button", { name: "有声书导出" }).click();
+  await page.getByRole("button", { name: "配音台", exact: true }).click();
+  await page.getByRole("tab", { name: "渲染单元与导出对账", exact: true }).click();
   await expect(page.getByRole("heading", { name: "有声书与导出" })).toBeVisible();
   await page
     .getByRole("list", { name: "书目列表" })

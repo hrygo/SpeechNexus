@@ -1,8 +1,8 @@
 import { render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AssistantHost } from "../assistant/AssistantHost";
-import { BookExportPanel } from "../books/BookExportPanel";
-import { RenderUnitPanel } from "../books/RenderUnitPanel";
+import { BookExportPanel } from "../dubbing/BookExportPanel";
+import { RenderUnitPanel } from "../dubbing/RenderUnitPanel";
 import { WorkbenchClient, parse } from "../manuscripts/workbench-client";
 import type { RecordedRefusal } from "./command-journal";
 

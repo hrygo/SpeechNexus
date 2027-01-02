@@ -8,7 +8,7 @@ import {
   type Contracts,
   parse,
 } from "../manuscripts/workbench-client";
-import { BooksHost } from "./BooksHost";
+import { DubbingUnitsVerifyHost } from "./DubbingUnitsVerifyHost";
 
 function example(operation: string) {
   return structuredClone(
@@ -94,7 +94,7 @@ function setup(
   );
   render(
     <StrictMode>
-      <BooksHost client={client} storage={storage} />
+      <DubbingUnitsVerifyHost client={client} storage={storage} />
     </StrictMode>,
   );
   return { client, projects, projectList, read, create, list, chapters, units, data };

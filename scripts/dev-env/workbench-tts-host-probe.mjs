@@ -294,7 +294,10 @@ try {
   const main = await context(),
     page = await main.newPage();
   const button = (name) => page.getByRole("button", { name, exact: true });
-  const choose = (p) => p.getByRole("button", { name: "文本配音", exact: true }).click();
+  const choose = async (p) => {
+    await p.getByRole("button", { name: "配音台", exact: true }).click();
+    await p.getByRole("tab", { name: "文本配音", exact: true }).click();
+  };
   async function fill(p) {
     for (const [label, value] of [
       ["配音模型", "tts-quality"],
@@ -319,6 +322,7 @@ try {
   }
   const raw = () => page.evaluate((name) => sessionStorage.getItem(name), key);
   await page.goto(origin);
+  await page.getByRole("button", { name: "文件转写", exact: true }).click();
   await expect(page.getByLabel("音频文件")).toBeVisible();
   assert.equal(requests, 0);
   assertOnlySameVersionRequests(identityUrls);

@@ -253,6 +253,7 @@ export function FileAsrPage({ workbench, onImportTranscript, onAuditionTrack }: 
 
         <div
           className="wb-word-flow"
+          role="group"
           aria-label="词级校对正文流"
           onKeyDown={(event) => {
             if (event.key.toLowerCase() === "e" && !editingWord) {

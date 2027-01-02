@@ -128,3 +128,50 @@ test("new gradient text is measured without a selector exemption", async ({ page
   const result = await scan(page, info);
   expect(result.raster.some((r) => r.target === "#unreviewed-gradient")).toBe(true);
 });
+
+const ENTERPRISE_ROUTES = [
+  {
+    app: "admin",
+    port: 4173,
+    views: ["overview", "observability", "models", "workspaces", "profiles", "tasks"],
+  },
+  {
+    app: "workbench",
+    port: 4174,
+    views: [
+      "overview",
+      "asr",
+      "tts",
+      "voice-design",
+      "voice-clone",
+      "voices",
+      "realtime",
+      "meetings",
+      "assistant",
+    ],
+  },
+];
+
+for (const surface of ENTERPRISE_ROUTES) {
+  for (const theme of ["light", "dark"]) {
+    for (const width of [1440, 1024]) {
+      test(`${surface.app} 15-screen matrix (${surface.views.length} views) ${theme} ${width}px: zero WCAG violations and zero horizontal overflow`, async ({
+        page,
+      }, info) => {
+        await page.setViewportSize({ width, height: 960 });
+        await page.emulateMedia({ colorScheme: theme });
+        for (const view of surface.views) {
+          const query = view === "overview" ? "" : `/?view=${view}`;
+          await page.goto(`http://127.0.0.1:${surface.port}${query}`);
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+          await expect(page.locator(".wb-lazy-fallback")).toHaveCount(0);
+          await scan(page, info);
+          expect(
+            await page.evaluate(() => document.documentElement.scrollWidth),
+            `${surface.app} ?view=${view} (${theme} ${width}px) must not overflow horizontally`,
+          ).toBeLessThanOrEqual(width);
+        }
+      });
+    }
+  }
+}

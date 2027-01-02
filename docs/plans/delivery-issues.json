@@ -1213,7 +1213,7 @@
         "docs/architecture/technical-blueprint.md",
         "docs/architecture/data-deletion.md"
       ],
-      "implementation": "工作台 App 挂载 DeletionHost；工厂有清理身份时在 HTTP 服务前重放账本并启动 sweeper，但部分后台任务在重放前已创建，尚无统一启动屏障。",
+      "implementation": "工作台升级至三栏 WorkstationShell（#1402），独立删除一级页收敛为右侧检查器内的 DeletionPreflightDrawer + DeletionPreflightPanel，完整保留版本/摘要固定预检与账本恢复；工厂有清理身份时在 HTTP 服务前重放账本并启动 sweeper，但部分后台任务在重放前已创建，尚无统一启动屏障。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "gap": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
@@ -1581,7 +1581,7 @@
         "docs/architecture/technical-blueprint.md",
         "docs/components/workbench-export-integrity.md"
       ],
-      "implementation": "工作台 App 挂载 MeetingHost；宿主持有恢复会话并提供纪要动作，工厂装配 PostgreSQL 会议服务。",
+      "implementation": "工作台升级至三栏 WorkstationShell，Screen 15（RealtimeCaptionPage）与 Screen 16（MeetingAssistantPage）落地会中速记（bookmarks）、离线说话人占比、议题章节轴、可勾选待办与原声波形跳转，并完整托管 MeetingHost 会话恢复；工厂装配 PostgreSQL 会议服务。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "gap": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
@@ -1612,7 +1612,7 @@
         "docs/architecture/technical-blueprint.md",
         "docs/components/workbench-export-integrity.md"
       ],
-      "implementation": "工作台 App 挂载 TeleprompterPanel；面板接同源工作台客户端和持久提词状态，工厂能力仅声明手动阅读。",
+      "implementation": "按企业级产品范围收敛（#1402），前端一级导航已退役独立提词页（TeleprompterPanel），后端提词持久化路由保留兼容声明。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "gap": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
@@ -1669,7 +1669,7 @@
         "docs/architecture/technical-blueprint.md",
         "docs/components/workbench-export-integrity.md"
       ],
-      "implementation": "工作台 App 挂载 AssistantHost；宿主消费 WorkbenchClient，工厂装配 PostgreSQL turn 和部署配置 LLM。",
+      "implementation": "工作台 Screen 17（IntranetAssistantPage）落地严格内网隔离横幅、限定本部署三类知识源的双源溯源问答、VAD 打断（Barge-in）与一键转交配音台（handoffAssistantTurnToDubbing），并完整托管 AssistantHost；工厂装配 PostgreSQL turn 和部署配置 LLM。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "gap": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
@@ -1700,9 +1700,9 @@
         "docs/architecture/technical-blueprint.md",
         "docs/components/workbench-export-integrity.md"
       ],
-      "implementation": "工作台 App 挂载 BooksHost；工厂装配 PostgreSQL 书籍/单元及按客户端配置的 Speech Job。生成页面与生产路由使用 v2；契约中的 v1 生成操作未接入。 单元文本的两个上限已在契约中分别声明（#704/#705，PR #737）：共享定义 `RenderUnitText` 的 `maxLength: 200000` 是单元源容量，与 `render_units` 表的 CHECK `length(text) <= 200000` 同源；一次派发的内联正文上界是 `MAX_SPEECH_TEXT_CHARS`（4096）。派发把整段单元文本内联进一个公共 Job 请求体，超界在适配器的 `parse(\"JobCreateRequest\", ...)` 处被契约校验拒绝并投影为 422 `render_submission_rejected`，不创建 Job、不截断。单元编辑器同时展示两个上限并按 Unicode 码点计数（`render-unit-bounds.ts` 的 `renderUnitLength`，两个常量镜像生成的契约 bundle），422 时按本地已知的 4096 指名「超过一次派发上限」并给出切分动作（#745，PR #746）；字数提示只作 `aria-describedby` 描述、不取可访问名，避免 `getByLabel` 子串匹配把控件解析成两个元素（#753 的主干红，PR #756 恢复）。",
+      "implementation": "工作台前端已移除独立有声书页并升级为 Screen 11 配音台（DubbingStudioPage，含两层扁平分段积木卡与 DubbingUnitsVerifyHost / RenderUnitPanel 渲染单元对账，#1402）；工厂装配 PostgreSQL 书籍/单元及按客户端配置的 Speech Job。生成页面与生产路由使用 v2；契约中的 v1 生成操作未接入。 单元文本的两个上限已在契约中分别声明（#704/#705，PR #737）：共享定义 `RenderUnitText` 的 `maxLength: 200000` 是单元源容量，与 `render_units` 表的 CHECK `length(text) <= 200000` 同源；一次派发的内联正文上界是 `MAX_SPEECH_TEXT_CHARS`（4096）。派发把整段单元文本内联进一个公共 Job 请求体，超界在适配器的 `parse(\"JobCreateRequest\", ...)` 处被契约校验拒绝并投影为 422 `render_submission_rejected`，不创建 Job、不截断。单元编辑器同时展示两个上限并按 Unicode 码点计数（`render-unit-bounds.ts` 的 `renderUnitLength`，两个常量镜像生成的契约 bundle），422 时按本地已知的 4096 指名「超过一次派发上限」并给出切分动作（#745，PR #746）；字数提示只作 `aria-describedby` 描述、不取可访问名，避免 `getByLabel` 子串匹配把控件解析成两个元素（#753 的主干红，PR #756 恢复）。",
       "integration": "上述页面与服务按源码静态装配；依赖配置、真实服务链路和运行结果本轮未验证。 渲染派发经 `PublicSpeechRenderJobs`（`backend/src/speechnexus_backend/workbench/infrastructure/public_speech_render_jobs.py`）提交公共 Job：上游 422 的六类 `error.code`、409 族与 401/403/415 全部折成无原因的 `RenderSubmissionRejectedError`/`RenderSubmissionConflictError`，429 落入 `RenderSubmissionUnknownError`，上游原因与 `Retry-After` 均被丢弃（#750/#754/#755）；PR #752 正在补上游原因保留。",
-      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。2026-11-14 增量核验：`tests/contract/test_render_unit_text_bound.py` 钉住「所有 `RenderUnit*.text` 站点共享同一 200000 声明」「契约容量与 `render_units` CHECK 同值」「契约描述写明 4096 派发上界与已注册的 `generateRenderUnitV2`」；`tests/contract/test_tts_text_bound_consistency.py` 实跑断言同步与异步入口同界（同步 400 `invalid_request` + `param: input`，异步 422 `unsupported_parameter`）；`web/workbench/src/books/render-unit-bounds.test.ts` 把两个常量钉到生成契约 bundle，`RenderUnitPanel.test.tsx` 覆盖码点计数、2049 个星形平面字符不误判超界、非文本 422 显示泛指，以及每个表单标签在 `exact: false`/`exact: true` 下只命中一个元素。主干 `26fd8b39` 的 push CI 全绿（含 Integration 4/5 与 Web 作业）。这些用例只证明契约校验与组件行为，未在真实浏览器或真实后端派发。",
+      "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。2026-11-14 增量核验：`tests/contract/test_render_unit_text_bound.py` 钉住「所有 `RenderUnit*.text` 站点共享同一 200000 声明」「契约容量与 `render_units` CHECK 同值」「契约描述写明 4096 派发上界与已注册的 `generateRenderUnitV2`」；`tests/contract/test_tts_text_bound_consistency.py` 实跑断言同步与异步入口同界（同步 400 `invalid_request` + `param: input`，异步 422 `unsupported_parameter`）；`web/workbench/src/dubbing/render-unit-bounds.test.ts` 把两个常量钉到生成契约 bundle，`RenderUnitPanel.test.tsx` 覆盖码点计数、2049 个星形平面字符不误判超界、非文本 422 显示泛指，以及每个表单标签在 `exact: false`/`exact: true` 下只命中一个元素。主干 `26fd8b39` 的 push CI 全绿（含 Integration 4/5 与 Web 作业）。这些用例只证明契约校验与组件行为，未在真实浏览器或真实后端派发。",
       "gap": "真实服务链路与目标部署未验；渲染派发的拒绝分类仍丢失上游可区分原因（#750，PR #752 在审）、429 被报成结果未知（#754）、409 族与 401/403/415 折叠成同一无原因码（#755）；单元编辑器对超界原因的指认仍是本地码点判断而非服务端原因位（随 #750 收口）。",
       "evidence": [
         {
@@ -1741,7 +1741,7 @@
         "docs/architecture/technical-blueprint.md",
         "docs/components/workbench-export-integrity.md"
       ],
-      "implementation": "工作台 App 挂载 BooksHost；工厂装配导出台账和媒体验证器，默认无 producer 且周期关闭，队列不派发。",
+      "implementation": "工作台前端已移除独立有声书页，升级为 Screen 11 配音台（DubbingStudioPage，支持分段配音 WAV/MP3/M4A 导出任务、毫秒级 SRT 字幕导出及 BookExportPanel 对账，#1402）；工厂装配导出台账和媒体验证器，默认无 producer 且周期关闭，队列不派发。",
       "integration": "导出事件流尚未在工作台路由和正式页面接线；其他页面与服务按源码静态装配，依赖配置、真实服务链路和运行结果本轮未验证。",
       "verification": "本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",
       "gap": "导出事件流尚未在工作台路由和正式页面接线；其他页面与服务按源码静态装配，依赖配置、真实服务链路和运行结果本轮未验证。 本项完整 AC 待验收；当前 CI 不代表真实服务、设备或目标部署资格。",

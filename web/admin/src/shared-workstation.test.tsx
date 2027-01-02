@@ -282,7 +282,7 @@ describe("Shared Acoustic Primitives (03, 04, 05, 08)", () => {
         onTogglePlay={onTogglePlay}
       />,
     );
-    const playBtn = screen.getByRole<HTMLButtonElement>("button", { name: "开始播放" });
+    const playBtn = screen.getByRole<HTMLButtonElement>("button", { name: /开始播放/ });
     expect(playBtn).toBeDisabled();
     playBtn.disabled = false;
     fireEvent.click(playBtn);

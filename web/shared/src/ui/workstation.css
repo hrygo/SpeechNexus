@@ -933,7 +933,7 @@
 
 .ws-waveform-trim-readout {
   margin-left: auto;
-  color: var(--nexus-color-voice-text);
+  color: var(--warning);
 }
 
 .ws-waveform-track {
@@ -1145,15 +1145,27 @@
 }
 
 .ws-pause-gap[data-split="true"] {
-  background: var(--nexus-voice-bg);
-  color: var(--nexus-color-voice-text);
-  border: 1px solid var(--nexus-voice-border);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
 }
 
 /* ==========================================================================
-   Responsive Collapse (< 1280px Inspector Drawer, < 1024px Icon Rail)
+   Responsive Collapse (1024-1279px Compact Rail, < 1024px Icon Rail & Drawer)
    ========================================================================== */
-@media (max-width: 1279px) {
+@media (max-width: 1279px) and (min-width: 1024px) {
+  .ws-sidebar {
+    flex-basis: 200px;
+    width: 200px;
+  }
+
+  .ws-inspector {
+    flex-basis: 280px;
+    width: 280px;
+  }
+}
+
+@media (max-width: 1023px) and (min-width: 641px) {
   .ws-inspector {
     position: fixed;
     top: 56px;

@@ -363,7 +363,7 @@ try {
     await expect(p.getByLabel("校对草稿")).toBeEnabled();
   }
   await open(page);
-  await expect(page.getByLabel("部署数据边界")).toContainText("共享");
+  await expect(page.locator(".ws-boundary-chip")).toContainText("共享");
   await button("更多项目").click();
   await expect(button("第二个合成项目")).toBeVisible();
   await page.getByLabel("校对草稿").fill("合成校对 e\u0301😀\n ");

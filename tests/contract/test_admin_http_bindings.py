@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
@@ -138,7 +138,18 @@ def test_only_selected_operations_are_closed_without_changing_source_defaults() 
     assert len(contract()["paths"]) == 17
 
 
-_SUCCESS_RESPONSE_SCHEMA: dict[str, Any] = {
+_AdminSuccessSchema = Literal[
+    "WorkspaceList",
+    "Workspace",
+    "ClusterTopologySnapshot",
+    "ObservabilitySummary",
+    "ObservabilityTimeseries",
+    "ModelTierComboList",
+    "WorkspaceUsageSummary",
+    "AdminJobsFunnel",
+]
+
+_SUCCESS_RESPONSE_SCHEMA: dict[str, _AdminSuccessSchema] = {
     "listWorkspaces": "WorkspaceList",
     "getWorkspace": "Workspace",
     "createWorkspace": "Workspace",
@@ -165,7 +176,7 @@ def test_python_transport_preserves_shared_examples(example: dict[str, Any]) -> 
     if example["valid"]:
         assert check() is value
         if example["kind"] == "response":
-            name = (
+            name: Literal["ErrorResponse"] | _AdminSuccessSchema = (
                 "ErrorResponse"
                 if example["status"] >= 400
                 else _SUCCESS_RESPONSE_SCHEMA[example["operation"]]

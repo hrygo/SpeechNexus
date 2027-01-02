@@ -144,10 +144,7 @@ class Settings(BaseSettings):
     resource_pool_read_concurrency: int = Field(default=2, ge=1, le=4)
     resource_pool_read_timeout_seconds: float = Field(default=3, gt=0, le=30)
 
-    admin_observability_reader_database_url: SecretStr | None = Field(default=None, min_length=1)
-    admin_observability_read_concurrency: int = Field(default=2, ge=1, le=4)
     admin_observability_read_timeout_seconds: float = Field(default=3, gt=0, le=30)
-    telemetry_writer_database_url: SecretStr | None = Field(default=None, min_length=1)
 
     binding_list_reader_database_url: SecretStr | None = Field(default=None, min_length=1)
     binding_list_read_concurrency: int = Field(default=2, ge=1, le=4)

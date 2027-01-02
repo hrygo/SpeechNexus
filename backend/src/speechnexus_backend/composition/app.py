@@ -23,9 +23,6 @@ from speechnexus_backend.composition.realtime_session_runtime import (
     realtime_sessions_enabled,
     require_realtime_api_role,
 )
-from speechnexus_backend.runtimes.admin_observability_runtime import (
-    AdminObservabilityRuntime,
-)
 from speechnexus_backend.runtimes.artifact_runtime import ArtifactRuntime
 from speechnexus_backend.runtimes.asset_runtime import AssetRuntime, _select_asset_inspector
 from speechnexus_backend.runtimes.audit_reader_runtime import AuditReaderRuntime
@@ -827,7 +824,6 @@ def create_app(
 
     mux_admin_observability: AdminObservabilityService | None = None
     mux_telemetry_sink: TelemetryRollupSink | None = None
-    admin_observability_runtime: AdminObservabilityRuntime | None = None
     if is_mux:
         assert active_mux_pools is not None
         if admin_observability is None:
@@ -844,22 +840,13 @@ def create_app(
             mux_telemetry_sink = PostgresTelemetryRollupWriter(
                 active_mux_pools.write_pool("sn_telemetry_writer")
             )
-    else:
-        admin_observability_runtime = (
-            AdminObservabilityRuntime(resolved_settings)
-            if admin_observability is None
-            and resolved_settings.admin_observability_reader_database_url is not None
-            else None
-        )
 
     def get_admin_observability() -> AdminObservabilityService | None:
         if admin_observability is not None:
             return admin_observability
         if is_mux:
             return mux_admin_observability
-        return (
-            admin_observability_runtime.service if admin_observability_runtime is not None else None
-        )
+        return None
 
     def get_telemetry_sink() -> TelemetryRollupSink | None:
         if telemetry_sink is not None:
@@ -1540,9 +1527,6 @@ def create_app(
             if resource_pool_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, resource_pool_runtime.close)
                 await run_in_threadpool(resource_pool_runtime.open)
-            if admin_observability_runtime is not None:
-                resources.push_async_callback(run_in_threadpool, admin_observability_runtime.close)
-                await run_in_threadpool(admin_observability_runtime.start)
             if binding_list_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, binding_list_runtime.close)
                 await run_in_threadpool(binding_list_runtime.open)

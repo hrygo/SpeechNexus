@@ -36,9 +36,7 @@ for (const example of examples) {
       assert.equal(check(), value);
       if (example.kind === "response") {
         const name =
-          example.status >= 400
-            ? "ErrorResponse"
-            : SUCCESS_RESPONSE_SCHEMA[example.operation];
+          example.status >= 400 ? "ErrorResponse" : SUCCESS_RESPONSE_SCHEMA[example.operation];
         assert.equal(parse(name, value.body), value.body);
       }
     } else {

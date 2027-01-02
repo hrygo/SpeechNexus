@@ -1,0 +1,1181 @@
+/**
+ * SpeechNexus 3-Column Enterprise Workstation Shell & High-Visualization
+ * Shared Primitives Stylesheet.
+ *
+ * Strictly consumes registered tokens from styles.css (zero hardcoded colors,
+ * zero unregistered custom properties).
+ */
+
+/* ==========================================================================
+   Utility & Cross-Platform ASCII Physical Keycap (<Kbd>)
+   ========================================================================== */
+.ws-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ws-kbd-group {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+}
+
+.ws-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  padding: 1px 5px;
+  color: var(--muted);
+  background: var(--surface-recessed);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nexus-radius-xs);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ==========================================================================
+   WorkstationShell: 3-Column Desktop Layout (1440x1024 Reference)
+   ========================================================================== */
+.workstation-shell {
+  width: 100%;
+  max-width: 100%;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--ink);
+}
+
+.ws-masthead {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-3);
+  min-height: 56px;
+  padding: var(--nexus-space-2) var(--nexus-space-4);
+  background: var(--surface-strong);
+  border-bottom: 1px solid var(--line);
+}
+
+.ws-masthead-left,
+.ws-masthead-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.ws-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.ws-brand-text {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--nexus-space-1);
+  font-size: var(--nexus-text-base);
+}
+
+.ws-brand-cn {
+  color: var(--muted);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+}
+
+.ws-surface-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+  padding: 3px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-full);
+}
+
+.ws-surface-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--nexus-space-1) var(--nexus-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--nexus-radius-full);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ws-surface-pill[aria-current="page"] {
+  background: var(--surface-strong);
+  color: var(--accent-text);
+  border-color: var(--line);
+  box-shadow: var(--shadow-sm);
+}
+
+.ws-boundary-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--nexus-space-1) var(--nexus-space-2);
+  color: var(--warning);
+  background: var(--warning-soft);
+  border: 1px solid var(--warning-border);
+  border-radius: var(--nexus-radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ws-search-landmark {
+  display: inline-flex;
+}
+
+.ws-search-trigger,
+.ws-toolbar-btn,
+.ws-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-1) var(--nexus-space-3);
+  color: var(--ink);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ws-icon-btn {
+  padding: var(--nexus-space-1) var(--nexus-space-2);
+}
+
+.ws-search-trigger:hover,
+.ws-toolbar-btn:hover,
+.ws-icon-btn:hover {
+  background: var(--surface);
+  border-color: var(--line-strong);
+}
+
+.ws-alert-slot {
+  padding: 0 var(--nexus-space-4);
+}
+
+.ws-body {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  align-items: stretch;
+}
+
+/* Left Sidebar (224px expanded, 56px collapsed) */
+.ws-sidebar {
+  flex: 0 0 224px;
+  width: 224px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--surface-strong);
+  border-right: 1px solid var(--line);
+  padding: var(--nexus-space-3) var(--nexus-space-2);
+  gap: var(--nexus-space-4);
+}
+
+.ws-sidebar[data-collapsed="true"] {
+  flex-basis: 56px;
+  width: 56px;
+  align-items: center;
+}
+
+.ws-nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+  width: 100%;
+}
+
+.ws-nav-group-title {
+  padding: 0 var(--nexus-space-2) var(--nexus-space-1);
+  color: var(--muted-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.ws-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-nav-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-2) var(--nexus-space-3);
+  border: 1px solid transparent;
+  border-left: 3px solid transparent;
+  border-radius: var(--nexus-radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--nexus-text-sm);
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ws-nav-item:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.ws-nav-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-nav-item[aria-current="page"][data-accent="structural"] {
+  background: var(--nexus-soft-chip);
+  color: var(--nexus-primary);
+  border-left-color: var(--nexus-primary);
+}
+
+.ws-nav-item[aria-current="page"][data-accent="voice"] {
+  background: var(--nexus-voice-bg);
+  color: var(--nexus-color-voice-text);
+  border-left-color: var(--nexus-voice);
+}
+
+.ws-nav-label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-nav-badge,
+.ws-nav-state {
+  padding: 1px 6px;
+  border-radius: var(--nexus-radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+  background: var(--surface-recessed);
+  color: var(--muted);
+}
+
+.ws-sidebar-footer {
+  width: 100%;
+  padding-top: var(--nexus-space-2);
+  border-top: 1px solid var(--line-subtle);
+}
+
+/* Shared Component 12: SidebarStatusCard */
+.ws-sidebar-status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-1);
+  padding: var(--nexus-space-2) var(--nexus-space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+}
+
+.ws-sidebar-status-row,
+.ws-sidebar-status-subrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.ws-sidebar-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--nexus-radius-full);
+  flex: 0 0 auto;
+  background: var(--muted-subtle);
+}
+
+.ws-sidebar-status-dot[data-health="ready"] {
+  background: var(--metric-healthy);
+}
+
+.ws-sidebar-status-dot[data-health="degraded"] {
+  background: var(--metric-busy);
+}
+
+.ws-sidebar-status-dot[data-health="unknown"] {
+  background: transparent;
+  border: 2px solid var(--muted-subtle);
+}
+
+.ws-sidebar-status-title {
+  flex: 1 1 auto;
+  font-size: var(--nexus-text-xs);
+  color: var(--ink);
+}
+
+.ws-sidebar-status-badge {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-text);
+}
+
+.ws-sidebar-status-detail {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* Center Stage (Natural Content Flow) */
+.ws-stage {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--nexus-space-5) var(--nexus-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+}
+
+.ws-stage-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--nexus-space-3);
+}
+
+.ws-stage-title {
+  margin: 0;
+  font-size: var(--nexus-text-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ink);
+}
+
+.ws-stage-subtitle {
+  margin: var(--nexus-space-1) 0 0;
+  font-size: var(--nexus-text-sm);
+  color: var(--muted);
+}
+
+.ws-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.ws-stage-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+}
+
+/* Right Inspector (320px desktop, overlay drawer < 1280px) */
+.ws-inspector {
+  flex: 0 0 320px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-strong);
+  border-left: 1px solid var(--line);
+}
+
+.ws-inspector-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--nexus-space-3) var(--nexus-space-4);
+  border-bottom: 1px solid var(--line-subtle);
+}
+
+.ws-inspector-title {
+  margin: 0;
+  font-size: var(--nexus-text-base);
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ws-inspector-body {
+  padding: var(--nexus-space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-4);
+}
+
+/* Bottom Transport Dock (48px) */
+.ws-transport-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 25;
+  min-height: 48px;
+  padding: var(--nexus-space-2) var(--nexus-space-4);
+  background: var(--surface-strong);
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: var(--nexus-space-4);
+}
+
+/* ==========================================================================
+   CommandPalette (Ctrl K)
+   ========================================================================== */
+.ws-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 12vh;
+  background: color-mix(in srgb, var(--ink) 38%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.ws-cmd-dialog {
+  width: min(560px, calc(100% - var(--nexus-space-6)));
+  background: var(--surface-strong);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--nexus-radius-md);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+
+.ws-cmd-header {
+  display: flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+.ws-cmd-input {
+  flex: 1 1 auto;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--nexus-text-base);
+}
+
+.ws-cmd-list {
+  max-height: 360px;
+  overflow-y: auto;
+  padding: var(--nexus-space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.ws-cmd-group-label {
+  padding: var(--nexus-space-1) var(--nexus-space-2);
+  color: var(--muted-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+}
+
+.ws-cmd-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-2) var(--nexus-space-3);
+  border: 1px solid transparent;
+  border-radius: var(--nexus-radius-sm);
+  background: transparent;
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-cmd-item[data-active="true"]:not(:disabled) {
+  background: var(--surface);
+  border-color: var(--line);
+}
+
+.ws-cmd-item:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ws-cmd-item-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ws-cmd-item-title {
+  font-size: var(--nexus-text-sm);
+  font-weight: 600;
+}
+
+.ws-cmd-item-sub,
+.ws-cmd-item-reason {
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-cmd-empty {
+  margin: 0;
+  padding: var(--nexus-space-5);
+  text-align: center;
+  color: var(--muted);
+  font-size: var(--nexus-text-sm);
+}
+
+/* ==========================================================================
+   Shared Component 01: EnterpriseMetricCard
+   ========================================================================== */
+.ws-metric-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-metric-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.ws-metric-title {
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ws-metric-trend,
+.ws-metric-state {
+  padding: 1px 8px;
+  border-radius: var(--nexus-radius-full);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  background: var(--surface);
+  color: var(--muted);
+}
+
+.ws-metric-trend[data-severity="healthy"] {
+  background: var(--nexus-green-bg);
+  color: var(--nexus-green);
+}
+
+.ws-metric-trend[data-severity="warning"] {
+  background: var(--warning-soft);
+  color: var(--warning);
+}
+
+.ws-metric-trend[data-severity="critical"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ws-metric-value-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--nexus-space-1);
+}
+
+.ws-metric-value {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-2xl);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  line-height: 1.15;
+}
+
+.ws-metric-unit {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-metric-empty {
+  display: flex;
+  align-items: baseline;
+  gap: var(--nexus-space-2);
+  color: var(--muted);
+}
+
+.ws-metric-empty-dash {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xl);
+}
+
+.ws-metric-empty-text {
+  font-size: var(--nexus-text-xs);
+}
+
+.ws-metric-spark {
+  width: 100%;
+  height: 32px;
+  display: block;
+}
+
+.ws-metric-baseline {
+  height: 2px;
+  width: 100%;
+  background: var(--line-subtle);
+  border-radius: var(--nexus-radius-full);
+}
+
+.ws-metric-slo {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  color: var(--muted-subtle);
+}
+
+/* ==========================================================================
+   Shared Component 02: VRAMBudgetGauge
+   ========================================================================== */
+.ws-vram-gauge {
+  display: flex;
+  align-items: center;
+  gap: var(--nexus-space-4);
+  padding: var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-vram-ring-wrap {
+  position: relative;
+  width: 80px;
+  height: 80px;
+  flex: 0 0 80px;
+}
+
+.ws-vram-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-vram-center strong {
+  font-size: var(--nexus-text-base);
+  color: var(--ink);
+}
+
+.ws-vram-center span {
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-vram-details {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+}
+
+.ws-vram-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.ws-vram-label {
+  font-size: var(--nexus-text-sm);
+  color: var(--ink);
+}
+
+.ws-vram-drain-badge {
+  padding: 1px 8px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--warning-soft);
+  color: var(--warning);
+  border: 1px solid var(--warning-border);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+}
+
+.ws-vram-scale {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--nexus-space-2);
+  margin: 0;
+}
+
+.ws-vram-scale dt {
+  font-size: var(--nexus-text-xs);
+  color: var(--muted-subtle);
+}
+
+.ws-vram-scale dd {
+  margin: 2px 0 0;
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+
+.ws-vram-scale dd[data-unobserved="true"] {
+  color: var(--muted);
+}
+
+.ws-vram-note {
+  margin: 0;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Shared Component 11: AvailabilityHeatStrip
+   ========================================================================== */
+.ws-heat-strip {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-heat-header,
+.ws-heat-slo-meta,
+.ws-heat-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-3);
+}
+
+.ws-heat-budget-value {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--nexus-green);
+}
+
+.ws-heat-budget-value[data-severity="warning"] {
+  color: var(--warning);
+}
+
+.ws-heat-budget-value[data-severity="critical"] {
+  color: var(--danger);
+}
+
+.ws-heat-budget-value[data-severity="missing"] {
+  color: var(--muted);
+}
+
+.ws-heat-legend-item {
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-heat-budget-track {
+  height: 8px;
+  width: 100%;
+  background: var(--surface-recessed);
+  border-radius: var(--nexus-radius-full);
+  overflow: hidden;
+}
+
+.ws-heat-budget-fill {
+  height: 100%;
+  background: var(--metric-healthy);
+  border-radius: var(--nexus-radius-full);
+}
+
+.ws-heat-budget-fill[data-severity="warning"] {
+  background: var(--metric-busy);
+}
+
+.ws-heat-budget-fill[data-severity="critical"] {
+  background: var(--metric-danger);
+}
+
+.ws-heat-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  height: 44px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(4px, 1fr);
+  gap: 3px;
+  align-items: end;
+}
+
+.ws-heat-day {
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+}
+
+.ws-heat-day-bar {
+  width: 100%;
+  border-radius: 2px;
+  background: var(--metric-healthy);
+}
+
+.ws-heat-day-bar[data-status="degraded"] {
+  background: var(--metric-busy);
+}
+
+.ws-heat-day-bar[data-status="breach"] {
+  background: var(--metric-danger);
+}
+
+.ws-heat-day-bar[data-status="missing"] {
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+}
+
+/* ==========================================================================
+   Shared Component 03: WaveformScrubber
+   ========================================================================== */
+.ws-waveform {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-3);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-waveform-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.ws-wave-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+  padding: var(--nexus-space-1) var(--nexus-space-2);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-wave-btn--primary {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  border-color: var(--accent);
+}
+
+.ws-wave-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ws-waveform-time,
+.ws-waveform-trim-readout {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+.ws-waveform-trim-readout {
+  margin-left: auto;
+  color: var(--nexus-color-voice-text);
+}
+
+.ws-waveform-track {
+  width: 100%;
+  height: 56px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--line-subtle);
+  border-radius: var(--nexus-radius-sm);
+  cursor: pointer;
+  overflow: hidden;
+}
+
+.ws-waveform-track svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+/* ==========================================================================
+   Shared Component 04: LiveVUMeter14 (Single-line compact whitespace-nowrap)
+   ========================================================================== */
+.ws-vu-meter {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-2);
+  padding: var(--nexus-space-1) var(--nexus-space-3);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+  white-space: nowrap;
+}
+
+.ws-vu-meter[data-clipped="true"] {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+
+.ws-vu-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--nexus-radius-full);
+  background: var(--muted-subtle);
+}
+
+.ws-vu-meter[data-active="true"] .ws-vu-status-dot {
+  background: var(--danger);
+}
+
+.ws-vu-label {
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.ws-vu-bars {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 18px;
+}
+
+.ws-vu-bar-slot {
+  width: 4px;
+  height: 18px;
+  background: var(--line);
+  border-radius: 2px;
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.ws-vu-bar-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: bottom center;
+  transform: scaleY(0.06);
+  background: var(--metric-healthy);
+}
+
+.ws-vu-bar-fill[data-zone="high"] {
+  background: var(--metric-busy);
+}
+
+.ws-vu-bar-fill[data-zone="clip"] {
+  background: var(--metric-danger);
+}
+
+.ws-vu-readout {
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ==========================================================================
+   Shared Component 05: VoicePersonaAvatar & 08: PauseSplitVisualizer
+   ========================================================================== */
+.ws-voice-avatar {
+  flex: 0 0 auto;
+  display: block;
+}
+
+.ws-pause-split {
+  display: flex;
+  flex-direction: column;
+  gap: var(--nexus-space-3);
+  padding: var(--nexus-space-4);
+  background: var(--surface-strong);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-md);
+}
+
+.ws-pause-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--nexus-space-2);
+}
+
+.ws-pause-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: var(--nexus-text-xs);
+  color: var(--muted);
+}
+
+.ws-pause-meta strong {
+  color: var(--ink);
+  font-size: var(--nexus-text-sm);
+}
+
+.ws-segmented {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--surface-recessed);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+  gap: 2px;
+}
+
+.ws-segmented-btn {
+  padding: var(--nexus-space-1) var(--nexus-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--nexus-radius-xs);
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--nexus-text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ws-segmented-btn[aria-pressed="true"] {
+  background: var(--surface-strong);
+  color: var(--accent-text);
+  border-color: var(--line);
+}
+
+.ws-pause-timeline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--nexus-space-2);
+}
+
+.ws-pause-chunk {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+  min-width: 110px;
+}
+
+.ws-pause-speech-pill {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nexus-space-1);
+  padding: var(--nexus-space-2);
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: var(--nexus-radius-sm);
+  font-size: var(--nexus-text-xs);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ws-pause-seg-index {
+  font-family: var(--font-mono);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+
+.ws-pause-seg-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-pause-gap {
+  padding: 2px 6px;
+  border-radius: var(--nexus-radius-xs);
+  background: var(--surface-recessed);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: var(--nexus-text-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-pause-gap[data-split="true"] {
+  background: var(--nexus-voice-bg);
+  color: var(--nexus-color-voice-text);
+  border: 1px solid var(--nexus-voice-border);
+}
+
+/* ==========================================================================
+   Responsive Collapse (< 1280px Inspector Drawer, < 1024px Icon Rail)
+   ========================================================================== */
+@media (max-width: 1279px) {
+  .ws-inspector {
+    position: fixed;
+    top: 56px;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    box-shadow: var(--shadow-lg);
+  }
+}
+
+@media (max-width: 1023px) {
+  .ws-sidebar {
+    flex-basis: 56px;
+    width: 56px;
+    align-items: center;
+  }
+
+  .ws-nav-group-title,
+  .ws-nav-label,
+  .ws-nav-badge,
+  .ws-nav-state {
+    display: none;
+  }
+}

@@ -9,6 +9,8 @@
 
 下一阶段全局架构收敛采用 **`1+7` 文档群**维护：主入口见[全局架构收敛与工程优化总纲](2026-12-28-architecture-optimization-blueprint.md)（配套拟议架构决定见 [ADR 0017](../decisions/0017-architecture-convergence-and-runtime-simplification.md)），下辖六份正交专题设计分册（[WS-1 连接池与权限预检](2026-12-28-architecture-optimization/01-ws1-db-pool-and-privilege-preflight.md)、[WS-2 组合根与三 Target 镜像](2026-12-28-architecture-optimization/02-ws2-composition-lanes-and-images.md)、[WS-3 Schema 授权同源与迁移屏障](2026-12-28-architecture-optimization/03-ws3-schema-grants-and-migrations.md)、[WS-4 跨面代次与协调守护](2026-12-28-architecture-optimization/04-ws4-cross-plane-control-and-reconciler.md)、[WS-5 唤醒总线与版本化媒体管线](2026-12-28-architecture-optimization/05-ws5-wakeup-admission-and-media.md)、[WS-6 前端 Query 与契约分包](2026-12-28-architecture-optimization/06-ws6-frontend-query-and-contracts.md)）及[分册 07：14 个独立 PR 实施与回退手册](2026-12-28-architecture-optimization/07-execution-playbook-and-rollback.md)；双中心生产拓扑与高可用定案见[双中心生产架构优化方案](2026-11-21-architecture-optimization.md)。
 
+双端企业级 UI 全栈落地主计划见[企业级双端 UI 全栈实施方案](2027-01-02-enterprise-ui-full-implementation-plan.md)：基于已合入的明亮企业浅色双强调色 Token 基线与 [企业级双端 UI 详细设计规范](../design/speechnexus-ui-detailed-design.md)，按 6 波次 × 16 刀原子 PR 拆解契约扩展、后端/媒体真实读源、三栏工作站外壳与 12 项高可视化原语、管理端 6 屏与工作台 9 屏落地、遗留入口退役及五维真实验收门禁。
+
 引擎运行时的切片与验收记录见[引擎运行时切到 Kubernetes](2026-11-25-engine-runtime-k8s.md)；其后续迭代顺序、判据与待决事项见[下一迭代规划](2026-11-26-engine-runtime-next-iteration.md)。
 
 当前执行顺序与判据见[下一交付切片](2026-11-29-next-delivery-slice.md)：#1250 现场验收 → #1235 取消返还 → #1253 续租地址与失败面 → #1273+#1244 部署期镜像证明 → #1213 锁序 → #1217 表集合派生，并列 #1245/#1241 与 #1248 现场收口。

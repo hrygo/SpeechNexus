@@ -41,7 +41,8 @@
 | [受限节点控制器](components/node-controller.md)                                                   | 批准模板的 prepare / stop、generation / fencing、drain 门与停止证据规则         |
 | [执行网关提交事务](components/execution-gateway.md) | 持久意图、提交屏障、停止证据与输出区间；真实计量采集器及完整资格仍待 |
 | [契约与事务所有权](architecture/contract-ownership.md)                                              | 18 端口/表归属、快照恢复映射与首批生成契约包交接                                |
-| [UI/UX 设计框架与设计 Token 系统](design/ui-ux-design-framework-and-tokens.md) | 设计方向、双入口品牌、VoiceStudio 经验与三层 Token；研究为 2026 年资料，生效 Token 及实现状态以源码为准 |
+| [UI/UX 设计框架与设计 Token 系统](design/ui-ux-design-framework-and-tokens.md) | 明亮企业浅色双强调色框架、双入口品牌、三层 Token 与静态门禁；生效 Token 及实现状态以 `web/shared` 源码为准 |
+| [企业级双端 UI 详细设计规范](design/speechnexus-ui-detailed-design.md) | 管理端 6 屏与智能语音工作台 9 屏详细设计、12 项公共组件契约与 Stitch 画布节点索引（目标规范边界见文首说明） |
 | [SpeechRail 复用边界](architecture/speechrail-reuse.md)                                             | 固定来源、可提取规则、需重写的基础设施和许可证                                  |
 | [Delegra 交付工作流设计（历史）](archive/plans/2026-11-04-delegra-delivery-workflow-design.md) | 2026-11-04 的平台化交付方案、试跑与阻塞记录；平台队列依赖已退役，现行规则见交付 SOP 与协作角色 |
 | [预设声音资格与发布](operations/builtin-voice-qualification.md) | 独立审批、资格探测、不可变发布、精确准入与撤销；真实资格按具体窗口取证 |

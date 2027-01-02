@@ -5,7 +5,7 @@ import type { CapabilityState, NexusTone } from "../tokens";
 import "./styles.css";
 
 export type AppShellProps = {
-  surface: "AdminUI" | "个人语音工作台";
+  surface: "AdminUI" | "个人语音工作台" | "智能语音工作台";
   tone: NexusTone;
   eyebrow: string;
   title: string;

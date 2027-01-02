@@ -21,11 +21,13 @@ export function BrandMark({
   const bgGradientId = `sn-brand-bg-${rawId}`;
 
   const accentStop1 =
-    tone === "admin" ? "var(--nexus-color-emerald-600)" : "var(--nexus-color-cobalt-600)";
+    tone === "admin"
+      ? "var(--nexus-color-structural-primary)"
+      : "var(--nexus-color-structural-secondary)";
   const accentStop2 =
-    tone === "admin" ? "var(--nexus-color-emerald-300)" : "var(--nexus-color-cobalt-400)";
+    tone === "admin" ? "var(--nexus-color-structural-dark)" : "var(--nexus-color-voice-border)";
   const satelliteColor =
-    tone === "admin" ? "var(--nexus-color-emerald-300)" : "var(--nexus-color-cobalt-300)";
+    tone === "admin" ? "var(--nexus-color-structural-dark)" : "var(--nexus-color-voice-dark)";
 
   return (
     <svg
@@ -59,8 +61,8 @@ export function BrandMark({
           y2="36"
           gradientUnits="userSpaceOnUse"
         >
-          <stop offset="0%" stopColor="var(--nexus-color-obsidian-900)" />
-          <stop offset="100%" stopColor="var(--nexus-color-obsidian-950)" />
+          <stop offset="0%" stopColor="var(--nexus-color-neutral-dark-raised)" />
+          <stop offset="100%" stopColor="var(--nexus-color-neutral-dark-canvas)" />
         </linearGradient>
       </defs>
 
@@ -91,7 +93,7 @@ export function BrandMark({
       {/* Symmetrical 5-Bar Soundwave Pulse */}
       <path
         d="M12 16.5V19.5M15 13.5V22.5M18 10.5V25.5M21 13.5V22.5M24 16.5V19.5"
-        stroke="var(--nexus-color-obsidian-50)"
+        stroke="var(--nexus-color-neutral-white)"
         strokeWidth="2.2"
         strokeLinecap="round"
       />

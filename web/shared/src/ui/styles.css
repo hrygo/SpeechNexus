@@ -2,55 +2,70 @@
  * SpeechNexus Shared Design System & Tokens
  *
  * Architecture:
- * 1. Primitive Tokens (--nexus-*)
- * 2. Semantic Tokens (--page / --bg-*, --ink / --text-*, --line / --border-*, --status-*)
- * 3. Domain & Tone Tokens (AdminUI: Emerald/Teal, Workbench: Cobalt/Cyan, Audio & Diarization)
- * 4. Micro-Materiality (Glassmorphism 2.0, hairline specular borders, elevation)
+ * 1. Primitive Tokens (--nexus-color-*) — Bright Enterprise Light + Dual-Accent & Slate Dark
+ * 2. Design Aliases (--nexus-*) — 27 semantic tokens aligned with the UI design specification
+ * 3. Runtime Semantic Tokens (--page / --bg-*, --ink / --text-*, --line / --border-*, --status-*)
+ * 4. Domain & Tone Overrides (AdminUI: Structural Blue, Workbench: Warm Acoustic Amber)
  */
 
 :root {
   /* ==========================================================================
-     1. Primitive Tokens: Colors (OKLCH Color Space)
+     1. Primitive Tokens: Colors (Lowercase Hex Parity with tokens.json)
      ========================================================================== */
-  /* Obsidian Dark Neutrals */
-  --nexus-color-obsidian-950: oklch(0.12 0.015 250);
-  --nexus-color-obsidian-900: oklch(0.16 0.018 250);
-  --nexus-color-obsidian-850: oklch(0.2 0.02 250);
-  --nexus-color-obsidian-800: oklch(0.26 0.022 250);
-  --nexus-color-obsidian-700: oklch(0.34 0.02 250);
-  --nexus-color-obsidian-500: oklch(0.55 0.018 250);
-  --nexus-color-obsidian-300: oklch(0.72 0.012 250);
-  --nexus-color-obsidian-100: oklch(0.92 0.008 250);
-  --nexus-color-obsidian-50: oklch(0.98 0.002 250);
+  /* Neutral Enterprise Light & Slate Dark */
+  --nexus-color-neutral-white: #ffffff;
+  --nexus-color-neutral-canvas: #f5f8fc;
+  --nexus-color-neutral-recessed: #f1f5f9;
+  --nexus-color-neutral-pedestal: #eef4fb;
+  --nexus-color-neutral-subtle: #eef2f7;
+  --nexus-color-neutral-border: #dde4ec;
+  --nexus-color-neutral-border-strong: #c5d0de;
+  --nexus-color-neutral-muted: #5b6573;
+  --nexus-color-neutral-slate: #33415c;
+  --nexus-color-neutral-ink: #111827;
+  --nexus-color-neutral-dark-canvas: #0b1120;
+  --nexus-color-neutral-dark-surface: #111827;
+  --nexus-color-neutral-dark-raised: #1e293b;
+  --nexus-color-neutral-dark-overlay: #273549;
+  --nexus-color-neutral-dark-muted: #94a3b8;
+  --nexus-color-neutral-dark-slate: #cbd5e1;
+  --nexus-color-neutral-dark-ink: #f8fafc;
 
-  /* Parchment Light Neutrals */
-  --nexus-color-sand-50: oklch(0.985 0.008 85);
-  --nexus-color-sand-100: oklch(0.965 0.012 85);
-  --nexus-color-sand-200: oklch(0.92 0.015 85);
-  --nexus-color-sand-300: oklch(0.85 0.018 85);
-  --nexus-color-sand-700: oklch(0.42 0.025 85);
-  --nexus-color-sand-900: oklch(0.18 0.028 85);
+  /* Structural Blue — Brand Primary, Quality Tier, Admin Fleet */
+  --nexus-color-structural-hover: #002766;
+  --nexus-color-structural-primary: #003584;
+  --nexus-color-structural-secondary: #0c59a8;
+  --nexus-color-structural-soft: #dce8f5;
+  --nexus-color-structural-dark: #93c5fd;
+  --nexus-color-structural-dark-accent: #60a5fa;
 
-  /* Emerald / Teal - Admin Fleet Accent */
-  --nexus-color-emerald-300: oklch(0.82 0.12 168);
-  --nexus-color-emerald-400: oklch(0.72 0.15 168);
-  --nexus-color-emerald-500: oklch(0.6 0.17 165);
-  --nexus-color-emerald-600: oklch(0.48 0.15 165);
-  --nexus-color-emerald-900: oklch(0.24 0.08 165);
+  /* Warm Acoustic Amber — Voice Design / Clone / Dubbing Studio */
+  --nexus-color-voice-text: #92400e;
+  --nexus-color-voice-primary: #d97706;
+  --nexus-color-voice-border: #f59e0b;
+  --nexus-color-voice-soft: #fef3c7;
+  --nexus-color-voice-dark: #fcd34d;
 
-  /* Cobalt / Cyan - Workbench Studio Accent */
-  --nexus-color-cobalt-300: oklch(0.8 0.14 255);
-  --nexus-color-cobalt-400: oklch(0.68 0.18 255);
-  --nexus-color-cobalt-500: oklch(0.55 0.22 260);
-  --nexus-color-cobalt-600: oklch(0.44 0.2 260);
-  --nexus-color-cobalt-900: oklch(0.22 0.1 260);
+  /* Speech Model Tiers — Fast & Reference */
+  --nexus-color-tier-fast: #116e7c;
+  --nexus-color-tier-fast-soft: #e6f4f6;
+  --nexus-color-tier-fast-dark: #67e8f9;
+  --nexus-color-tier-reference: #4b3fcf;
+  --nexus-color-tier-reference-soft: #eeecfd;
+  --nexus-color-tier-reference-dark: #c4b5fd;
 
-  /* Status and Multi-Speaker Atoms */
-  --nexus-color-amber-400: oklch(0.8 0.15 75);
-  --nexus-color-amber-500: oklch(0.7 0.16 75);
-  --nexus-color-rose-500: oklch(0.62 0.21 25);
-  --nexus-color-violet-500: oklch(0.64 0.19 300);
-  --nexus-color-coral-500: oklch(0.68 0.18 45);
+  /* Semantic Status & Floating Caption Surface */
+  --nexus-color-semantic-green: #1f7a4d;
+  --nexus-color-semantic-green-soft: #e8f5ee;
+  --nexus-color-semantic-green-dark: #6ee7b7;
+  --nexus-color-semantic-amber: #b45309;
+  --nexus-color-semantic-amber-text: #92400e;
+  --nexus-color-semantic-amber-soft: #fef3c7;
+  --nexus-color-semantic-amber-dark: #fbbf24;
+  --nexus-color-semantic-red: #c00000;
+  --nexus-color-semantic-red-soft: #fdecec;
+  --nexus-color-semantic-red-dark: #fca5a5;
+  --nexus-color-semantic-caption-glass: rgba(15, 23, 42, 0.95);
 
   /* ==========================================================================
      Primitive Tokens: Typography, Radii & Spacing
@@ -99,94 +114,133 @@
   --nexus-space-16: 64px;
 
   --page-width: 1200px;
-  --glass-blur: 16px;
-  --glass-saturation: 1.15;
+  --glass-blur: 14px;
+  --glass-saturation: 1.1;
 
   /* ==========================================================================
-     2. Semantic Tokens (Light Default)
+     2. Design Specification Semantic Aliases (--nexus-*)
+     ========================================================================== */
+  --nexus-primary: var(--nexus-color-structural-primary);
+  --nexus-secondary: var(--nexus-color-structural-secondary);
+  --nexus-hover: var(--nexus-color-structural-hover);
+  --nexus-voice: var(--nexus-color-voice-primary);
+  --nexus-voice-bg: var(--nexus-color-voice-soft);
+  --nexus-voice-border: var(--nexus-color-voice-border);
+  --nexus-tier-fast: var(--nexus-color-tier-fast);
+  --nexus-tier-fast-bg: var(--nexus-color-tier-fast-soft);
+  --nexus-tier-ref: var(--nexus-color-tier-reference);
+  --nexus-tier-ref-bg: var(--nexus-color-tier-reference-soft);
+  --nexus-canvas: var(--nexus-color-neutral-canvas);
+  --nexus-recessed: var(--nexus-color-neutral-recessed);
+  --nexus-surface: var(--nexus-color-neutral-white);
+  --nexus-pedestal: var(--nexus-color-neutral-pedestal);
+  --nexus-soft-chip: var(--nexus-color-structural-soft);
+  --nexus-border: var(--nexus-color-neutral-border);
+  --nexus-subtle: var(--nexus-color-neutral-subtle);
+  --nexus-ink: var(--nexus-color-neutral-ink);
+  --nexus-slate: var(--nexus-color-neutral-slate);
+  --nexus-muted: var(--nexus-color-neutral-muted);
+  --nexus-caption-glass: var(--nexus-color-semantic-caption-glass);
+  --nexus-green: var(--nexus-color-semantic-green);
+  --nexus-green-bg: var(--nexus-color-semantic-green-soft);
+  --nexus-amber: var(--nexus-color-semantic-amber);
+  --nexus-amber-bg: var(--nexus-color-semantic-amber-soft);
+  --nexus-red: var(--nexus-color-semantic-red);
+  --nexus-red-bg: var(--nexus-color-semantic-red-soft);
+
+  /* ==========================================================================
+     3. Runtime Semantic Tokens (Bright Enterprise Light Default)
      ========================================================================== */
   color-scheme: light;
-  --page: var(--nexus-color-sand-50);
-  --surface: var(--nexus-color-sand-100);
-  --surface-strong: oklch(1 0 0);
-  --surface-raised: oklch(1 0 0);
-  --surface-overlay: oklch(1 0 0);
-  --surface-glass: color-mix(in oklch, var(--surface-strong) 82%, transparent);
+  --page: var(--nexus-canvas);
+  --surface: var(--nexus-pedestal);
+  --surface-recessed: var(--nexus-recessed);
+  --surface-strong: var(--nexus-surface);
+  --surface-raised: var(--nexus-surface);
+  --surface-overlay: var(--nexus-surface);
+  --surface-glass: color-mix(in srgb, var(--surface-strong) 88%, transparent);
 
   --bg-page: var(--page);
   --bg-surface: var(--surface);
+  --bg-surface-recessed: var(--surface-recessed);
   --bg-surface-raised: var(--surface-raised);
   --bg-surface-overlay: var(--surface-overlay);
   --bg-surface-glass: var(--surface-glass);
 
-  --ink: var(--nexus-color-sand-900);
-  --muted: var(--nexus-color-sand-700);
-  --muted-subtle: oklch(0.48 0.02 85);
+  --ink: var(--nexus-ink);
+  --muted: var(--nexus-slate);
+  --muted-subtle: var(--nexus-muted);
   --text-primary: var(--ink);
   --text-secondary: var(--muted);
   --text-muted: var(--muted-subtle);
-  --text-inverse: oklch(1 0 0);
+  --text-inverse: var(--nexus-color-neutral-white);
 
-  --line: var(--nexus-color-sand-200);
-  --line-strong: var(--nexus-color-sand-300);
-  --specular-line: color-mix(in oklch, var(--ink) 6%, transparent);
+  --line: var(--nexus-border);
+  --line-subtle: var(--nexus-subtle);
+  --line-strong: var(--nexus-color-neutral-border-strong);
+  --specular-line: color-mix(in srgb, var(--ink) 6%, transparent);
   --border-subtle: var(--line);
   --border-strong: var(--line-strong);
   --border-highlight: var(--specular-line);
 
-  --accent: var(--nexus-color-emerald-500);
+  --accent: var(--nexus-primary);
   --accent-primary: var(--accent);
-  --accent-text: var(--nexus-color-emerald-600);
-  --accent-soft: oklch(0.94 0.04 165);
-  --accent-glow: color-mix(in oklch, var(--accent) 24%, transparent);
+  --accent-text: var(--nexus-primary);
+  --accent-soft: var(--nexus-soft-chip);
+  --accent-glow: color-mix(in srgb, var(--accent) 20%, transparent);
+  --accent-voice: var(--nexus-voice);
 
-  --warning: oklch(0.5 0.14 75);
-  --warning-soft: oklch(0.96 0.04 75);
-  --warning-border: color-mix(in oklch, var(--warning) 28%, transparent);
+  --warning: var(--nexus-color-semantic-amber-text);
+  --warning-soft: var(--nexus-amber-bg);
+  --warning-border: color-mix(in srgb, var(--nexus-amber) 32%, transparent);
 
-  --status-pill-ready-text: var(--nexus-color-emerald-600);
+  --danger: var(--nexus-red);
+  --danger-soft: var(--nexus-red-bg);
+  --danger-border: color-mix(in srgb, var(--danger) 35%, transparent);
+
+  --status-pill-ready-text: var(--nexus-primary);
   --status-pill-ready-bg: var(--accent-soft);
   --status-ready-text: var(--status-pill-ready-text);
   --status-ready-bg: var(--status-pill-ready-bg);
-  --status-ready-border: color-mix(in oklch, var(--accent) 30%, transparent);
+  --status-ready-border: color-mix(in srgb, var(--accent) 28%, transparent);
 
   --status-contract-text: var(--warning);
   --status-contract-bg: var(--warning-soft);
   --status-contract-border: var(--warning-border);
 
   --status-planned-text: var(--muted-subtle);
-  --status-planned-bg: color-mix(in oklch, var(--surface) 60%, transparent);
+  --status-planned-bg: color-mix(in srgb, var(--surface) 60%, transparent);
   --status-planned-border: var(--line);
 
-  --shadow-sm: 0 1px 3px color-mix(in oklch, var(--ink) 5%, transparent);
-  --shadow-md: 0 4px 12px color-mix(in oklch, var(--ink) 6%, transparent);
-  --shadow: 0 12px 36px color-mix(in oklch, var(--ink) 7%, transparent);
-  --shadow-lg: 0 20px 50px color-mix(in oklch, var(--ink) 11%, transparent);
+  --shadow-sm: 0 1px 2px color-mix(in srgb, var(--nexus-color-neutral-ink) 5%, transparent);
+  --shadow-md: 0 4px 12px color-mix(in srgb, var(--nexus-color-neutral-ink) 6%, transparent);
+  --shadow: 0 10px 28px color-mix(in srgb, var(--nexus-color-neutral-ink) 7%, transparent);
+  --shadow-lg: 0 18px 42px color-mix(in srgb, var(--nexus-color-neutral-ink) 10%, transparent);
 
   /* Audio, Karaoke & Multi-Speaker Semantics */
-  --waveform-wave: var(--nexus-color-sand-300);
-  --waveform-progress: var(--accent);
+  --waveform-wave: var(--nexus-color-neutral-border-strong);
+  --waveform-progress: var(--nexus-secondary);
   --waveform-cursor: var(--ink);
   --waveform-bg: var(--border-subtle);
   --waveform-unplayed: var(--text-muted);
   --waveform-played: var(--waveform-progress);
   --waveform-scrubber: var(--waveform-cursor);
-  --waveform-region-select: color-mix(in oklch, var(--accent) 18%, transparent);
+  --waveform-region-select: color-mix(in srgb, var(--accent) 16%, transparent);
 
   --karaoke-stable: var(--text-primary);
-  --karaoke-speculative: color-mix(in oklch, var(--text-primary) 60%, transparent);
-  --karaoke-highlight: var(--accent);
+  --karaoke-speculative: color-mix(in srgb, var(--text-primary) 62%, transparent);
+  --karaoke-highlight: var(--accent-voice);
 
-  --speaker-1: var(--nexus-color-cobalt-500);
-  --speaker-2: var(--nexus-color-emerald-500);
-  --speaker-3: var(--nexus-color-violet-500);
-  --speaker-4: var(--nexus-color-coral-500);
+  --speaker-1: var(--nexus-secondary);
+  --speaker-2: var(--nexus-green);
+  --speaker-3: var(--nexus-tier-ref);
+  --speaker-4: var(--nexus-voice);
 
   /* Telemetry Semantics */
-  --metric-healthy: var(--nexus-color-emerald-500);
-  --metric-busy: var(--nexus-color-amber-500);
-  --metric-danger: var(--nexus-color-rose-500);
-  --telemetry-grid-line: color-mix(in oklch, var(--border-subtle) 60%, transparent);
+  --metric-healthy: var(--nexus-green);
+  --metric-busy: var(--nexus-amber);
+  --metric-danger: var(--nexus-red);
+  --telemetry-grid-line: color-mix(in srgb, var(--border-subtle) 65%, transparent);
 
   font-family: var(--font-sans);
   font-synthesis: none;
@@ -194,141 +248,183 @@
 }
 
 /* ==========================================================================
-   Semantic Tokens (Dark Mode — System Preference & Explicit data-theme="dark")
+   Semantic Tokens (Slate Dark Companion — System Preference & data-theme="dark")
    ========================================================================== */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --page: var(--nexus-color-obsidian-950);
-    --surface: var(--nexus-color-obsidian-900);
-    --surface-strong: var(--nexus-color-obsidian-850);
-    --surface-raised: var(--nexus-color-obsidian-850);
-    --surface-overlay: var(--nexus-color-obsidian-800);
-    --surface-glass: color-mix(in oklch, var(--nexus-color-obsidian-900) 80%, transparent);
+    --page: var(--nexus-color-neutral-dark-canvas);
+    --surface: var(--nexus-color-neutral-dark-surface);
+    --surface-recessed: var(--nexus-color-neutral-dark-raised);
+    --surface-strong: var(--nexus-color-neutral-dark-raised);
+    --surface-raised: var(--nexus-color-neutral-dark-raised);
+    --surface-overlay: var(--nexus-color-neutral-dark-overlay);
+    --surface-glass: color-mix(in srgb, var(--nexus-color-neutral-dark-surface) 82%, transparent);
 
-    --ink: var(--nexus-color-obsidian-50);
-    --muted: var(--nexus-color-obsidian-300);
-    --muted-subtle: var(--nexus-color-obsidian-300);
-    --text-inverse: var(--nexus-color-obsidian-950);
+    --ink: var(--nexus-color-neutral-dark-ink);
+    --muted: var(--nexus-color-neutral-dark-slate);
+    --muted-subtle: var(--nexus-color-neutral-dark-muted);
+    --text-inverse: var(--nexus-color-neutral-dark-canvas);
 
-    --line: color-mix(in oklch, var(--nexus-color-obsidian-50) 8%, transparent);
-    --line-strong: color-mix(in oklch, var(--nexus-color-obsidian-50) 16%, transparent);
-    --specular-line: color-mix(in oklch, var(--nexus-color-obsidian-50) 9%, transparent);
+    --line: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 10%, transparent);
+    --line-subtle: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 6%, transparent);
+    --line-strong: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 18%, transparent);
+    --specular-line: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 10%, transparent);
 
-    --accent: var(--nexus-color-emerald-400);
-    --accent-soft: color-mix(in oklch, var(--nexus-color-emerald-400) 14%, transparent);
-    --accent-glow: color-mix(in oklch, var(--nexus-color-emerald-400) 35%, transparent);
+    --accent: var(--nexus-color-structural-dark-accent);
+    --accent-text: var(--nexus-color-structural-dark);
+    --accent-soft: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 16%, transparent);
+    --accent-glow: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 32%, transparent);
+    --accent-voice: var(--nexus-color-voice-dark);
 
-    --warning: var(--nexus-color-amber-400);
-    --warning-soft: color-mix(in oklch, var(--nexus-color-amber-400) 14%, transparent);
-    --warning-border: color-mix(in oklch, var(--nexus-color-amber-400) 32%, transparent);
+    --warning: var(--nexus-color-semantic-amber-dark);
+    --warning-soft: color-mix(in srgb, var(--nexus-color-semantic-amber-dark) 14%, transparent);
+    --warning-border: color-mix(in srgb, var(--nexus-color-semantic-amber-dark) 32%, transparent);
 
-    --shadow-sm: 0 1px 3px color-mix(in oklch, oklch(0 0 0) 35%, transparent);
-    --shadow-md: 0 6px 18px color-mix(in oklch, oklch(0 0 0) 50%, transparent);
-    --shadow: 0 16px 48px color-mix(in oklch, oklch(0 0 0) 45%, transparent);
-    --shadow-lg: 0 24px 64px color-mix(in oklch, oklch(0 0 0) 65%, transparent);
+    --danger: var(--nexus-color-semantic-red-dark);
+    --danger-soft: color-mix(in srgb, var(--nexus-color-semantic-red-dark) 14%, transparent);
+    --danger-border: color-mix(in srgb, var(--nexus-color-semantic-red-dark) 38%, transparent);
 
-    --waveform-wave: color-mix(in oklch, var(--nexus-color-obsidian-50) 16%, transparent);
+    --status-pill-ready-text: var(--nexus-color-structural-dark);
+    --status-pill-ready-bg: var(--accent-soft);
+
+    --shadow-sm: 0 1px 3px
+      color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 45%, transparent);
+    --shadow-md: 0 6px 18px
+      color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 55%, transparent);
+    --shadow: 0 16px 48px
+      color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 50%, transparent);
+    --shadow-lg: 0 24px 64px
+      color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 65%, transparent);
+
+    --waveform-wave: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 18%, transparent);
     --waveform-progress: var(--accent);
-    --waveform-cursor: var(--nexus-color-obsidian-50);
+    --waveform-cursor: var(--nexus-color-neutral-dark-ink);
+
+    --metric-healthy: var(--nexus-color-semantic-green-dark);
+    --metric-busy: var(--nexus-color-semantic-amber-dark);
+    --metric-danger: var(--nexus-color-semantic-red-dark);
   }
 }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --page: var(--nexus-color-obsidian-950);
-  --surface: var(--nexus-color-obsidian-900);
-  --surface-strong: var(--nexus-color-obsidian-850);
-  --surface-raised: var(--nexus-color-obsidian-850);
-  --surface-overlay: var(--nexus-color-obsidian-800);
-  --surface-glass: color-mix(in oklch, var(--nexus-color-obsidian-900) 80%, transparent);
+  --page: var(--nexus-color-neutral-dark-canvas);
+  --surface: var(--nexus-color-neutral-dark-surface);
+  --surface-recessed: var(--nexus-color-neutral-dark-raised);
+  --surface-strong: var(--nexus-color-neutral-dark-raised);
+  --surface-raised: var(--nexus-color-neutral-dark-raised);
+  --surface-overlay: var(--nexus-color-neutral-dark-overlay);
+  --surface-glass: color-mix(in srgb, var(--nexus-color-neutral-dark-surface) 82%, transparent);
 
-  --ink: var(--nexus-color-obsidian-50);
-  --muted: var(--nexus-color-obsidian-300);
-  --muted-subtle: var(--nexus-color-obsidian-300);
-  --text-inverse: var(--nexus-color-obsidian-950);
+  --ink: var(--nexus-color-neutral-dark-ink);
+  --muted: var(--nexus-color-neutral-dark-slate);
+  --muted-subtle: var(--nexus-color-neutral-dark-muted);
+  --text-inverse: var(--nexus-color-neutral-dark-canvas);
 
-  --line: color-mix(in oklch, var(--nexus-color-obsidian-50) 8%, transparent);
-  --line-strong: color-mix(in oklch, var(--nexus-color-obsidian-50) 16%, transparent);
-  --specular-line: color-mix(in oklch, var(--nexus-color-obsidian-50) 9%, transparent);
+  --line: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 10%, transparent);
+  --line-subtle: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 6%, transparent);
+  --line-strong: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 18%, transparent);
+  --specular-line: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 10%, transparent);
 
-  --accent: var(--nexus-color-emerald-400);
-  --accent-soft: color-mix(in oklch, var(--nexus-color-emerald-400) 14%, transparent);
-  --accent-glow: color-mix(in oklch, var(--nexus-color-emerald-400) 35%, transparent);
+  --accent: var(--nexus-color-structural-dark-accent);
+  --accent-text: var(--nexus-color-structural-dark);
+  --accent-soft: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 32%, transparent);
+  --accent-voice: var(--nexus-color-voice-dark);
 
-  --warning: var(--nexus-color-amber-400);
-  --warning-soft: color-mix(in oklch, var(--nexus-color-amber-400) 14%, transparent);
-  --warning-border: color-mix(in oklch, var(--nexus-color-amber-400) 32%, transparent);
+  --warning: var(--nexus-color-semantic-amber-dark);
+  --warning-soft: color-mix(in srgb, var(--nexus-color-semantic-amber-dark) 14%, transparent);
+  --warning-border: color-mix(in srgb, var(--nexus-color-semantic-amber-dark) 32%, transparent);
 
-  --shadow-sm: 0 1px 3px color-mix(in oklch, oklch(0 0 0) 35%, transparent);
-  --shadow-md: 0 6px 18px color-mix(in oklch, oklch(0 0 0) 50%, transparent);
-  --shadow: 0 16px 48px color-mix(in oklch, oklch(0 0 0) 45%, transparent);
-  --shadow-lg: 0 24px 64px color-mix(in oklch, oklch(0 0 0) 65%, transparent);
+  --danger: var(--nexus-color-semantic-red-dark);
+  --danger-soft: color-mix(in srgb, var(--nexus-color-semantic-red-dark) 14%, transparent);
+  --danger-border: color-mix(in srgb, var(--nexus-color-semantic-red-dark) 38%, transparent);
 
-  --waveform-wave: color-mix(in oklch, var(--nexus-color-obsidian-50) 16%, transparent);
+  --status-pill-ready-text: var(--nexus-color-structural-dark);
+  --status-pill-ready-bg: var(--accent-soft);
+
+  --shadow-sm: 0 1px 3px color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 45%, transparent);
+  --shadow-md: 0 6px 18px
+    color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 55%, transparent);
+  --shadow: 0 16px 48px color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 50%, transparent);
+  --shadow-lg: 0 24px 64px
+    color-mix(in srgb, var(--nexus-color-neutral-dark-canvas) 65%, transparent);
+
+  --waveform-wave: color-mix(in srgb, var(--nexus-color-neutral-dark-ink) 18%, transparent);
   --waveform-progress: var(--accent);
-  --waveform-cursor: var(--nexus-color-obsidian-50);
+  --waveform-cursor: var(--nexus-color-neutral-dark-ink);
+
+  --metric-healthy: var(--nexus-color-semantic-green-dark);
+  --metric-busy: var(--nexus-color-semantic-amber-dark);
+  --metric-danger: var(--nexus-color-semantic-red-dark);
 }
 
 /* ==========================================================================
-   3. Domain & Tone Specific Overrides
+   4. Domain & Tone Specific Overrides (Dual-Accent Acoustic System)
    ========================================================================== */
 .app-shell[data-tone="admin"] {
-  --accent: var(--nexus-color-emerald-500);
+  --accent: var(--nexus-primary);
   --accent-primary: var(--accent);
-  --accent-soft: oklch(0.94 0.04 165);
-  --accent-glow: color-mix(in oklch, var(--nexus-color-emerald-500) 25%, transparent);
-  --status-pill-ready-text: var(--nexus-color-emerald-600);
+  --accent-soft: var(--nexus-soft-chip);
+  --accent-glow: color-mix(in srgb, var(--nexus-primary) 20%, transparent);
+  --waveform-progress: var(--nexus-secondary);
+  --status-pill-ready-text: var(--nexus-primary);
   --status-pill-ready-bg: var(--accent-soft);
 }
 
 .app-shell[data-tone="workbench"] {
-  --accent: var(--nexus-color-cobalt-500);
+  --accent: var(--nexus-amber);
   --accent-primary: var(--accent);
-  --accent-soft: oklch(0.93 0.05 260);
-  --accent-glow: color-mix(in oklch, var(--nexus-color-cobalt-500) 25%, transparent);
-  --waveform-progress: var(--nexus-color-cobalt-500);
-  --status-pill-ready-text: var(--nexus-color-cobalt-600);
+  --accent-voice: var(--nexus-voice);
+  --accent-soft: var(--nexus-voice-bg);
+  --accent-glow: color-mix(in srgb, var(--nexus-voice) 22%, transparent);
+  --waveform-progress: var(--nexus-voice);
+  --status-pill-ready-text: var(--nexus-color-voice-text);
   --status-pill-ready-bg: var(--accent-soft);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .app-shell[data-tone="admin"] {
-    --accent: var(--nexus-color-emerald-400);
+    --accent: var(--nexus-color-structural-dark-accent);
     --accent-primary: var(--accent);
-    --accent-soft: color-mix(in oklch, var(--nexus-color-emerald-400) 14%, transparent);
-    --accent-glow: color-mix(in oklch, var(--nexus-color-emerald-400) 35%, transparent);
-    --status-pill-ready-text: var(--nexus-color-emerald-300);
+    --accent-soft: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 16%, transparent);
+    --accent-glow: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 32%, transparent);
+    --waveform-progress: var(--nexus-color-structural-dark);
+    --status-pill-ready-text: var(--nexus-color-structural-dark);
     --status-pill-ready-bg: var(--accent-soft);
   }
 
   :root:not([data-theme="light"]) .app-shell[data-tone="workbench"] {
-    --accent: var(--nexus-color-cobalt-300);
+    --accent: var(--nexus-color-voice-border);
     --accent-primary: var(--accent);
-    --accent-soft: color-mix(in oklch, var(--nexus-color-cobalt-300) 15%, transparent);
-    --accent-glow: color-mix(in oklch, var(--nexus-color-cobalt-300) 35%, transparent);
-    --waveform-progress: var(--nexus-color-cobalt-300);
-    --status-pill-ready-text: var(--nexus-color-cobalt-300);
+    --accent-voice: var(--nexus-color-voice-dark);
+    --accent-soft: color-mix(in srgb, var(--nexus-color-voice-border) 16%, transparent);
+    --accent-glow: color-mix(in srgb, var(--nexus-color-voice-border) 32%, transparent);
+    --waveform-progress: var(--nexus-color-voice-dark);
+    --status-pill-ready-text: var(--nexus-color-voice-dark);
     --status-pill-ready-bg: var(--accent-soft);
   }
 }
 
 :root[data-theme="dark"] .app-shell[data-tone="admin"] {
-  --accent: var(--nexus-color-emerald-400);
+  --accent: var(--nexus-color-structural-dark-accent);
   --accent-primary: var(--accent);
-  --accent-soft: color-mix(in oklch, var(--nexus-color-emerald-400) 14%, transparent);
-  --accent-glow: color-mix(in oklch, var(--nexus-color-emerald-400) 35%, transparent);
-  --status-pill-ready-text: var(--nexus-color-emerald-300);
+  --accent-soft: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--nexus-color-structural-dark-accent) 32%, transparent);
+  --waveform-progress: var(--nexus-color-structural-dark);
+  --status-pill-ready-text: var(--nexus-color-structural-dark);
   --status-pill-ready-bg: var(--accent-soft);
 }
 
 :root[data-theme="dark"] .app-shell[data-tone="workbench"] {
-  --accent: var(--nexus-color-cobalt-300);
+  --accent: var(--nexus-color-voice-border);
   --accent-primary: var(--accent);
-  --accent-soft: color-mix(in oklch, var(--nexus-color-cobalt-300) 15%, transparent);
-  --accent-glow: color-mix(in oklch, var(--nexus-color-cobalt-300) 35%, transparent);
-  --waveform-progress: var(--nexus-color-cobalt-300);
-  --status-pill-ready-text: var(--nexus-color-cobalt-300);
+  --accent-voice: var(--nexus-color-voice-dark);
+  --accent-soft: color-mix(in srgb, var(--nexus-color-voice-border) 16%, transparent);
+  --accent-glow: color-mix(in srgb, var(--nexus-color-voice-border) 32%, transparent);
+  --waveform-progress: var(--nexus-color-voice-dark);
+  --status-pill-ready-text: var(--nexus-color-voice-dark);
   --status-pill-ready-bg: var(--accent-soft);
 }
 
@@ -352,12 +448,12 @@ body {
   background:
     radial-gradient(
       circle at 85% 8%,
-      color-mix(in oklch, var(--accent) 10%, transparent),
+      color-mix(in srgb, var(--accent) 6%, transparent),
       transparent 32rem
     ),
     linear-gradient(
       180deg,
-      color-mix(in oklch, var(--surface) 50%, var(--page)) 0%,
+      color-mix(in srgb, var(--surface) 45%, var(--page)) 0%,
       var(--page) 26rem
     );
   background-attachment: fixed;
@@ -372,6 +468,13 @@ select {
 
 a {
   color: inherit;
+}
+
+.nexus-caption-glass {
+  color: var(--nexus-color-neutral-white);
+  background: var(--nexus-caption-glass);
+  border: 1px solid color-mix(in srgb, var(--nexus-color-neutral-white) 14%, transparent);
+  backdrop-filter: blur(var(--glass-blur));
 }
 
 .skip-link {
@@ -446,7 +549,7 @@ a {
   font-size: var(--nexus-text-xs);
   font-weight: 700;
   letter-spacing: -0.04em;
-  box-shadow: 0 2px 6px color-mix(in oklch, var(--ink) 20%, transparent);
+  box-shadow: 0 2px 6px color-mix(in srgb, var(--ink) 20%, transparent);
 }
 
 .surface-label,
@@ -487,7 +590,7 @@ a {
   padding: var(--nexus-space-1) var(--nexus-space-3);
   color: var(--accent-text);
   background: var(--accent-soft);
-  border: 1px solid color-mix(in oklch, var(--accent) 30%, transparent);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
   border-radius: var(--radius-full);
   font-family: var(--font-mono);
   font-size: var(--nexus-text-xs);
@@ -615,11 +718,6 @@ h1 {
 /* ==========================================================================
    Contract Identity Alert (Mixed Frontend / API Revisions)
    ========================================================================== */
-/* Deliberately unlike the deployment note below: a solid danger rule, a compact
-   single card pinned under the header, no 48 px lead-in. It is the only element
-   allowed above the hero, so it is visible without scrolling at 1280x560 and
-   360x800, and a reader can tell "this page and its API were built differently"
-   apart from the always-present "shared deployment" note at a glance. */
 .contract-identity-alert {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -628,14 +726,14 @@ h1 {
   margin-top: var(--nexus-space-4);
   padding: var(--nexus-space-3) var(--nexus-space-4);
   background: var(--surface-strong);
-  border: 1px solid color-mix(in oklch, var(--nexus-color-rose-500) 45%, transparent);
-  border-left: 4px solid var(--nexus-color-rose-500);
+  border: 1px solid var(--danger-border);
+  border-left: 4px solid var(--danger);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-sm);
 }
 
 .contract-identity-alert__label {
-  color: var(--nexus-color-rose-500);
+  color: var(--danger);
   font-weight: 700;
   white-space: nowrap;
 }

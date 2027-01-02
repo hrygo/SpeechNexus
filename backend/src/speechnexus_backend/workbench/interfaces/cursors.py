@@ -60,6 +60,8 @@ class CursorCodec:
             "books",
             "chapters",
             "render_units",
+            "dubbing_scripts",
+            "meetings",
         }:
             raise ValueError("invalid cursor position")
         identity = position.item_id.encode("ascii")

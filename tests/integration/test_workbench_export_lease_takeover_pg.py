@@ -83,7 +83,7 @@ from speechnexus_backend.workbench.infrastructure.postgres_versions import (
     PostgresVersionUnitOfWork,
 )
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
-    PREVIOUS_SCHEMA_REVISION,
+    EXPORT_LEASE_UPGRADE_FROM_REVISION,
     SCHEMA_REVISION,
 )
 from speechnexus_backend.workbench.runtime import (
@@ -348,7 +348,7 @@ async def test_controlled_v12_to_v13_migration_backfills_deterministic_buckets(
         )
         owner.execute(
             sql.SQL("UPDATE {}.runtime_schema_revision SET revision = {}").format(
-                s, sql.Literal(PREVIOUS_SCHEMA_REVISION)
+                s, sql.Literal(EXPORT_LEASE_UPGRADE_FROM_REVISION)
             )
         )
 

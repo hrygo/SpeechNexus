@@ -63,6 +63,7 @@
     "backend/src/speechnexus_backend/workbench/infrastructure/runtime_schema.py",
     "backend/src/speechnexus_backend/workbench/infrastructure/saved_assets_schema.py",
     "backend/src/speechnexus_backend/workbench/infrastructure/sealing_schema.py",
+    "backend/src/speechnexus_backend/workbench/infrastructure/studio_extensions_schema.py",
     "backend/src/speechnexus_backend/workbench/infrastructure/teleprompter_schema.py",
     "backend/src/speechnexus_backend/workbench/infrastructure/version_schema.py"
   ],

@@ -143,7 +143,8 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    get?: never;
+    /** List project meetings */
+    get: operations["listProjectMeetings"];
     put?: never;
     /** Create a meeting record */
     post: operations["createMeeting"];
@@ -290,6 +291,7 @@ export interface paths {
     };
     /**
      * Get teleprompter state
+     * @deprecated
      * @description The state is scoped to one project. A 404 means the project is unknown or no
      *     state has been saved yet; a missing state is not position zero and must not
      *     be reported as a successful empty state.
@@ -297,6 +299,7 @@ export interface paths {
     get: operations["getTeleprompterState"];
     /**
      * Update teleprompter position and manual takeover
+     * @deprecated
      * @description The state stores the script revision and position. Matches from an older
      *     script revision or stream epoch must not move the current position.
      */
@@ -317,12 +320,16 @@ export interface paths {
     };
     /**
      * List project audiobooks
+     * @deprecated
      * @description Audiobooks are listed newest first. Reading order inside a book is carried
      *     by explicit ordinals, not by this listing order.
      */
     get: operations["listBooks"];
     put?: never;
-    /** Create an audiobook project */
+    /**
+     * Create an audiobook project
+     * @deprecated
+     */
     post: operations["createBook"];
     delete?: never;
     options?: never;
@@ -337,7 +344,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get an audiobook project */
+    /**
+     * Get an audiobook project
+     * @deprecated
+     */
     get: operations["getBook"];
     put?: never;
     post?: never;
@@ -356,12 +366,16 @@ export interface paths {
     };
     /**
      * List book chapters
+     * @deprecated
      * @description Chapters are listed newest first. Reading order is carried by the explicit
      *     chapter ordinal, not by this listing order.
      */
     get: operations["listChapters"];
     put?: never;
-    /** Create a chapter */
+    /**
+     * Create a chapter
+     * @deprecated
+     */
     post: operations["createChapter"];
     delete?: never;
     options?: never;
@@ -376,7 +390,10 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Get a chapter */
+    /**
+     * Get a chapter
+     * @deprecated
+     */
     get: operations["getChapter"];
     put?: never;
     post?: never;
@@ -949,6 +966,246 @@ export interface paths {
      *     operation's own promise to its consumers.
      */
     post: operations["generateRenderUnitV2"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/overview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read workbench overview metrics, recent items, weekly trend and featured voices */
+    get: operations["getWorkbenchOverview"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/projects/{project_id}/dubbing-scripts": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List project dubbing scripts */
+    get: operations["listDubbingScripts"];
+    put?: never;
+    /** Create a two-layer flat dubbing script with optional initial segments */
+    post: operations["createDubbingScript"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-scripts/{script_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read a dubbing script and its ordered segment cards */
+    get: operations["getDubbingScript"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-scripts/{script_id}/segments": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Append a segment card to a dubbing script */
+    post: operations["createDubbingSegment"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-segments/{segment_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update a dubbing segment text, voice, prosody or phoneme annotations with CAS revision */
+    patch: operations["updateDubbingSegment"];
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-segments/{segment_id}/takes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Render a single immutable Take for a dubbing segment */
+    post: operations["createDubbingSegmentTake"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-scripts/{script_id}/exports": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Queue a bucket-fenced audio export job for a dubbing script */
+    post: operations["createDubbingExport"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/dubbing-scripts/{script_id}/srt": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Export deterministic millisecond-timed SRT captions for a dubbing script */
+    get: operations["exportDubbingScriptSrt"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/meetings/{meeting_id}/bookmarks": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** List live bookmarks captured during a meeting */
+    get: operations["listMeetingBookmarks"];
+    put?: never;
+    /** Create a timestamped highlight, action item, decision or risk bookmark during a meeting */
+    post: operations["createMeetingBookmark"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/meetings/{meeting_id}/bookmarks/{bookmark_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Update bookmark checked state, note or assignee label */
+    patch: operations["updateMeetingBookmark"];
+    trace?: never;
+  };
+  "/v1/workbench/meetings/{meeting_id}/structured-minutes": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Read deterministic speaker shares, chapters, decisions, action items, risks and verbatim quotes */
+    get: operations["getMeetingStructuredMinutes"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/workbench/projects/{project_id}/assistant-turns": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Create an intranet-grounded assistant turn with explicit knowledge scopes and citations */
+    post: operations["createGroundedAssistantTurn"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/workbench/assistant-turns/{turn_id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Get a grounded assistant turn with knowledge scopes and citations */
+    get: operations["getGroundedAssistantTurn"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/workbench/assistant-turns/{turn_id}/dubbing-handoff": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Convert a completed assistant turn reply into a two-layer dubbing script draft */
+    post: operations["handoffAssistantTurnToDubbing"];
     delete?: never;
     options?: never;
     head?: never;
@@ -1707,6 +1964,308 @@ export interface components {
       data: components["schemas"]["RenderGenerationV2"][];
       has_more: boolean;
     };
+    WorkbenchOverviewCounts: {
+      active_projects: number;
+      transcripts: number;
+      dubbing_scripts: number;
+      sealed_meetings: number;
+    };
+    WorkbenchRecentItem: {
+      id: components["schemas"]["Identifier"];
+      /** @enum {string} */
+      kind: "transcript" | "dubbing_script" | "meeting";
+      project_id: components["schemas"]["Identifier"];
+      project_name: string;
+      title: string;
+      status: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    WorkbenchDailyTrendBucket: {
+      date: string;
+      transcripts_count: number;
+      dubbing_segments_count: number;
+      meetings_count: number;
+    };
+    WorkbenchOverview: {
+      /** @constant */
+      object: "nexus.workbench_overview";
+      workspace_id: components["schemas"]["Identifier"];
+      /** Format: date-time */
+      generated_at: string;
+      counts: components["schemas"]["WorkbenchOverviewCounts"];
+      recent_items: components["schemas"]["WorkbenchRecentItem"][];
+      weekly_trend: components["schemas"]["WorkbenchDailyTrendBucket"][];
+      /** @enum {string} */
+      voice_catalogue_status: "ready" | "unavailable";
+      featured_voices: components["schemas"]["VoiceSummary"][];
+    };
+    PhonemeOverride: {
+      span: string;
+      pinyin: string;
+    };
+    EmphasisSpan: {
+      start: number;
+      end: number;
+      /** @enum {string} */
+      level: "moderate" | "strong";
+    };
+    DubbingSegmentSeed: {
+      text: string;
+      voice?: components["schemas"]["ResourceReference"];
+      speaking_rate?: number;
+      prosody_stability?: number;
+      pause_after_ms?: number;
+      phoneme_overrides?: components["schemas"]["PhonemeOverride"][];
+      emphasis_spans?: components["schemas"]["EmphasisSpan"][];
+    };
+    DubbingScript: {
+      /** @constant */
+      object: "nexus.dubbing_script";
+      id: components["schemas"]["Identifier"];
+      project_id: components["schemas"]["Identifier"];
+      title: string;
+      /** @enum {string} */
+      status: "draft" | "ready" | "exporting";
+      revision: components["schemas"]["Revision"];
+      segment_count: number;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DubbingScriptList: {
+      /** @constant */
+      object: "nexus.list";
+      data: components["schemas"]["DubbingScript"][];
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    DubbingSegment: {
+      /** @constant */
+      object: "nexus.dubbing_segment";
+      id: components["schemas"]["Identifier"];
+      script_id: components["schemas"]["Identifier"];
+      ordinal: number;
+      revision: components["schemas"]["Revision"];
+      /** @enum {string} */
+      status: "pending" | "generating" | "ready" | "stale" | "failed";
+      text: string;
+      voice: components["schemas"]["ResourceReference"];
+      model: string;
+      model_binding: components["schemas"]["ResourceReference"];
+      speaking_rate: number;
+      prosody_stability: number;
+      pause_after_ms: number;
+      phoneme_overrides: components["schemas"]["PhonemeOverride"][];
+      emphasis_spans: components["schemas"]["EmphasisSpan"][];
+      take_count: number;
+      latest_speech_job_id: string | null;
+      saved_asset_id: string | null;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    DubbingScriptCreateRequest: {
+      title: string;
+      default_voice: components["schemas"]["ResourceReference"];
+      default_model: string;
+      model_binding: components["schemas"]["ResourceReference"];
+      initial_segments?: components["schemas"]["DubbingSegmentSeed"][];
+    };
+    DubbingScriptDetail: {
+      /** @constant */
+      object: "nexus.dubbing_script_detail";
+      script: components["schemas"]["DubbingScript"];
+      segments: components["schemas"]["DubbingSegment"][];
+    };
+    DubbingSegmentCreateRequest: {
+      ordinal: number;
+      text: string;
+      voice: components["schemas"]["ResourceReference"];
+      model: string;
+      model_binding: components["schemas"]["ResourceReference"];
+      speaking_rate?: number;
+      prosody_stability?: number;
+      pause_after_ms?: number;
+      phoneme_overrides?: components["schemas"]["PhonemeOverride"][];
+      emphasis_spans?: components["schemas"]["EmphasisSpan"][];
+    };
+    DubbingSegmentPatch: {
+      expected_revision: components["schemas"]["Revision"];
+      text?: string;
+      voice?: components["schemas"]["ResourceReference"];
+      speaking_rate?: number;
+      prosody_stability?: number;
+      pause_after_ms?: number;
+      phoneme_overrides?: components["schemas"]["PhonemeOverride"][];
+      emphasis_spans?: components["schemas"]["EmphasisSpan"][];
+    };
+    DubbingTakeCreateRequest: {
+      expected_revision: components["schemas"]["Revision"];
+    };
+    DubbingTakeAccepted: {
+      /** @constant */
+      object: "nexus.dubbing_take";
+      take_id: components["schemas"]["Identifier"];
+      segment_id: components["schemas"]["Identifier"];
+      segment_revision: components["schemas"]["Revision"];
+      speech_job_id: components["schemas"]["Identifier"];
+      /** @enum {string} */
+      status: "queued" | "generating" | "ready";
+      /** Format: date-time */
+      created_at: string;
+    };
+    DubbingExportCreateRequest: {
+      /** @enum {string} */
+      format: "wav" | "mp3" | "zip";
+      expected_revision: components["schemas"]["Revision"];
+      segment_ids?: components["schemas"]["Identifier"][];
+    };
+    DubbingSrtCue: {
+      index: number;
+      segment_id: components["schemas"]["Identifier"];
+      start_ms: number;
+      end_ms: number;
+      text: string;
+    };
+    DubbingSrtExport: {
+      /** @constant */
+      object: "nexus.dubbing_srt";
+      script_id: components["schemas"]["Identifier"];
+      title: string;
+      revision: components["schemas"]["Revision"];
+      total_duration_ms: number;
+      srt_text: string;
+      cues: components["schemas"]["DubbingSrtCue"][];
+    };
+    MeetingList: {
+      /** @constant */
+      object: "nexus.list";
+      data: components["schemas"]["Meeting"][];
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    MeetingBookmark: {
+      /** @constant */
+      object: "nexus.meeting_bookmark";
+      id: components["schemas"]["Identifier"];
+      meeting_id: components["schemas"]["Identifier"];
+      /** @enum {string} */
+      kind: "highlight" | "action_item" | "decision" | "risk";
+      timestamp_ms: number;
+      utterance_id: string | null;
+      speaker_label: string | null;
+      assignee_label: string | null;
+      note: string;
+      checked: boolean;
+      /** Format: date-time */
+      created_at: string;
+      /** Format: date-time */
+      updated_at: string;
+    };
+    MeetingBookmarkList: {
+      /** @constant */
+      object: "nexus.list";
+      data: components["schemas"]["MeetingBookmark"][];
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    MeetingBookmarkCreateRequest: {
+      /** @enum {string} */
+      kind: "highlight" | "action_item" | "decision" | "risk";
+      timestamp_ms: number;
+      note: string;
+      utterance_id?: string;
+      speaker_label?: string;
+      assignee_label?: string;
+    };
+    MeetingBookmarkPatch: {
+      checked?: boolean;
+      note?: string;
+      assignee_label?: string | null;
+    };
+    MeetingSpeakerShare: {
+      speaker: string;
+      duration_ms: number;
+      share_ratio: number;
+      turn_count: number;
+    };
+    MeetingTopicChapter: {
+      index: number;
+      title: string;
+      start_ms: number;
+      end_ms: number;
+    };
+    MeetingDecisionItem: {
+      id: string;
+      summary: string;
+      timestamp_ms: number;
+    };
+    MeetingActionItem: {
+      id: string;
+      bookmark_id: string | null;
+      text: string;
+      assignee_label: string | null;
+      checked: boolean;
+      timestamp_ms: number;
+    };
+    MeetingRiskItem: {
+      id: string;
+      summary: string;
+      timestamp_ms: number;
+    };
+    MeetingVerbatimQuote: {
+      id: string;
+      speaker: string;
+      text: string;
+      start_ms: number;
+      end_ms: number;
+    };
+    MeetingStructuredMinutes: {
+      /** @constant */
+      object: "nexus.meeting_structured_minutes";
+      meeting_id: components["schemas"]["Identifier"];
+      transcript_id: components["schemas"]["Identifier"];
+      source_revision: components["schemas"]["Revision"];
+      /** @enum {string} */
+      llm_summary_status: "ready" | "pending" | "disabled" | "failed";
+      minutes_text: string | null;
+      speaker_shares: components["schemas"]["MeetingSpeakerShare"][];
+      chapters: components["schemas"]["MeetingTopicChapter"][];
+      decisions: components["schemas"]["MeetingDecisionItem"][];
+      action_items: components["schemas"]["MeetingActionItem"][];
+      risks: components["schemas"]["MeetingRiskItem"][];
+      verbatim_quotes: components["schemas"]["MeetingVerbatimQuote"][];
+    };
+    AssistantCitation: {
+      /** @enum {string} */
+      source_kind: "transcript" | "meeting" | "lexicon";
+      resource_id: components["schemas"]["Identifier"];
+      title: string;
+      snippet: string;
+      timestamp_ms: number | null;
+    };
+    GroundedAssistantTurnCreateRequest: {
+      input_text: string;
+      voice: components["schemas"]["ResourceReference"];
+      knowledge_scopes?: ("project_transcripts" | "sealed_meetings" | "pronunciation_lexicon")[];
+      model?: string;
+      profile?: components["schemas"]["ResourceReference"];
+    };
+    GroundedAssistantTurn: {
+      /** @constant */
+      object: "nexus.grounded_assistant_turn";
+      turn: components["schemas"]["AssistantTurn"];
+      knowledge_scopes: ("project_transcripts" | "sealed_meetings" | "pronunciation_lexicon")[];
+      citations: components["schemas"]["AssistantCitation"][];
+    };
+    AssistantDubbingHandoffRequest: {
+      title?: string;
+      default_model: string;
+      model_binding: components["schemas"]["ResourceReference"];
+    };
     /** @enum {string} */
     ErrorType:
       | "invalid_request_error"
@@ -2137,6 +2696,9 @@ export interface components {
     RenderUnitIdPath: components["schemas"]["Identifier"];
     SavedAssetIdPath: components["schemas"]["Identifier"];
     ExportIdPath: components["schemas"]["Identifier"];
+    ScriptIdPath: components["schemas"]["Identifier"];
+    SegmentIdPath: components["schemas"]["Identifier"];
+    BookmarkIdPath: components["schemas"]["Identifier"];
     Range: string;
     VoiceIdPath: components["schemas"]["Identifier"];
     /** @description Restricts the listing to voices carrying this language tag. */
@@ -2501,6 +3063,41 @@ export interface operations {
         };
         content: {
           "application/json": components["schemas"]["TranscriptRevision"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  listProjectMeetings: {
+    parameters: {
+      query?: {
+        cursor?: components["parameters"]["Cursor"];
+        limit?: components["parameters"]["Limit"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        project_id: components["parameters"]["ProjectIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Meetings. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MeetingList"];
         };
       };
       400: components["responses"]["BadRequest"];
@@ -4093,6 +4690,591 @@ export interface operations {
       422: components["responses"]["UnprocessableEntity"];
       429: components["responses"]["TooManyRequests"];
       503: components["responses"]["RenderDispatchUnknown"];
+    };
+  };
+  getWorkbenchOverview: {
+    parameters: {
+      query?: {
+        workspace_id?: components["parameters"]["WorkspaceIdQuery"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Workbench overview snapshot. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["WorkbenchOverview"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  listDubbingScripts: {
+    parameters: {
+      query?: {
+        cursor?: components["parameters"]["Cursor"];
+        limit?: components["parameters"]["Limit"];
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        project_id: components["parameters"]["ProjectIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dubbing scripts. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingScriptList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createDubbingScript: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        project_id: components["parameters"]["ProjectIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DubbingScriptCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Dubbing script created. */
+      201: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingScriptDetail"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getDubbingScript: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        script_id: components["parameters"]["ScriptIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dubbing script detail. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingScriptDetail"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createDubbingSegment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        script_id: components["parameters"]["ScriptIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DubbingSegmentCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Dubbing segment created. */
+      201: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingSegment"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  updateDubbingSegment: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        segment_id: components["parameters"]["SegmentIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DubbingSegmentPatch"];
+      };
+    };
+    responses: {
+      /** @description Dubbing segment updated. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingSegment"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createDubbingSegmentTake: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        segment_id: components["parameters"]["SegmentIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DubbingTakeCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Dubbing segment Take accepted. */
+      202: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingTakeAccepted"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createDubbingExport: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        script_id: components["parameters"]["ScriptIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["DubbingExportCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Dubbing export job queued. */
+      202: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ExportJob"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  exportDubbingScriptSrt: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        script_id: components["parameters"]["ScriptIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deterministic SRT subtitle export. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingSrtExport"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  listMeetingBookmarks: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        meeting_id: components["parameters"]["MeetingIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Meeting bookmarks. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MeetingBookmarkList"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createMeetingBookmark: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        meeting_id: components["parameters"]["MeetingIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MeetingBookmarkCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Meeting bookmark created. */
+      201: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MeetingBookmark"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  updateMeetingBookmark: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        meeting_id: components["parameters"]["MeetingIdPath"];
+        bookmark_id: components["parameters"]["BookmarkIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["MeetingBookmarkPatch"];
+      };
+    };
+    responses: {
+      /** @description Meeting bookmark updated. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MeetingBookmark"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getMeetingStructuredMinutes: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        meeting_id: components["parameters"]["MeetingIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Structured meeting minutes projection. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["MeetingStructuredMinutes"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  createGroundedAssistantTurn: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        project_id: components["parameters"]["ProjectIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["GroundedAssistantTurnCreateRequest"];
+      };
+    };
+    responses: {
+      /** @description Grounded assistant turn accepted. */
+      202: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroundedAssistantTurn"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  getGroundedAssistantTurn: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        turn_id: components["parameters"]["TurnIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Grounded assistant turn. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["GroundedAssistantTurn"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      413: components["responses"]["PayloadTooLarge"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  handoffAssistantTurnToDubbing: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+      };
+      path: {
+        turn_id: components["parameters"]["TurnIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["AssistantDubbingHandoffRequest"];
+      };
+    };
+    responses: {
+      /** @description Dubbing script draft created from assistant reply. */
+      201: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["DubbingScriptDetail"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      401: components["responses"]["Unauthorized"];
+      404: components["responses"]["NotFound"];
+      408: components["responses"]["RequestTimeout"];
+      409: components["responses"]["Conflict"];
+      413: components["responses"]["PayloadTooLarge"];
+      415: components["responses"]["UnsupportedMediaType"];
+      422: components["responses"]["UnprocessableEntity"];
+      500: components["responses"]["InternalServerError"];
+      503: components["responses"]["ServiceUnavailable"];
     };
   };
 }

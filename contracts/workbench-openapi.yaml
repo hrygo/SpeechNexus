@@ -72,6 +72,7 @@ tags:
   - name: saved-assets
   - name: voices
   - name: exports
+  - name: dubbing
 paths:
   /v1/workbench/status:
     get:
@@ -468,6 +469,44 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /v1/workbench/projects/{project_id}/meetings:
+    get:
+      tags: [meetings]
+      operationId: listProjectMeetings
+      x-nexus-pagination:
+        order: [created_at_desc, id_desc]
+        cursor_binding: [deployment, resource_kind, parent_scope]
+        cursor_opaque: true
+        consistency: live_keyset
+      summary: List project meetings
+      parameters:
+        - $ref: "#/components/parameters/ProjectIdPath"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Meetings.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
     post:
       tags: [meetings]
       operationId: createMeeting
@@ -776,6 +815,7 @@ paths:
   /v1/workbench/projects/{project_id}/teleprompter:
     get:
       tags: [teleprompter]
+      deprecated: true
       operationId: getTeleprompterState
       summary: Get teleprompter state
       description: |
@@ -811,6 +851,7 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
     put:
       tags: [teleprompter]
+      deprecated: true
       operationId: updateTeleprompterState
       summary: Update teleprompter position and manual takeover
       description: |
@@ -859,6 +900,7 @@ paths:
   /v1/workbench/projects/{project_id}/books:
     get:
       tags: [audiobooks]
+      deprecated: true
       operationId: listBooks
       x-nexus-pagination:
         order: [created_at_desc, id_desc]
@@ -900,6 +942,7 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
     post:
       tags: [audiobooks]
+      deprecated: true
       operationId: createBook
       summary: Create an audiobook project
       parameters:
@@ -945,6 +988,7 @@ paths:
   /v1/workbench/books/{book_id}:
     get:
       tags: [audiobooks]
+      deprecated: true
       operationId: getBook
       summary: Get an audiobook project
       parameters:
@@ -977,6 +1021,7 @@ paths:
   /v1/workbench/books/{book_id}/chapters:
     get:
       tags: [audiobooks]
+      deprecated: true
       operationId: listChapters
       x-nexus-pagination:
         order: [created_at_desc, id_desc]
@@ -1018,6 +1063,7 @@ paths:
           $ref: "#/components/responses/ServiceUnavailable"
     post:
       tags: [audiobooks]
+      deprecated: true
       operationId: createChapter
       summary: Create a chapter
       parameters:
@@ -1063,6 +1109,7 @@ paths:
   /v1/workbench/chapters/{chapter_id}:
     get:
       tags: [audiobooks]
+      deprecated: true
       operationId: getChapter
       summary: Get a chapter
       parameters:
@@ -2353,6 +2400,636 @@ paths:
           $ref: "#/components/responses/TooManyRequests"
         "503":
           $ref: "#/components/responses/RenderDispatchUnknown"
+  /v1/workbench/overview:
+    get:
+      tags: [status]
+      operationId: getWorkbenchOverview
+      summary: Read workbench overview metrics, recent items, weekly trend and featured voices
+      parameters:
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Workbench overview snapshot.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkbenchOverview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/projects/{project_id}/dubbing-scripts:
+    get:
+      tags: [dubbing]
+      operationId: listDubbingScripts
+      x-nexus-pagination:
+        order: [created_at_desc, id_desc]
+        cursor_binding: [deployment, resource_kind, parent_scope]
+        cursor_opaque: true
+        consistency: live_keyset
+      summary: List project dubbing scripts
+      parameters:
+        - $ref: "#/components/parameters/ProjectIdPath"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Dubbing scripts.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingScriptList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [dubbing]
+      operationId: createDubbingScript
+      summary: Create a two-layer flat dubbing script with optional initial segments
+      parameters:
+        - $ref: "#/components/parameters/ProjectIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DubbingScriptCreateRequest"
+      responses:
+        "201":
+          description: Dubbing script created.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingScriptDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-scripts/{script_id}:
+    get:
+      tags: [dubbing]
+      operationId: getDubbingScript
+      summary: Read a dubbing script and its ordered segment cards
+      parameters:
+        - $ref: "#/components/parameters/ScriptIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Dubbing script detail.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingScriptDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-scripts/{script_id}/segments:
+    post:
+      tags: [dubbing]
+      operationId: createDubbingSegment
+      summary: Append a segment card to a dubbing script
+      parameters:
+        - $ref: "#/components/parameters/ScriptIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DubbingSegmentCreateRequest"
+      responses:
+        "201":
+          description: Dubbing segment created.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingSegment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-segments/{segment_id}:
+    patch:
+      tags: [dubbing]
+      operationId: updateDubbingSegment
+      summary: Update a dubbing segment text, voice, prosody or phoneme annotations with CAS revision
+      parameters:
+        - $ref: "#/components/parameters/SegmentIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DubbingSegmentPatch"
+      responses:
+        "200":
+          description: Dubbing segment updated.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingSegment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-segments/{segment_id}/takes:
+    post:
+      tags: [dubbing]
+      operationId: createDubbingSegmentTake
+      summary: Render a single immutable Take for a dubbing segment
+      parameters:
+        - $ref: "#/components/parameters/SegmentIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DubbingTakeCreateRequest"
+      responses:
+        "202":
+          description: Dubbing segment Take accepted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingTakeAccepted"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-scripts/{script_id}/exports:
+    post:
+      tags: [dubbing]
+      operationId: createDubbingExport
+      summary: Queue a bucket-fenced audio export job for a dubbing script
+      parameters:
+        - $ref: "#/components/parameters/ScriptIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DubbingExportCreateRequest"
+      responses:
+        "202":
+          description: Dubbing export job queued.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExportJob"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/dubbing-scripts/{script_id}/srt:
+    get:
+      tags: [dubbing]
+      operationId: exportDubbingScriptSrt
+      summary: Export deterministic millisecond-timed SRT captions for a dubbing script
+      parameters:
+        - $ref: "#/components/parameters/ScriptIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Deterministic SRT subtitle export.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingSrtExport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/meetings/{meeting_id}/bookmarks:
+    get:
+      tags: [meetings]
+      operationId: listMeetingBookmarks
+      summary: List live bookmarks captured during a meeting
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Meeting bookmarks.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingBookmarkList"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+    post:
+      tags: [meetings]
+      operationId: createMeetingBookmark
+      summary: Create a timestamped highlight, action item, decision or risk bookmark during a meeting
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeetingBookmarkCreateRequest"
+      responses:
+        "201":
+          description: Meeting bookmark created.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingBookmark"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/meetings/{meeting_id}/bookmarks/{bookmark_id}:
+    patch:
+      tags: [meetings]
+      operationId: updateMeetingBookmark
+      summary: Update bookmark checked state, note or assignee label
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdPath"
+        - $ref: "#/components/parameters/BookmarkIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MeetingBookmarkPatch"
+      responses:
+        "200":
+          description: Meeting bookmark updated.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingBookmark"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/meetings/{meeting_id}/structured-minutes:
+    get:
+      tags: [meetings]
+      operationId: getMeetingStructuredMinutes
+      summary: Read deterministic speaker shares, chapters, decisions, action items, risks and verbatim quotes
+      parameters:
+        - $ref: "#/components/parameters/MeetingIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Structured meeting minutes projection.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MeetingStructuredMinutes"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v2/workbench/projects/{project_id}/assistant-turns:
+    post:
+      tags: [assistant]
+      operationId: createGroundedAssistantTurn
+      summary: Create an intranet-grounded assistant turn with explicit knowledge scopes and citations
+      parameters:
+        - $ref: "#/components/parameters/ProjectIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GroundedAssistantTurnCreateRequest"
+      responses:
+        "202":
+          description: Grounded assistant turn accepted.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroundedAssistantTurn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v2/workbench/assistant-turns/{turn_id}:
+    get:
+      tags: [assistant]
+      operationId: getGroundedAssistantTurn
+      summary: Get a grounded assistant turn with knowledge scopes and citations
+      parameters:
+        - $ref: "#/components/parameters/TurnIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Grounded assistant turn.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GroundedAssistantTurn"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/workbench/assistant-turns/{turn_id}/dubbing-handoff:
+    post:
+      tags: [assistant]
+      operationId: handoffAssistantTurnToDubbing
+      summary: Convert a completed assistant turn reply into a two-layer dubbing script draft
+      parameters:
+        - $ref: "#/components/parameters/TurnIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AssistantDubbingHandoffRequest"
+      responses:
+        "201":
+          description: Dubbing script draft created from assistant reply.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DubbingScriptDetail"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "408":
+          $ref: "#/components/responses/RequestTimeout"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
 components:
   securitySchemes:
     SharedServiceKey:
@@ -2455,6 +3132,24 @@ components:
         $ref: "#/components/schemas/Identifier"
     ExportIdPath:
       name: export_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Identifier"
+    ScriptIdPath:
+      name: script_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Identifier"
+    SegmentIdPath:
+      name: segment_id
+      in: path
+      required: true
+      schema:
+        $ref: "#/components/schemas/Identifier"
+    BookmarkIdPath:
+      name: bookmark_id
       in: path
       required: true
       schema:
@@ -4495,3 +5190,885 @@ components:
             $ref: "#/components/schemas/RenderGenerationV2"
         has_more:
           type: boolean
+    WorkbenchOverviewCounts:
+      type: object
+      additionalProperties: false
+      required: [active_projects, transcripts, dubbing_scripts, sealed_meetings]
+      properties:
+        active_projects:
+          type: integer
+          minimum: 0
+        transcripts:
+          type: integer
+          minimum: 0
+        dubbing_scripts:
+          type: integer
+          minimum: 0
+        sealed_meetings:
+          type: integer
+          minimum: 0
+    WorkbenchRecentItem:
+      type: object
+      additionalProperties: false
+      required: [id, kind, project_id, project_name, title, status, updated_at]
+      properties:
+        id:
+          $ref: "#/components/schemas/Identifier"
+        kind:
+          type: string
+          enum: [transcript, dubbing_script, meeting]
+        project_id:
+          $ref: "#/components/schemas/Identifier"
+        project_name:
+          type: string
+          minLength: 1
+          maxLength: 256
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        status:
+          type: string
+          minLength: 1
+          maxLength: 64
+        updated_at:
+          type: string
+          format: date-time
+    WorkbenchDailyTrendBucket:
+      type: object
+      additionalProperties: false
+      required: [date, transcripts_count, dubbing_segments_count, meetings_count]
+      properties:
+        date:
+          type: string
+          pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        transcripts_count:
+          type: integer
+          minimum: 0
+        dubbing_segments_count:
+          type: integer
+          minimum: 0
+        meetings_count:
+          type: integer
+          minimum: 0
+    WorkbenchOverview:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - workspace_id
+        - generated_at
+        - counts
+        - recent_items
+        - weekly_trend
+        - voice_catalogue_status
+        - featured_voices
+      properties:
+        object:
+          const: nexus.workbench_overview
+        workspace_id:
+          $ref: "#/components/schemas/Identifier"
+        generated_at:
+          type: string
+          format: date-time
+        counts:
+          $ref: "#/components/schemas/WorkbenchOverviewCounts"
+        recent_items:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/WorkbenchRecentItem"
+        weekly_trend:
+          type: array
+          minItems: 7
+          maxItems: 7
+          items:
+            $ref: "#/components/schemas/WorkbenchDailyTrendBucket"
+        voice_catalogue_status:
+          type: string
+          enum: [ready, unavailable]
+        featured_voices:
+          type: array
+          maxItems: 6
+          items:
+            $ref: "#/components/schemas/VoiceSummary"
+    PhonemeOverride:
+      type: object
+      additionalProperties: false
+      required: [span, pinyin]
+      properties:
+        span:
+          type: string
+          minLength: 1
+          maxLength: 64
+        pinyin:
+          type: string
+          minLength: 1
+          maxLength: 64
+    EmphasisSpan:
+      type: object
+      additionalProperties: false
+      required: [start, end, level]
+      properties:
+        start:
+          type: integer
+          minimum: 0
+        end:
+          type: integer
+          minimum: 1
+        level:
+          type: string
+          enum: [moderate, strong]
+    DubbingSegmentSeed:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        voice:
+          $ref: "#/components/schemas/ResourceReference"
+        speaking_rate:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+        prosody_stability:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        pause_after_ms:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        phoneme_overrides:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/PhonemeOverride"
+        emphasis_spans:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/EmphasisSpan"
+    DubbingScript:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - id
+        - project_id
+        - title
+        - status
+        - revision
+        - segment_count
+        - created_at
+        - updated_at
+      properties:
+        object:
+          const: nexus.dubbing_script
+        id:
+          $ref: "#/components/schemas/Identifier"
+        project_id:
+          $ref: "#/components/schemas/Identifier"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        status:
+          type: string
+          enum: [draft, ready, exporting]
+        revision:
+          $ref: "#/components/schemas/Revision"
+        segment_count:
+          type: integer
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DubbingScriptList:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more, next_cursor]
+      properties:
+        object:
+          const: nexus.list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/DubbingScript"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    DubbingSegment:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - id
+        - script_id
+        - ordinal
+        - revision
+        - status
+        - text
+        - voice
+        - model
+        - model_binding
+        - speaking_rate
+        - prosody_stability
+        - pause_after_ms
+        - phoneme_overrides
+        - emphasis_spans
+        - take_count
+        - latest_speech_job_id
+        - saved_asset_id
+        - created_at
+        - updated_at
+      properties:
+        object:
+          const: nexus.dubbing_segment
+        id:
+          $ref: "#/components/schemas/Identifier"
+        script_id:
+          $ref: "#/components/schemas/Identifier"
+        ordinal:
+          type: integer
+          minimum: 0
+        revision:
+          $ref: "#/components/schemas/Revision"
+        status:
+          type: string
+          enum: [pending, generating, ready, stale, failed]
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        voice:
+          $ref: "#/components/schemas/ResourceReference"
+        model:
+          type: string
+          minLength: 1
+          maxLength: 128
+        model_binding:
+          $ref: "#/components/schemas/ResourceReference"
+        speaking_rate:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+        prosody_stability:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        pause_after_ms:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        phoneme_overrides:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/PhonemeOverride"
+        emphasis_spans:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/EmphasisSpan"
+        take_count:
+          type: integer
+          minimum: 0
+        latest_speech_job_id:
+          type: [string, "null"]
+        saved_asset_id:
+          type: [string, "null"]
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    DubbingScriptCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [title, default_voice, default_model, model_binding]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        default_voice:
+          $ref: "#/components/schemas/ResourceReference"
+        default_model:
+          type: string
+          minLength: 1
+          maxLength: 128
+        model_binding:
+          $ref: "#/components/schemas/ResourceReference"
+        initial_segments:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/DubbingSegmentSeed"
+    DubbingScriptDetail:
+      type: object
+      additionalProperties: false
+      required: [object, script, segments]
+      properties:
+        object:
+          const: nexus.dubbing_script_detail
+        script:
+          $ref: "#/components/schemas/DubbingScript"
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/DubbingSegment"
+    DubbingSegmentCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [ordinal, text, voice, model, model_binding]
+      properties:
+        ordinal:
+          type: integer
+          minimum: 0
+          maximum: 9999
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        voice:
+          $ref: "#/components/schemas/ResourceReference"
+        model:
+          type: string
+          minLength: 1
+          maxLength: 128
+        model_binding:
+          $ref: "#/components/schemas/ResourceReference"
+        speaking_rate:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+        prosody_stability:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        pause_after_ms:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        phoneme_overrides:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/PhonemeOverride"
+        emphasis_spans:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/EmphasisSpan"
+    DubbingSegmentPatch:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision:
+          $ref: "#/components/schemas/Revision"
+        text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        voice:
+          $ref: "#/components/schemas/ResourceReference"
+        speaking_rate:
+          type: number
+          minimum: 0.5
+          maximum: 2.0
+        prosody_stability:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        pause_after_ms:
+          type: integer
+          minimum: 0
+          maximum: 5000
+        phoneme_overrides:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/PhonemeOverride"
+        emphasis_spans:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/EmphasisSpan"
+    DubbingTakeCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_revision]
+      properties:
+        expected_revision:
+          $ref: "#/components/schemas/Revision"
+    DubbingTakeAccepted:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - take_id
+        - segment_id
+        - segment_revision
+        - speech_job_id
+        - status
+        - created_at
+      properties:
+        object:
+          const: nexus.dubbing_take
+        take_id:
+          $ref: "#/components/schemas/Identifier"
+        segment_id:
+          $ref: "#/components/schemas/Identifier"
+        segment_revision:
+          $ref: "#/components/schemas/Revision"
+        speech_job_id:
+          $ref: "#/components/schemas/Identifier"
+        status:
+          type: string
+          enum: [queued, generating, ready]
+        created_at:
+          type: string
+          format: date-time
+    DubbingExportCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [format, expected_revision]
+      properties:
+        format:
+          type: string
+          enum: [wav, mp3, zip]
+        expected_revision:
+          $ref: "#/components/schemas/Revision"
+        segment_ids:
+          type: array
+          minItems: 1
+          maxItems: 256
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Identifier"
+    DubbingSrtCue:
+      type: object
+      additionalProperties: false
+      required: [index, segment_id, start_ms, end_ms, text]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+        segment_id:
+          $ref: "#/components/schemas/Identifier"
+        start_ms:
+          type: integer
+          minimum: 0
+        end_ms:
+          type: integer
+          minimum: 1
+        text:
+          type: string
+          minLength: 1
+    DubbingSrtExport:
+      type: object
+      additionalProperties: false
+      required: [object, script_id, title, revision, total_duration_ms, srt_text, cues]
+      properties:
+        object:
+          const: nexus.dubbing_srt
+        script_id:
+          $ref: "#/components/schemas/Identifier"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        revision:
+          $ref: "#/components/schemas/Revision"
+        total_duration_ms:
+          type: integer
+          minimum: 0
+        srt_text:
+          type: string
+        cues:
+          type: array
+          items:
+            $ref: "#/components/schemas/DubbingSrtCue"
+    MeetingList:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more, next_cursor]
+      properties:
+        object:
+          const: nexus.list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Meeting"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    MeetingBookmark:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - id
+        - meeting_id
+        - kind
+        - timestamp_ms
+        - utterance_id
+        - speaker_label
+        - assignee_label
+        - note
+        - checked
+        - created_at
+        - updated_at
+      properties:
+        object:
+          const: nexus.meeting_bookmark
+        id:
+          $ref: "#/components/schemas/Identifier"
+        meeting_id:
+          $ref: "#/components/schemas/Identifier"
+        kind:
+          type: string
+          enum: [highlight, action_item, decision, risk]
+        timestamp_ms:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+        utterance_id:
+          type: [string, "null"]
+        speaker_label:
+          type: [string, "null"]
+        assignee_label:
+          type: [string, "null"]
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        checked:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+    MeetingBookmarkList:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more, next_cursor]
+      properties:
+        object:
+          const: nexus.list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingBookmark"
+        has_more:
+          type: boolean
+        next_cursor:
+          type: [string, "null"]
+    MeetingBookmarkCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, timestamp_ms, note]
+      properties:
+        kind:
+          type: string
+          enum: [highlight, action_item, decision, risk]
+        timestamp_ms:
+          type: integer
+          minimum: 0
+          maximum: 86400000
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        utterance_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        speaker_label:
+          type: string
+          minLength: 1
+          maxLength: 128
+        assignee_label:
+          type: string
+          minLength: 1
+          maxLength: 128
+    MeetingBookmarkPatch:
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        checked:
+          type: boolean
+        note:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        assignee_label:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 128
+            - type: "null"
+    MeetingSpeakerShare:
+      type: object
+      additionalProperties: false
+      required: [speaker, duration_ms, share_ratio, turn_count]
+      properties:
+        speaker:
+          type: string
+          minLength: 1
+          maxLength: 128
+        duration_ms:
+          type: integer
+          minimum: 0
+        share_ratio:
+          type: number
+          minimum: 0.0
+          maximum: 1.0
+        turn_count:
+          type: integer
+          minimum: 1
+    MeetingTopicChapter:
+      type: object
+      additionalProperties: false
+      required: [index, title, start_ms, end_ms]
+      properties:
+        index:
+          type: integer
+          minimum: 1
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        start_ms:
+          type: integer
+          minimum: 0
+        end_ms:
+          type: integer
+          minimum: 0
+    MeetingDecisionItem:
+      type: object
+      additionalProperties: false
+      required: [id, summary, timestamp_ms]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        timestamp_ms:
+          type: integer
+          minimum: 0
+    MeetingActionItem:
+      type: object
+      additionalProperties: false
+      required: [id, bookmark_id, text, assignee_label, checked, timestamp_ms]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        bookmark_id:
+          type: [string, "null"]
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        assignee_label:
+          type: [string, "null"]
+        checked:
+          type: boolean
+        timestamp_ms:
+          type: integer
+          minimum: 0
+    MeetingRiskItem:
+      type: object
+      additionalProperties: false
+      required: [id, summary, timestamp_ms]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        summary:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        timestamp_ms:
+          type: integer
+          minimum: 0
+    MeetingVerbatimQuote:
+      type: object
+      additionalProperties: false
+      required: [id, speaker, text, start_ms, end_ms]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        speaker:
+          type: string
+          minLength: 1
+          maxLength: 128
+        text:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        start_ms:
+          type: integer
+          minimum: 0
+        end_ms:
+          type: integer
+          minimum: 0
+    MeetingStructuredMinutes:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - meeting_id
+        - transcript_id
+        - source_revision
+        - llm_summary_status
+        - minutes_text
+        - speaker_shares
+        - chapters
+        - decisions
+        - action_items
+        - risks
+        - verbatim_quotes
+      properties:
+        object:
+          const: nexus.meeting_structured_minutes
+        meeting_id:
+          $ref: "#/components/schemas/Identifier"
+        transcript_id:
+          $ref: "#/components/schemas/Identifier"
+        source_revision:
+          $ref: "#/components/schemas/Revision"
+        llm_summary_status:
+          type: string
+          enum: [ready, pending, disabled, failed]
+        minutes_text:
+          type: [string, "null"]
+        speaker_shares:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingSpeakerShare"
+        chapters:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingTopicChapter"
+        decisions:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingDecisionItem"
+        action_items:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingActionItem"
+        risks:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingRiskItem"
+        verbatim_quotes:
+          type: array
+          items:
+            $ref: "#/components/schemas/MeetingVerbatimQuote"
+    AssistantCitation:
+      type: object
+      additionalProperties: false
+      required: [source_kind, resource_id, title, snippet, timestamp_ms]
+      properties:
+        source_kind:
+          type: string
+          enum: [transcript, meeting, lexicon]
+        resource_id:
+          $ref: "#/components/schemas/Identifier"
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        snippet:
+          type: string
+          minLength: 1
+          maxLength: 512
+        timestamp_ms:
+          type: [integer, "null"]
+          minimum: 0
+    GroundedAssistantTurnCreateRequest:
+      type: object
+      additionalProperties: false
+      required: [input_text, voice]
+      properties:
+        input_text:
+          type: string
+          minLength: 1
+          maxLength: 20000
+        voice:
+          $ref: "#/components/schemas/ResourceReference"
+        knowledge_scopes:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [project_transcripts, sealed_meetings, pronunciation_lexicon]
+        model:
+          type: string
+          minLength: 1
+          maxLength: 128
+        profile:
+          $ref: "#/components/schemas/ResourceReference"
+    GroundedAssistantTurn:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - turn
+        - knowledge_scopes
+        - citations
+      properties:
+        object:
+          const: nexus.grounded_assistant_turn
+        turn:
+          $ref: "#/components/schemas/AssistantTurn"
+        knowledge_scopes:
+          type: array
+          items:
+            type: string
+            enum: [project_transcripts, sealed_meetings, pronunciation_lexicon]
+        citations:
+          type: array
+          items:
+            $ref: "#/components/schemas/AssistantCitation"
+    AssistantDubbingHandoffRequest:
+      type: object
+      additionalProperties: false
+      required: [default_model, model_binding]
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 256
+        default_model:
+          type: string
+          minLength: 1
+          maxLength: 128
+        model_binding:
+          $ref: "#/components/schemas/ResourceReference"

@@ -2,8 +2,8 @@
   "version": "1.0.0",
   "scope": "workbench HTTP surface only; other surfaces and behaviour review are separate units",
   "contract": "contracts/workbench-openapi.yaml",
-  "contract_sha256": "9db36080e07a14e50c3a235ca96c80c8fd673044a8ed65663695515a6d69ca45",
-  "audited_head": "9a03d433f42d15c2d102b31d1fd9ed66360ec11e",
+  "contract_sha256": "64fc6c8406c8e163ced6a4edb62a50e66792828c024a55c548423b9200317d57",
+  "audited_head": "d98e8b9168d259c52ad37723154cad0b7b1563ea",
   "operations": [
     {
       "id": "cancelAssistantTurn",
@@ -139,6 +139,91 @@
       "status": "bound"
     },
     {
+      "id": "createDubbingExport",
+      "method": "post",
+      "path": "/v1/workbench/dubbing-scripts/{script_id}/exports",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "createDubbingScript",
+      "method": "post",
+      "path": "/v1/workbench/projects/{project_id}/dubbing-scripts",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "createDubbingSegment",
+      "method": "post",
+      "path": "/v1/workbench/dubbing-scripts/{script_id}/segments",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "createDubbingSegmentTake",
+      "method": "post",
+      "path": "/v1/workbench/dubbing-segments/{segment_id}/takes",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "createGroundedAssistantTurn",
+      "method": "post",
+      "path": "/v2/workbench/projects/{project_id}/assistant-turns",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
       "id": "createMeeting",
       "method": "post",
       "path": "/v1/workbench/projects/{project_id}/meetings",
@@ -160,6 +245,23 @@
         "web/workbench/src/meetings/MeetingHost.test.tsx",
         "web/workbench/src/meetings/meeting-client.test.ts",
         "web/workbench/src/meetings/meeting-session.test.ts"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "createMeetingBookmark",
+      "method": "post",
+      "path": "/v1/workbench/meetings/{meeting_id}/bookmarks",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
       ],
       "status": "bound"
     },
@@ -379,6 +481,23 @@
       "status": "bound"
     },
     {
+      "id": "exportDubbingScriptSrt",
+      "method": "get",
+      "path": "/v1/workbench/dubbing-scripts/{script_id}/srt",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
       "id": "generateRenderUnit",
       "method": "post",
       "path": "/v1/workbench/render-units/{unit_id}/generations",
@@ -521,6 +640,40 @@
       }
     },
     {
+      "id": "getDubbingScript",
+      "method": "get",
+      "path": "/v1/workbench/dubbing-scripts/{script_id}",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "getGroundedAssistantTurn",
+      "method": "get",
+      "path": "/v2/workbench/assistant-turns/{turn_id}",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
       "id": "getMeeting",
       "method": "get",
       "path": "/v1/workbench/meetings/{meeting_id}",
@@ -563,6 +716,23 @@
         "web/workbench/src/meetings/MeetingHost.test.tsx",
         "web/workbench/src/meetings/meeting-client.test.ts",
         "web/workbench/src/meetings/meeting-session.test.ts"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "getMeetingStructuredMinutes",
+      "method": "get",
+      "path": "/v1/workbench/meetings/{meeting_id}/structured-minutes",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
       ],
       "status": "bound"
     },
@@ -787,6 +957,23 @@
       "status": "bound"
     },
     {
+      "id": "getWorkbenchOverview",
+      "method": "get",
+      "path": "/v1/workbench/overview",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
       "id": "getWorkbenchStatus",
       "method": "get",
       "path": "/v1/workbench/status",
@@ -855,6 +1042,23 @@
       "status": "bound"
     },
     {
+      "id": "handoffAssistantTurnToDubbing",
+      "method": "post",
+      "path": "/v1/workbench/assistant-turns/{turn_id}/dubbing-handoff",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
       "id": "listBooks",
       "method": "get",
       "path": "/v1/workbench/projects/{project_id}/books",
@@ -893,6 +1097,57 @@
         "tests/web/render-refusal.behavior.spec.mjs",
         "web/workbench/src/books/BooksHost.test.tsx",
         "web/workbench/src/manuscripts/workbench-client.test.ts"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "listDubbingScripts",
+      "method": "get",
+      "path": "/v1/workbench/projects/{project_id}/dubbing-scripts",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "listMeetingBookmarks",
+      "method": "get",
+      "path": "/v1/workbench/meetings/{meeting_id}/bookmarks",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "listProjectMeetings",
+      "method": "get",
+      "path": "/v1/workbench/projects/{project_id}/meetings",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
       ],
       "status": "bound"
     },
@@ -1112,6 +1367,40 @@
         "unblock_condition": "导出面板改为消费 streamExportEvents，按原游标恢复并去重；不得以轮询冒充 SSE 覆盖",
         "impact": "导出进度仅靠轮询 getBookExport；SSE 的续读/410/去重语义无正式消费者，AC-08 未通过"
       }
+    },
+    {
+      "id": "updateDubbingSegment",
+      "method": "patch",
+      "path": "/v1/workbench/dubbing-segments/{segment_id}",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
+    },
+    {
+      "id": "updateMeetingBookmark",
+      "method": "patch",
+      "path": "/v1/workbench/meetings/{meeting_id}/bookmarks/{bookmark_id}",
+      "binding": {
+        "path_entry": true,
+        "http_operation_union": true,
+        "python_http_schema": true
+      },
+      "consumers": [
+        "web/workbench/src/manuscripts/workbench-client.ts"
+      ],
+      "tests": [
+        "tests/unit/backend/test_workbench_studio.py"
+      ],
+      "status": "bound"
     },
     {
       "id": "updateProject",

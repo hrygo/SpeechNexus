@@ -26,6 +26,7 @@ from speechnexus_backend.workbench.application.render_copies import WorkbenchRen
 from speechnexus_backend.workbench.application.render_reconcile import RenderReconciler
 from speechnexus_backend.workbench.application.render_units import WorkbenchRenderUnits
 from speechnexus_backend.workbench.application.saved_assets import WorkbenchSavedAssets
+from speechnexus_backend.workbench.application.studio import WorkbenchStudio
 from speechnexus_backend.workbench.application.teleprompter import WorkbenchTeleprompter
 from speechnexus_backend.workbench.application.versions import WorkbenchVersions
 from speechnexus_backend.workbench.application.voices import WorkbenchVoices
@@ -65,6 +66,7 @@ from speechnexus_backend.workbench.infrastructure.postgres_render_units import (
     PostgresRenderUnits,
 )
 from speechnexus_backend.workbench.infrastructure.postgres_saved_assets import PostgresSavedAssets
+from speechnexus_backend.workbench.infrastructure.postgres_studio import PostgresWorkbenchStudio
 from speechnexus_backend.workbench.infrastructure.postgres_teleprompter import (
     PostgresTeleprompter,
 )
@@ -79,6 +81,10 @@ from speechnexus_backend.workbench.infrastructure.public_voice_catalogue import 
     PublicVoiceCatalogue,
 )
 from speechnexus_backend.workbench.infrastructure.runtime_schema import SCHEMA_REVISION, TABLES
+from speechnexus_backend.workbench.infrastructure.studio_extensions_schema import (
+    DUBBING_ANNOTATION_UPDATABLE_COLUMNS,
+    MEETING_BOOKMARK_UPDATABLE_COLUMNS,
+)
 from speechnexus_backend.workbench.interfaces.runtime_ingress import RuntimeIngress
 from speechnexus_backend.workbench.runtime_settings import WorkbenchSettings
 from speechnexus_portable_sql.psycopg_driver import connect_async as portable_connect_async
@@ -138,6 +144,8 @@ _UPDATE_COLUMNS = {
     },
     "projects": {"metadata_revision"},
     "transcripts": {"head_revision"},
+    "dubbing_segment_annotations": set(DUBBING_ANNOTATION_UPDATABLE_COLUMNS),
+    "meeting_bookmarks": set(MEETING_BOOKMARK_UPDATABLE_COLUMNS),
     "meetings": {
         "version",
         "updated_at",
@@ -900,6 +908,16 @@ def create_runtime_app(
             if objects is not None:
                 objects.close()
 
+    assistant_service = WorkbenchAssistant(PostgresAssistantTurns(versions), llm)
+    exports_service = WorkbenchExports(exports)
+    studio_service = WorkbenchStudio(
+        PostgresWorkbenchStudio(versions),
+        voices=voices,
+        render_units=render_units,
+        exports=exports_service,
+        assistant=assistant_service,
+        llm_enabled=llm.profile is not None,
+    )
     app = create_app(
         WorkbenchVersions(versions),
         # An accepted deletion is a promise the deployment must be able to keep, so the
@@ -928,11 +946,12 @@ def create_runtime_app(
         ),
         download_timeout_seconds=settings.download_timeout_seconds,
         voices=voices,
+        studio=studio_service,
         books=books,
         # The same deployment-configured intranet LLM serves the assistant; with none
         # configured it reports a stable disabled error instead of a client-chosen model.
-        assistant=WorkbenchAssistant(PostgresAssistantTurns(versions), llm),
-        exports=WorkbenchExports(exports),
+        assistant=assistant_service,
+        exports=exports_service,
         capabilities=capabilities,
         render_units=render_units,
         default_workspace_id=settings.workspace_id,

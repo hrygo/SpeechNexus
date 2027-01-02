@@ -34,6 +34,7 @@ from typing import Any, TextIO, cast
 
 from speechnexus_backend.workbench.infrastructure.exports_schema import export_bucket_no
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
+    EXPORT_LEASE_UPGRADE_FROM_REVISION,
     PREVIOUS_SCHEMA_REVISION,
     SCHEMA_REVISION,
     bootstrap_sql,
@@ -41,6 +42,7 @@ from speechnexus_backend.workbench.infrastructure.runtime_schema import (
     runtime_grants_sql,
     upgrade_v12_add_columns_sql,
     upgrade_v12_finalize_sql,
+    upgrade_v13_to_v14_sql,
 )
 from speechnexus_backend.workbench.infrastructure.version_schema import schema_identifier
 from speechnexus_portable_sql.psycopg_driver import PortableConnection
@@ -243,7 +245,7 @@ def run(value: Plan, out: TextIO) -> None:
             )
         else:
             revision = _recorded_revision(connection, value.schema)
-            if revision == PREVIOUS_SCHEMA_REVISION:
+            if revision == EXPORT_LEASE_UPGRADE_FROM_REVISION:
                 _execute_composed(connection, upgrade_v12_add_columns_sql(value.schema))
                 rows = (
                     _execute_composed(
@@ -264,6 +266,14 @@ def run(value: Plan, out: TextIO) -> None:
                         ),
                     )
                 _execute_composed(connection, upgrade_v12_finalize_sql(value.schema))
+                print(
+                    f"OK: upgraded workbench schema {value.schema} from revision "
+                    f"{EXPORT_LEASE_UPGRADE_FROM_REVISION} to {PREVIOUS_SCHEMA_REVISION}",
+                    file=out,
+                )
+                revision = PREVIOUS_SCHEMA_REVISION
+            if revision == PREVIOUS_SCHEMA_REVISION:
+                _execute_composed(connection, upgrade_v13_to_v14_sql(value.schema))
                 print(
                     f"OK: upgraded workbench schema {value.schema} from revision "
                     f"{PREVIOUS_SCHEMA_REVISION} to {SCHEMA_REVISION}",

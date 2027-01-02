@@ -21,6 +21,7 @@ import pytest
 from speechnexus_backend.workbench import migrate
 from speechnexus_backend.workbench.infrastructure.exports_schema import export_bucket_no
 from speechnexus_backend.workbench.infrastructure.runtime_schema import (
+    EXPORT_LEASE_UPGRADE_FROM_REVISION,
     PREVIOUS_SCHEMA_REVISION,
     SCHEMA_REVISION,
 )
@@ -213,7 +214,7 @@ def test_a_stale_revision_fails_instead_of_editing_the_namespace(
     connection: FakeConnection,
 ) -> None:
     connection.schema_exists = True
-    connection.revision = SCHEMA_REVISION - 2
+    connection.revision = EXPORT_LEASE_UPGRADE_FROM_REVISION - 1
     with pytest.raises(ValueError, match="fresh-only"):
         _run(migrate.plan(ENV))
 
@@ -222,16 +223,38 @@ def test_revision_12_upgrades_export_jobs_lease_columns_and_backfills_buckets(
     connection: FakeConnection,
 ) -> None:
     connection.schema_exists = True
-    connection.revision = PREVIOUS_SCHEMA_REVISION
+    connection.revision = EXPORT_LEASE_UPGRADE_FROM_REVISION
     connection.export_ids = ("exp-alpha", "exp-beta")
     lines = _run(migrate.plan(ENV))
     joined = "\n".join(connection.statements)
     assert "ADD COLUMN IF NOT EXISTS bucket_no" in joined
     assert "ALTER COLUMN bucket_no SET NOT NULL" in joined
+    assert "CREATE TABLE IF NOT EXISTS" in joined
     assert connection.backfilled_buckets == [
         (export_bucket_no("exp-alpha"), "exp-alpha"),
         (export_bucket_no("exp-beta"), "exp-beta"),
     ]
+    assert (
+        lines[0] == f"OK: upgraded workbench schema workbench from revision "
+        f"{EXPORT_LEASE_UPGRADE_FROM_REVISION} to {PREVIOUS_SCHEMA_REVISION}"
+    )
+    assert (
+        lines[1]
+        == f"OK: upgraded workbench schema workbench from revision {PREVIOUS_SCHEMA_REVISION} "
+        f"to {SCHEMA_REVISION}"
+    )
+
+
+def test_revision_13_upgrades_studio_extension_tables_to_14(
+    connection: FakeConnection,
+) -> None:
+    connection.schema_exists = True
+    connection.revision = PREVIOUS_SCHEMA_REVISION
+    lines = _run(migrate.plan(ENV))
+    joined = "\n".join(connection.statements)
+    assert "dubbing_segment_annotations" in joined
+    assert "meeting_bookmarks" in joined
+    assert "assistant_turn_contexts" in joined
     assert (
         lines[0]
         == f"OK: upgraded workbench schema workbench from revision {PREVIOUS_SCHEMA_REVISION} "

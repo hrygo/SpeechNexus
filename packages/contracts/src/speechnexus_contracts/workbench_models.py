@@ -255,6 +255,118 @@ class ExportCancelledEventData(TypedDict):
     status: Literal["cancelled"]
 
 
+class WorkbenchOverviewCounts(TypedDict):
+    active_projects: int
+    transcripts: int
+    dubbing_scripts: int
+    sealed_meetings: int
+
+
+class WorkbenchDailyTrendBucket(TypedDict):
+    date: str
+    transcripts_count: int
+    dubbing_segments_count: int
+    meetings_count: int
+
+
+class PhonemeOverride(TypedDict):
+    span: str
+    pinyin: str
+
+
+class EmphasisSpan(TypedDict):
+    start: int
+    end: int
+    level: Literal["moderate", "strong"]
+
+
+class DubbingSegmentCreateRequest(TypedDict):
+    ordinal: int
+    text: str
+    voice: ResourceReference
+    model: str
+    model_binding: ResourceReference
+    speaking_rate: NotRequired[float]
+    prosody_stability: NotRequired[float]
+    pause_after_ms: NotRequired[int]
+    phoneme_overrides: NotRequired[list[PhonemeOverride]]
+    emphasis_spans: NotRequired[list[EmphasisSpan]]
+
+
+class MeetingBookmarkCreateRequest(TypedDict):
+    kind: Literal["highlight", "action_item", "decision", "risk"]
+    timestamp_ms: int
+    note: str
+    utterance_id: NotRequired[str]
+    speaker_label: NotRequired[str]
+    assignee_label: NotRequired[str]
+
+
+class MeetingBookmarkPatch(TypedDict):
+    checked: NotRequired[bool]
+    note: NotRequired[str]
+    assignee_label: NotRequired[str | None]
+
+
+class MeetingSpeakerShare(TypedDict):
+    speaker: str
+    duration_ms: int
+    share_ratio: float
+    turn_count: int
+
+
+class MeetingTopicChapter(TypedDict):
+    index: int
+    title: str
+    start_ms: int
+    end_ms: int
+
+
+class MeetingDecisionItem(TypedDict):
+    id: str
+    summary: str
+    timestamp_ms: int
+
+
+class MeetingActionItem(TypedDict):
+    id: str
+    bookmark_id: str | None
+    text: str
+    assignee_label: str | None
+    checked: bool
+    timestamp_ms: int
+
+
+class MeetingRiskItem(TypedDict):
+    id: str
+    summary: str
+    timestamp_ms: int
+
+
+class MeetingVerbatimQuote(TypedDict):
+    id: str
+    speaker: str
+    text: str
+    start_ms: int
+    end_ms: int
+
+
+class GroundedAssistantTurnCreateRequest(TypedDict):
+    input_text: str
+    voice: ResourceReference
+    knowledge_scopes: NotRequired[
+        list[Literal["project_transcripts", "sealed_meetings", "pronunciation_lexicon"]]
+    ]
+    model: NotRequired[str]
+    profile: NotRequired[ResourceReference]
+
+
+class AssistantDubbingHandoffRequest(TypedDict):
+    title: NotRequired[str]
+    default_model: str
+    model_binding: ResourceReference
+
+
 type Identifier = ExternalSharedIdentifiersSchemaJsonIdentifier
 
 
@@ -703,6 +815,159 @@ class ExportArtifactPublishedEventData(TypedDict):
     artifact: ExportArtifact
 
 
+class WorkbenchRecentItem(TypedDict):
+    id: Identifier
+    kind: Literal["transcript", "dubbing_script", "meeting"]
+    project_id: Identifier
+    project_name: str
+    title: str
+    status: str
+    updated_at: str
+
+
+class DubbingScript(TypedDict):
+    object: Literal["nexus.dubbing_script"]
+    id: Identifier
+    project_id: Identifier
+    title: str
+    status: Literal["draft", "ready", "exporting"]
+    revision: Revision
+    segment_count: int
+    created_at: str
+    updated_at: str
+
+
+class DubbingScriptList(TypedDict):
+    object: Literal["nexus.list"]
+    data: list[DubbingScript]
+    has_more: bool
+    next_cursor: str | None
+
+
+class DubbingSegmentSeed(TypedDict):
+    text: str
+    voice: NotRequired[ResourceReference]
+    speaking_rate: NotRequired[float]
+    prosody_stability: NotRequired[float]
+    pause_after_ms: NotRequired[int]
+    phoneme_overrides: NotRequired[list[PhonemeOverride]]
+    emphasis_spans: NotRequired[list[EmphasisSpan]]
+
+
+class DubbingSegment(TypedDict):
+    object: Literal["nexus.dubbing_segment"]
+    id: Identifier
+    script_id: Identifier
+    ordinal: int
+    revision: Revision
+    status: Literal["pending", "generating", "ready", "stale", "failed"]
+    text: str
+    voice: ResourceReference
+    model: str
+    model_binding: ResourceReference
+    speaking_rate: float
+    prosody_stability: float
+    pause_after_ms: int
+    phoneme_overrides: list[PhonemeOverride]
+    emphasis_spans: list[EmphasisSpan]
+    take_count: int
+    latest_speech_job_id: str | None
+    saved_asset_id: str | None
+    created_at: str
+    updated_at: str
+
+
+class DubbingSegmentPatch(TypedDict):
+    expected_revision: Revision
+    text: NotRequired[str]
+    voice: NotRequired[ResourceReference]
+    speaking_rate: NotRequired[float]
+    prosody_stability: NotRequired[float]
+    pause_after_ms: NotRequired[int]
+    phoneme_overrides: NotRequired[list[PhonemeOverride]]
+    emphasis_spans: NotRequired[list[EmphasisSpan]]
+
+
+class DubbingTakeCreateRequest(TypedDict):
+    expected_revision: Revision
+
+
+class DubbingTakeAccepted(TypedDict):
+    object: Literal["nexus.dubbing_take"]
+    take_id: Identifier
+    segment_id: Identifier
+    segment_revision: Revision
+    speech_job_id: Identifier
+    status: Literal["queued", "generating", "ready"]
+    created_at: str
+
+
+class DubbingExportCreateRequest(TypedDict):
+    format: Literal["wav", "mp3", "zip"]
+    expected_revision: Revision
+    segment_ids: NotRequired[list[Identifier]]
+
+
+class DubbingSrtCue(TypedDict):
+    index: int
+    segment_id: Identifier
+    start_ms: int
+    end_ms: int
+    text: str
+
+
+class MeetingList(TypedDict):
+    object: Literal["nexus.list"]
+    data: list[Meeting]
+    has_more: bool
+    next_cursor: str | None
+
+
+class MeetingBookmark(TypedDict):
+    object: Literal["nexus.meeting_bookmark"]
+    id: Identifier
+    meeting_id: Identifier
+    kind: Literal["highlight", "action_item", "decision", "risk"]
+    timestamp_ms: int
+    utterance_id: str | None
+    speaker_label: str | None
+    assignee_label: str | None
+    note: str
+    checked: bool
+    created_at: str
+    updated_at: str
+
+
+class MeetingBookmarkList(TypedDict):
+    object: Literal["nexus.list"]
+    data: list[MeetingBookmark]
+    has_more: bool
+    next_cursor: str | None
+
+
+class MeetingStructuredMinutes(TypedDict):
+    object: Literal["nexus.meeting_structured_minutes"]
+    meeting_id: Identifier
+    transcript_id: Identifier
+    source_revision: Revision
+    llm_summary_status: Literal["ready", "pending", "disabled", "failed"]
+    minutes_text: str | None
+    speaker_shares: list[MeetingSpeakerShare]
+    chapters: list[MeetingTopicChapter]
+    decisions: list[MeetingDecisionItem]
+    action_items: list[MeetingActionItem]
+    risks: list[MeetingRiskItem]
+    verbatim_quotes: list[MeetingVerbatimQuote]
+
+
+class AssistantCitation(TypedDict):
+    source_kind: Literal["transcript", "meeting", "lexicon"]
+    resource_id: Identifier
+    title: str
+    snippet: str
+    timestamp_ms: int | None
+
+
 class ProjectCreateRequest(TypedDict):
     workspace_id: NotRequired[Identifier]
     name: str
@@ -869,6 +1134,50 @@ class ExportArtifactPublishedEvent(TypedDict):
     data: ExportArtifactPublishedEventData
 
 
+class WorkbenchOverview(TypedDict):
+    object: Literal["nexus.workbench_overview"]
+    workspace_id: Identifier
+    generated_at: str
+    counts: WorkbenchOverviewCounts
+    recent_items: list[WorkbenchRecentItem]
+    weekly_trend: list[WorkbenchDailyTrendBucket]
+    voice_catalogue_status: Literal["ready", "unavailable"]
+    featured_voices: list[VoiceSummary]
+
+
+class DubbingScriptCreateRequest(TypedDict):
+    title: str
+    default_voice: ResourceReference
+    default_model: str
+    model_binding: ResourceReference
+    initial_segments: NotRequired[list[DubbingSegmentSeed]]
+
+
+class DubbingScriptDetail(TypedDict):
+    object: Literal["nexus.dubbing_script_detail"]
+    script: DubbingScript
+    segments: list[DubbingSegment]
+
+
+class DubbingSrtExport(TypedDict):
+    object: Literal["nexus.dubbing_srt"]
+    script_id: Identifier
+    title: str
+    revision: Revision
+    total_duration_ms: int
+    srt_text: str
+    cues: list[DubbingSrtCue]
+
+
+class GroundedAssistantTurn(TypedDict):
+    object: Literal["nexus.grounded_assistant_turn"]
+    turn: AssistantTurn
+    knowledge_scopes: list[
+        Literal["project_transcripts", "sealed_meetings", "pronunciation_lexicon"]
+    ]
+    citations: list[AssistantCitation]
+
+
 class ExternalSharedReceiptsSchemaJsonExecutionReceipt(TypedDict):
     receipt_id: ExternalSharedIdentifiersSchemaJsonIdentifier
     request_id: NotRequired[str | None]
@@ -996,4 +1305,25 @@ type WorkbenchContracts = (
     | RenderGenerationV2
     | RenderUnitGenerationListV2
     | ExportEvent
+    | WorkbenchOverview
+    | DubbingScript
+    | DubbingScriptList
+    | DubbingScriptCreateRequest
+    | DubbingScriptDetail
+    | DubbingSegment
+    | DubbingSegmentCreateRequest
+    | DubbingSegmentPatch
+    | DubbingTakeCreateRequest
+    | DubbingTakeAccepted
+    | DubbingExportCreateRequest
+    | DubbingSrtExport
+    | MeetingList
+    | MeetingBookmark
+    | MeetingBookmarkList
+    | MeetingBookmarkCreateRequest
+    | MeetingBookmarkPatch
+    | MeetingStructuredMinutes
+    | GroundedAssistantTurnCreateRequest
+    | GroundedAssistantTurn
+    | AssistantDubbingHandoffRequest
 )

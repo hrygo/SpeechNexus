@@ -9,7 +9,15 @@ from speechnexus_backend.workbench.domain.listings import TranscriptSummary
 from speechnexus_backend.workbench.domain.render_units import RenderUnitSummary
 from speechnexus_backend.workbench.domain.versions import Project
 
-type ListingKind = Literal["projects", "transcripts", "books", "chapters", "render_units"]
+type ListingKind = Literal[
+    "projects",
+    "transcripts",
+    "books",
+    "chapters",
+    "render_units",
+    "dubbing_scripts",
+    "meetings",
+]
 
 
 class InvalidListingError(ValueError):

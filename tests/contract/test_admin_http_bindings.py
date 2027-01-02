@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, cast
 
 import pytest
 from jsonschema import Draft202012Validator, FormatChecker
@@ -115,6 +115,12 @@ def test_only_selected_operations_are_closed_without_changing_source_defaults() 
     assert set(actual["paths"]["/v1/nexus/admin/capacity-manifests/{manifest_id}"]) == {"get"}
     assert set(actual["paths"]["/v1/nexus/admin/qualification-reports/{report_id}"]) == {"get"}
     assert set(actual["paths"]["/v1/nexus/admin/diagnostics"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/admin/topology"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/admin/observability/summary"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/admin/observability/timeseries"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/admin/model-tier-combos"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/workspaces/{workspace_id}/usage-summary"]) == {"get"}
+    assert set(actual["paths"]["/v1/nexus/admin/jobs/funnel"]) == {"get"}
     assert set(
         actual["paths"]["/v1/nexus/admin/model-instances/{instance_id}/generations/{generation}"]
     ) == {"get"}
@@ -129,7 +135,21 @@ def test_only_selected_operations_are_closed_without_changing_source_defaults() 
     assert actual["components"]["parameters"]["Limit"]["schema"]["default"] == 50
     assert actual["security"] == [{"SharedServiceKey": []}, {}]
     actual["paths"].clear()
-    assert len(contract()["paths"]) == 11
+    assert len(contract()["paths"]) == 17
+
+
+_SUCCESS_RESPONSE_SCHEMA: dict[str, Any] = {
+    "listWorkspaces": "WorkspaceList",
+    "getWorkspace": "Workspace",
+    "createWorkspace": "Workspace",
+    "updateWorkspace": "Workspace",
+    "getAdminTopology": "ClusterTopologySnapshot",
+    "getObservabilitySummary": "ObservabilitySummary",
+    "getObservabilityTimeseries": "ObservabilityTimeseries",
+    "listModelTierCombos": "ModelTierComboList",
+    "getWorkspaceUsageSummary": "WorkspaceUsageSummary",
+    "getAdminJobsFunnel": "AdminJobsFunnel",
+}
 
 
 @pytest.mark.parametrize("example", EXAMPLES, ids=lambda example: example["id"])
@@ -145,12 +165,10 @@ def test_python_transport_preserves_shared_examples(example: dict[str, Any]) -> 
     if example["valid"]:
         assert check() is value
         if example["kind"] == "response":
-            name: Literal["ErrorResponse", "WorkspaceList", "Workspace"] = (
+            name = (
                 "ErrorResponse"
                 if example["status"] >= 400
-                else "WorkspaceList"
-                if example["operation"] == "listWorkspaces"
-                else "Workspace"
+                else _SUCCESS_RESPONSE_SCHEMA[example["operation"]]
             )
             assert parse(name, value["body"]) is value["body"]
     else:

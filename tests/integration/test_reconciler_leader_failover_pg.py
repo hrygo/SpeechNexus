@@ -277,7 +277,7 @@ def test_migration_0095_and_sn_reconciler_lease_strict_privileges(
 
     with psycopg.connect(s24_isolated_db.admin_dsn, row_factory=dict_row) as admin:
         ver = admin.execute("SELECT version_num FROM speech.alembic_version").fetchone()
-        assert ver is not None and ver["version_num"] == "0095_reconciler_leases"
+        assert ver is not None and ver["version_num"] == "0096_telemetry_rollups"
         meta = admin.execute(
             "SELECT meta_id, schema_rev, authority_epoch FROM speech.schema_meta "
             "WHERE meta_id = 'portable'"

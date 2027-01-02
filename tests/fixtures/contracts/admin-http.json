@@ -105,7 +105,9 @@
       "kind": "request",
       "value": {
         "query": {
-          "cursor": ["cursor-demo"]
+          "cursor": [
+            "cursor-demo"
+          ]
         }
       },
       "valid": false
@@ -972,6 +974,928 @@
       },
       "valid": true,
       "status": 409
+    },
+    {
+      "id": "topology-request-valid",
+      "operation": "getAdminTopology",
+      "kind": "request",
+      "value": {
+        "headers": {
+          "X-Request-ID": "req-topology-1"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "topology-request-unknown-query",
+      "operation": "getAdminTopology",
+      "kind": "request",
+      "value": {
+        "query": {
+          "extra": "1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "topology-response-valid",
+      "operation": "getAdminTopology",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.topology",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "zones": [
+            {
+              "zone_id": "edge_ingress",
+              "label": "接入网关",
+              "status": "healthy",
+              "active_units": 1,
+              "total_units": 1,
+              "detail": "ready"
+            },
+            {
+              "zone_id": "control_plane",
+              "label": "控制与业务面",
+              "status": "healthy",
+              "active_units": 1,
+              "total_units": 1,
+              "detail": "ready"
+            },
+            {
+              "zone_id": "compute_pool",
+              "label": "受管计算节点池",
+              "status": "healthy",
+              "active_units": 1,
+              "total_units": 1,
+              "detail": "1 ready instance"
+            },
+            {
+              "zone_id": "state_witness",
+              "label": "权威状态与存储见证",
+              "status": "healthy",
+              "active_units": 2,
+              "total_units": 2,
+              "detail": "postgres+object_storage ok"
+            }
+          ],
+          "nodes": [
+            {
+              "node_id": "node-gpu-01",
+              "node_state": "ready",
+              "memory_architecture": "unified",
+              "allocatable_vram_mb": 65536,
+              "claimed_vram_mb": 16384,
+              "quarantined_vram_mb": 0,
+              "observed_vram_mb": null,
+              "gpu_temp_celsius": null,
+              "telemetry_source": "declared_only",
+              "ready_instances": 1,
+              "draining_instances": 0,
+              "quarantined_instances": 0,
+              "active_slots": 2,
+              "max_active_slots": 8
+            }
+          ],
+          "storage_witness": {
+            "database_status": "ok",
+            "object_storage_status": "ok",
+            "active_resource_pools": 1,
+            "quarantined_leases": 0
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "topology-response-private-dsn-rejected",
+      "operation": "getAdminTopology",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.topology",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "zones": [
+            {
+              "zone_id": "edge_ingress",
+              "label": "接入网关",
+              "status": "healthy",
+              "active_units": 1,
+              "total_units": 1,
+              "detail": null
+            },
+            {
+              "zone_id": "control_plane",
+              "label": "控制面",
+              "status": "healthy",
+              "active_units": 1,
+              "total_units": 1,
+              "detail": null
+            },
+            {
+              "zone_id": "compute_pool",
+              "label": "节点池",
+              "status": "unobserved",
+              "active_units": 0,
+              "total_units": 0,
+              "detail": null
+            },
+            {
+              "zone_id": "state_witness",
+              "label": "存储",
+              "status": "healthy",
+              "active_units": 2,
+              "total_units": 2,
+              "detail": null
+            }
+          ],
+          "nodes": [],
+          "storage_witness": {
+            "database_status": "ok",
+            "object_storage_status": "ok",
+            "active_resource_pools": 0,
+            "quarantined_leases": 0,
+            "database_dsn": "postgresql://secret"
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "observability-summary-request-valid",
+      "operation": "getObservabilitySummary",
+      "kind": "request",
+      "value": {
+        "query": {
+          "window": "24h"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "observability-summary-request-invalid-window",
+      "operation": "getObservabilitySummary",
+      "kind": "request",
+      "value": {
+        "query": {
+          "window": "90d"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "observability-summary-response-valid",
+      "operation": "getObservabilitySummary",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.observability_summary",
+          "window": "24h",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "golden_signals": {
+            "active_concurrency_slots": {
+              "current": 2,
+              "capacity": 8
+            },
+            "business_qpm": 12.5,
+            "asr_rtf": {
+              "p50": 0.18,
+              "p95": 0.34
+            },
+            "tts_ttft_ms": {
+              "p50": 140,
+              "p95": 290
+            },
+            "business_success_rate": 0.996,
+            "retried_or_healed_count": 3
+          },
+          "pipeline_latencies": [
+            {
+              "pipeline_kind": "sync_asr",
+              "total_requests": 200,
+              "succeeded_requests": 199,
+              "failed_requests": 1,
+              "p50_ms": 180,
+              "p95_ms": 420,
+              "p99_ms": 710
+            },
+            {
+              "pipeline_kind": "async_file_asr",
+              "total_requests": 50,
+              "succeeded_requests": 50,
+              "failed_requests": 0,
+              "p50_ms": 1200,
+              "p95_ms": 3400,
+              "p99_ms": 4800
+            },
+            {
+              "pipeline_kind": "sync_tts",
+              "total_requests": 300,
+              "succeeded_requests": 299,
+              "failed_requests": 1,
+              "p50_ms": 140,
+              "p95_ms": 290,
+              "p99_ms": 480
+            },
+            {
+              "pipeline_kind": "voice_craft",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            },
+            {
+              "pipeline_kind": "realtime_stream",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            }
+          ],
+          "slo_budget": {
+            "target_ratio": 0.995,
+            "observed_days": 2,
+            "remaining_budget_ratio": 0.72,
+            "daily_windows": [
+              {
+                "day": "2026-12-04",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-05",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-06",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-07",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-08",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-09",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-10",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-11",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-12",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-13",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-14",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-15",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-16",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-17",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-18",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-19",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-20",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-21",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-22",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-23",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-24",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-25",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-26",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-27",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-28",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-29",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-30",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-31",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2027-01-01",
+                "status": "degraded",
+                "availability_ratio": 0.985,
+                "total_requests": 200
+              },
+              {
+                "day": "2027-01-02",
+                "status": "ok",
+                "availability_ratio": 0.998,
+                "total_requests": 500
+              }
+            ]
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "observability-summary-missing-day-fabricated-100pct-rejected",
+      "operation": "getObservabilitySummary",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.observability_summary",
+          "window": "24h",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "golden_signals": {
+            "active_concurrency_slots": {
+              "current": 0,
+              "capacity": 0
+            },
+            "business_qpm": null,
+            "asr_rtf": {
+              "p50": null,
+              "p95": null
+            },
+            "tts_ttft_ms": {
+              "p50": null,
+              "p95": null
+            },
+            "business_success_rate": null,
+            "retried_or_healed_count": 0
+          },
+          "pipeline_latencies": [
+            {
+              "pipeline_kind": "sync_asr",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            },
+            {
+              "pipeline_kind": "async_file_asr",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            },
+            {
+              "pipeline_kind": "sync_tts",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            },
+            {
+              "pipeline_kind": "voice_craft",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            },
+            {
+              "pipeline_kind": "realtime_stream",
+              "total_requests": 0,
+              "succeeded_requests": 0,
+              "failed_requests": 0,
+              "p50_ms": null,
+              "p95_ms": null,
+              "p99_ms": null
+            }
+          ],
+          "slo_budget": {
+            "target_ratio": 0.995,
+            "observed_days": 2,
+            "remaining_budget_ratio": 0.72,
+            "daily_windows": [
+              {
+                "day": "2026-12-04",
+                "status": "missing",
+                "availability_ratio": 1.0,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-05",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-06",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-07",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-08",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-09",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-10",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-11",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-12",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-13",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-14",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-15",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-16",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-17",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-18",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-19",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-20",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-21",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-22",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-23",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-24",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-25",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-26",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-27",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-28",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-29",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-30",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2026-12-31",
+                "status": "missing",
+                "availability_ratio": null,
+                "total_requests": 0
+              },
+              {
+                "day": "2027-01-01",
+                "status": "degraded",
+                "availability_ratio": 0.985,
+                "total_requests": 200
+              },
+              {
+                "day": "2027-01-02",
+                "status": "ok",
+                "availability_ratio": 0.998,
+                "total_requests": 500
+              }
+            ]
+          }
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "observability-timeseries-request-valid",
+      "operation": "getObservabilityTimeseries",
+      "kind": "request",
+      "value": {
+        "query": {
+          "window": "1h"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "observability-timeseries-response-valid",
+      "operation": "getObservabilityTimeseries",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.observability_timeseries",
+          "window": "1h",
+          "step_seconds": 60,
+          "generated_at": "2027-01-02T08:00:00Z",
+          "points": [
+            {
+              "timestamp": "2027-01-02T07:59:00Z",
+              "total_requests": 14,
+              "succeeded_requests": 14,
+              "failed_requests": 0,
+              "p50_ms": 170,
+              "p95_ms": 340
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "model-tier-combos-request-valid",
+      "operation": "listModelTierCombos",
+      "kind": "request",
+      "value": {},
+      "valid": true
+    },
+    {
+      "id": "model-tier-combos-response-valid",
+      "operation": "listModelTierCombos",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "tier": "fast",
+              "status": "active",
+              "qualified": true,
+              "binding_ids": [
+                "binding-fast-asr"
+              ],
+              "active_instances": 1,
+              "active_slots": 2,
+              "max_active_slots": 8,
+              "declared_vram_mb": 8192
+            },
+            {
+              "tier": "quality",
+              "status": "standby",
+              "qualified": true,
+              "binding_ids": [
+                "binding-quality-asr"
+              ],
+              "active_instances": 0,
+              "active_slots": 0,
+              "max_active_slots": 0,
+              "declared_vram_mb": 0
+            },
+            {
+              "tier": "reference",
+              "status": "unqualified",
+              "qualified": false,
+              "binding_ids": [],
+              "active_instances": 0,
+              "active_slots": 0,
+              "max_active_slots": 0,
+              "declared_vram_mb": 0
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "workspace-usage-summary-request-valid",
+      "operation": "getWorkspaceUsageSummary",
+      "kind": "request",
+      "value": {
+        "path": {
+          "workspace_id": "workspace-default"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "workspace-usage-summary-request-traversal",
+      "operation": "getWorkspaceUsageSummary",
+      "kind": "request",
+      "value": {
+        "path": {
+          "workspace_id": "../other"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "workspace-usage-summary-response-valid",
+      "operation": "getWorkspaceUsageSummary",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.workspace_usage_summary",
+          "workspace_id": "workspace-default",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "quota": {
+            "configured": true,
+            "max_concurrent_attempts": 16,
+            "held_slots": 3,
+            "quarantined_slots": 0,
+            "overflow_policy": "reject_immediately",
+            "policy_revision": "1"
+          },
+          "daily_usage_7d": [
+            {
+              "day": "2026-12-27",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2026-12-28",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2026-12-29",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2026-12-30",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2026-12-31",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2027-01-01",
+              "asr_jobs": 0,
+              "tts_jobs": 0,
+              "voice_jobs": 0,
+              "succeeded_jobs": 0,
+              "failed_jobs": 0
+            },
+            {
+              "day": "2027-01-02",
+              "asr_jobs": 4,
+              "tts_jobs": 2,
+              "voice_jobs": 1,
+              "succeeded_jobs": 6,
+              "failed_jobs": 1
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "jobs-funnel-request-valid",
+      "operation": "getAdminJobsFunnel",
+      "kind": "request",
+      "value": {
+        "query": {
+          "workspace_id": "workspace-default"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "jobs-funnel-response-valid",
+      "operation": "getAdminJobsFunnel",
+      "kind": "response",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.admin.jobs_funnel",
+          "workspace_id": "workspace-default",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "queued": 2,
+          "running": 4,
+          "reconciling_unknown": 1,
+          "terminal_24h": 42
+        }
+      },
+      "valid": true
     }
   ]
 }

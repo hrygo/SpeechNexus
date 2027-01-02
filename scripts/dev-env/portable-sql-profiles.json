@@ -47,6 +47,7 @@
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_delivery_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_intent_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/runtime_observation_schema.py",
+    "backend/src/speechnexus_backend/speech/infrastructure/telemetry_rollup_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/voice_catalogue_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/voice_draft_schema.py",
     "backend/src/speechnexus_backend/speech/infrastructure/voice_publication_schema.py",

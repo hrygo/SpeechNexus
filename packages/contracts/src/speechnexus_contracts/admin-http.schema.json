@@ -534,6 +534,235 @@
         }
       }
     },
+    "getAdminTopology": {
+      "path": "/v1/nexus/admin/topology",
+      "method": "get",
+      "request": "HttpRequest_getAdminTopology",
+      "parameters": {
+        "path": {},
+        "query": {},
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getAdminTopology_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_getAdminTopology_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getAdminTopology_401",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getAdminTopology_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
+    "getObservabilitySummary": {
+      "path": "/v1/nexus/admin/observability/summary",
+      "method": "get",
+      "request": "HttpRequest_getObservabilitySummary",
+      "parameters": {
+        "path": {},
+        "query": {
+          "window": "string"
+        },
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getObservabilitySummary_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_getObservabilitySummary_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getObservabilitySummary_401",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getObservabilitySummary_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
+    "getObservabilityTimeseries": {
+      "path": "/v1/nexus/admin/observability/timeseries",
+      "method": "get",
+      "request": "HttpRequest_getObservabilityTimeseries",
+      "parameters": {
+        "path": {},
+        "query": {
+          "window": "string"
+        },
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getObservabilityTimeseries_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_getObservabilityTimeseries_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getObservabilityTimeseries_401",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getObservabilityTimeseries_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
+    "listModelTierCombos": {
+      "path": "/v1/nexus/admin/model-tier-combos",
+      "method": "get",
+      "request": "HttpRequest_listModelTierCombos",
+      "parameters": {
+        "path": {},
+        "query": {},
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_listModelTierCombos_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_listModelTierCombos_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_listModelTierCombos_401",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_listModelTierCombos_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
+    "getWorkspaceUsageSummary": {
+      "path": "/v1/nexus/workspaces/{workspace_id}/usage-summary",
+      "method": "get",
+      "request": "HttpRequest_getWorkspaceUsageSummary",
+      "parameters": {
+        "path": {
+          "workspace_id": "string"
+        },
+        "query": {},
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getWorkspaceUsageSummary_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_getWorkspaceUsageSummary_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getWorkspaceUsageSummary_401",
+          "headers": {},
+          "json": true
+        },
+        "404": {
+          "schema": "HttpResponse_getWorkspaceUsageSummary_404",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getWorkspaceUsageSummary_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
+    "getAdminJobsFunnel": {
+      "path": "/v1/nexus/admin/jobs/funnel",
+      "method": "get",
+      "request": "HttpRequest_getAdminJobsFunnel",
+      "parameters": {
+        "path": {},
+        "query": {
+          "workspace_id": "string"
+        },
+        "headers": {
+          "x-request-id": "string"
+        }
+      },
+      "responses": {
+        "200": {
+          "schema": "HttpResponse_getAdminJobsFunnel_200",
+          "headers": {
+            "x-request-id": "string"
+          },
+          "json": true
+        },
+        "400": {
+          "schema": "HttpResponse_getAdminJobsFunnel_400",
+          "headers": {},
+          "json": true
+        },
+        "401": {
+          "schema": "HttpResponse_getAdminJobsFunnel_401",
+          "headers": {},
+          "json": true
+        },
+        "503": {
+          "schema": "HttpResponse_getAdminJobsFunnel_503",
+          "headers": {},
+          "json": true
+        }
+      }
+    },
     "releaseQuarantinedAdmissionLease": {
       "path": "/v1/nexus/admin/admission-leases/{lease_id}/quarantine-releases",
       "method": "post",
@@ -659,6 +888,37 @@
     "HttpResponse_getDiagnostics_200",
     "HttpResponse_getDiagnostics_401",
     "HttpResponse_getDiagnostics_503",
+    "HttpRequest_getAdminTopology",
+    "HttpResponse_getAdminTopology_200",
+    "HttpResponse_getAdminTopology_400",
+    "HttpResponse_getAdminTopology_401",
+    "HttpResponse_getAdminTopology_503",
+    "HttpRequest_getObservabilitySummary",
+    "HttpResponse_getObservabilitySummary_200",
+    "HttpResponse_getObservabilitySummary_400",
+    "HttpResponse_getObservabilitySummary_401",
+    "HttpResponse_getObservabilitySummary_503",
+    "HttpRequest_getObservabilityTimeseries",
+    "HttpResponse_getObservabilityTimeseries_200",
+    "HttpResponse_getObservabilityTimeseries_400",
+    "HttpResponse_getObservabilityTimeseries_401",
+    "HttpResponse_getObservabilityTimeseries_503",
+    "HttpRequest_listModelTierCombos",
+    "HttpResponse_listModelTierCombos_200",
+    "HttpResponse_listModelTierCombos_400",
+    "HttpResponse_listModelTierCombos_401",
+    "HttpResponse_listModelTierCombos_503",
+    "HttpRequest_getWorkspaceUsageSummary",
+    "HttpResponse_getWorkspaceUsageSummary_200",
+    "HttpResponse_getWorkspaceUsageSummary_400",
+    "HttpResponse_getWorkspaceUsageSummary_401",
+    "HttpResponse_getWorkspaceUsageSummary_404",
+    "HttpResponse_getWorkspaceUsageSummary_503",
+    "HttpRequest_getAdminJobsFunnel",
+    "HttpResponse_getAdminJobsFunnel_200",
+    "HttpResponse_getAdminJobsFunnel_400",
+    "HttpResponse_getAdminJobsFunnel_401",
+    "HttpResponse_getAdminJobsFunnel_503",
     "HttpRequest_releaseQuarantinedAdmissionLease",
     "HttpResponse_releaseQuarantinedAdmissionLease_200",
     "HttpResponse_releaseQuarantinedAdmissionLease_400",
@@ -2292,6 +2552,685 @@
         }
       }
     },
+    "ClusterTopologySnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "generated_at", "zones", "nodes", "storage_witness"],
+      "properties": {
+        "object": {
+          "const": "nexus.admin.topology"
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "zones": {
+          "type": "array",
+          "minItems": 4,
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/TopologyZoneSummary"
+          }
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TopologyComputeNode"
+          }
+        },
+        "storage_witness": {
+          "$ref": "#/$defs/StorageWitnessSummary"
+        }
+      }
+    },
+    "TopologyZoneSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["zone_id", "label", "status", "active_units", "total_units", "detail"],
+      "properties": {
+        "zone_id": {
+          "type": "string",
+          "enum": ["edge_ingress", "control_plane", "compute_pool", "state_witness"]
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "enum": ["healthy", "degraded", "unready", "unobserved"]
+        },
+        "active_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "total_units": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "detail": {
+          "type": ["string", "null"],
+          "maxLength": 256
+        }
+      }
+    },
+    "TopologyComputeNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "node_id",
+        "node_state",
+        "memory_architecture",
+        "allocatable_vram_mb",
+        "claimed_vram_mb",
+        "quarantined_vram_mb",
+        "observed_vram_mb",
+        "gpu_temp_celsius",
+        "telemetry_source",
+        "ready_instances",
+        "draining_instances",
+        "quarantined_instances",
+        "active_slots",
+        "max_active_slots"
+      ],
+      "properties": {
+        "node_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "node_state": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "memory_architecture": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "allocatable_vram_mb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "claimed_vram_mb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "quarantined_vram_mb": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "observed_vram_mb": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "gpu_temp_celsius": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 150
+        },
+        "telemetry_source": {
+          "type": "string",
+          "enum": ["controller_observed", "declared_only"]
+        },
+        "ready_instances": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "draining_instances": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "quarantined_instances": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_active_slots": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "StorageWitnessSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "database_status",
+        "object_storage_status",
+        "active_resource_pools",
+        "quarantined_leases"
+      ],
+      "properties": {
+        "database_status": {
+          "type": "string",
+          "enum": ["ok", "failed"]
+        },
+        "object_storage_status": {
+          "type": "string",
+          "enum": ["ok", "failed"]
+        },
+        "active_resource_pools": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "quarantined_leases": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "ObservabilitySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "window",
+        "generated_at",
+        "golden_signals",
+        "pipeline_latencies",
+        "slo_budget"
+      ],
+      "properties": {
+        "object": {
+          "const": "nexus.admin.observability_summary"
+        },
+        "window": {
+          "type": "string",
+          "enum": ["1h", "24h", "7d", "30d"]
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "golden_signals": {
+          "$ref": "#/$defs/GoldenSignalsSummary"
+        },
+        "pipeline_latencies": {
+          "type": "array",
+          "minItems": 5,
+          "maxItems": 5,
+          "items": {
+            "$ref": "#/$defs/PipelineLatencyQuantiles"
+          }
+        },
+        "slo_budget": {
+          "$ref": "#/$defs/SloBudgetSummary"
+        }
+      }
+    },
+    "GoldenSignalsSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "active_concurrency_slots",
+        "business_qpm",
+        "asr_rtf",
+        "tts_ttft_ms",
+        "business_success_rate",
+        "retried_or_healed_count"
+      ],
+      "properties": {
+        "active_concurrency_slots": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["current", "capacity"],
+          "properties": {
+            "current": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        },
+        "business_qpm": {
+          "type": ["number", "null"],
+          "minimum": 0
+        },
+        "asr_rtf": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p50", "p95"],
+          "properties": {
+            "p50": {
+              "type": ["number", "null"],
+              "minimum": 0
+            },
+            "p95": {
+              "type": ["number", "null"],
+              "minimum": 0
+            }
+          }
+        },
+        "tts_ttft_ms": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["p50", "p95"],
+          "properties": {
+            "p50": {
+              "type": ["integer", "null"],
+              "minimum": 0
+            },
+            "p95": {
+              "type": ["integer", "null"],
+              "minimum": 0
+            }
+          }
+        },
+        "business_success_rate": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "retried_or_healed_count": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "PipelineLatencyQuantiles": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "pipeline_kind",
+        "total_requests",
+        "succeeded_requests",
+        "failed_requests",
+        "p50_ms",
+        "p95_ms",
+        "p99_ms"
+      ],
+      "properties": {
+        "pipeline_kind": {
+          "type": "string",
+          "enum": ["sync_asr", "async_file_asr", "sync_tts", "voice_craft", "realtime_stream"]
+        },
+        "total_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "succeeded_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p50_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "p99_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "SloBudgetSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_ratio", "observed_days", "remaining_budget_ratio", "daily_windows"],
+      "properties": {
+        "target_ratio": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "observed_days": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "remaining_budget_ratio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "daily_windows": {
+          "type": "array",
+          "minItems": 30,
+          "maxItems": 30,
+          "items": {
+            "$ref": "#/$defs/SloDailyWindow"
+          }
+        }
+      }
+    },
+    "SloDailyWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["day", "status", "availability_ratio", "total_requests"],
+      "properties": {
+        "day": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ok", "degraded", "breach", "missing"]
+        },
+        "availability_ratio": {
+          "type": ["number", "null"],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "total_requests": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "status": {
+                "const": "missing"
+              }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "availability_ratio": {
+                "type": "null"
+              },
+              "total_requests": {
+                "const": 0
+              }
+            }
+          }
+        }
+      ]
+    },
+    "ObservabilityTimeseries": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "window", "step_seconds", "generated_at", "points"],
+      "properties": {
+        "object": {
+          "const": "nexus.admin.observability_timeseries"
+        },
+        "window": {
+          "type": "string",
+          "enum": ["1h", "24h", "7d", "30d"]
+        },
+        "step_seconds": {
+          "type": "integer",
+          "minimum": 60
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ObservabilityTimeseriesPoint"
+          }
+        }
+      }
+    },
+    "ObservabilityTimeseriesPoint": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "timestamp",
+        "total_requests",
+        "succeeded_requests",
+        "failed_requests",
+        "p50_ms",
+        "p95_ms"
+      ],
+      "properties": {
+        "timestamp": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "total_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "succeeded_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_requests": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "p50_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        },
+        "p95_ms": {
+          "type": ["integer", "null"],
+          "minimum": 0
+        }
+      }
+    },
+    "ModelTierComboList": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "data"],
+      "properties": {
+        "object": {
+          "const": "nexus.list"
+        },
+        "data": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {
+            "$ref": "#/$defs/ModelTierCombo"
+          }
+        }
+      }
+    },
+    "ModelTierCombo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "tier",
+        "status",
+        "qualified",
+        "binding_ids",
+        "active_instances",
+        "active_slots",
+        "max_active_slots",
+        "declared_vram_mb"
+      ],
+      "properties": {
+        "tier": {
+          "type": "string",
+          "enum": ["fast", "quality", "reference"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "standby", "unqualified"]
+        },
+        "qualified": {
+          "type": "boolean"
+        },
+        "binding_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/$defs/Identifier"
+          }
+        },
+        "active_instances": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "active_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "max_active_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "declared_vram_mb": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "WorkspaceUsageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["object", "workspace_id", "generated_at", "quota", "daily_usage_7d"],
+      "properties": {
+        "object": {
+          "const": "nexus.workspace_usage_summary"
+        },
+        "workspace_id": {
+          "$ref": "#/$defs/Identifier"
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "quota": {
+          "$ref": "#/$defs/WorkspaceQuotaSnapshot"
+        },
+        "daily_usage_7d": {
+          "type": "array",
+          "minItems": 7,
+          "maxItems": 7,
+          "items": {
+            "$ref": "#/$defs/WorkspaceDailyUsageBucket"
+          }
+        }
+      }
+    },
+    "WorkspaceQuotaSnapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "configured",
+        "max_concurrent_attempts",
+        "held_slots",
+        "quarantined_slots",
+        "overflow_policy",
+        "policy_revision"
+      ],
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "max_concurrent_attempts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "held_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "quarantined_slots": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "overflow_policy": {
+          "type": "string",
+          "enum": ["reject_immediately", "queue_with_backoff"]
+        },
+        "policy_revision": {
+          "type": ["string", "null"],
+          "maxLength": 128
+        }
+      }
+    },
+    "WorkspaceDailyUsageBucket": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["day", "asr_jobs", "tts_jobs", "voice_jobs", "succeeded_jobs", "failed_jobs"],
+      "properties": {
+        "day": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "asr_jobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "tts_jobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "voice_jobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "succeeded_jobs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "failed_jobs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    "AdminJobsFunnel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "object",
+        "workspace_id",
+        "generated_at",
+        "queued",
+        "running",
+        "reconciling_unknown",
+        "terminal_24h"
+      ],
+      "properties": {
+        "object": {
+          "const": "nexus.admin.jobs_funnel"
+        },
+        "workspace_id": {
+          "oneOf": [
+            {
+              "$ref": "#/$defs/Identifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "generated_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "queued": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "running": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reconciling_unknown": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "terminal_24h": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
     "QuarantineReleaseRequest": {
       "type": "object",
       "additionalProperties": false,
@@ -3885,6 +4824,636 @@
       "required": ["body"]
     },
     "HttpResponse_getDiagnostics_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getAdminTopology": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    },
+    "HttpResponse_getAdminTopology_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ClusterTopologySnapshot"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminTopology_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminTopology_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminTopology_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getObservabilitySummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string",
+              "enum": ["1h", "24h", "7d", "30d"],
+              "default": "24h"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    },
+    "HttpResponse_getObservabilitySummary_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ObservabilitySummary"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilitySummary_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilitySummary_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilitySummary_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getObservabilityTimeseries": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {
+            "window": {
+              "type": "string",
+              "enum": ["1h", "24h", "7d", "30d"],
+              "default": "24h"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    },
+    "HttpResponse_getObservabilityTimeseries_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ObservabilityTimeseries"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilityTimeseries_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilityTimeseries_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getObservabilityTimeseries_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_listModelTierCombos": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    },
+    "HttpResponse_listModelTierCombos_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ModelTierComboList"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listModelTierCombos_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listModelTierCombos_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listModelTierCombos_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getWorkspaceUsageSummary": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {
+            "workspace_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": ["workspace_id"],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": ["path"]
+    },
+    "HttpResponse_getWorkspaceUsageSummary_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/WorkspaceUsageSummary"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getWorkspaceUsageSummary_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getWorkspaceUsageSummary_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getWorkspaceUsageSummary_404": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getWorkspaceUsageSummary_503": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpRequest_getAdminJobsFunnel": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": false
+        },
+        "query": {
+          "type": "object",
+          "properties": {
+            "workspace_id": {
+              "$ref": "#/$defs/Identifier"
+            }
+          },
+          "required": [],
+          "additionalProperties": false
+        },
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        }
+      },
+      "required": []
+    },
+    "HttpResponse_getAdminJobsFunnel_200": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {
+            "x-request-id": {
+              "type": "string"
+            }
+          },
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/AdminJobsFunnel"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminJobsFunnel_400": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminJobsFunnel_401": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getAdminJobsFunnel_503": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

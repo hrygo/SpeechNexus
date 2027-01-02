@@ -76,6 +76,7 @@ FORBIDDEN_MUX_ROLES: frozenset[str] = frozenset(
 
 API_READ_MUX_ROLES: frozenset[str] = frozenset(
     {
+        "sn_admin_observability_reader",
         "sn_artifact_reader",
         "sn_audit_reader",
         "sn_binding_admin_reader",
@@ -101,6 +102,7 @@ API_WRITE_MUX_ROLES: frozenset[str] = frozenset(
         "sn_pronunciation_writer",
         "sn_realtime_session",
         "sn_speech_settlement",
+        "sn_telemetry_writer",
         "sn_voice_publisher",
         "sn_workspace_writer",
     }
@@ -966,6 +968,7 @@ def enabled_api_mux_roles(settings: Settings) -> frozenset[str]:
         else "sn_binding_writer"
     )
     roles: set[str] = {
+        "sn_admin_observability_reader",
         "sn_api",
         "sn_artifact_reader",
         "sn_audit_reader",
@@ -979,6 +982,7 @@ def enabled_api_mux_roles(settings: Settings) -> frozenset[str]:
         "sn_model_instance_reader",
         "sn_resource_pool_reader",
         "sn_speech_settlement",
+        "sn_telemetry_writer",
         "sn_workspace_writer",
     }
     if settings.readiness_cancellation_dsn is not None:

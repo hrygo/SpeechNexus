@@ -2,6 +2,7 @@
   "schema_version": 1,
   "carrier_memberships": {
     "sn_api_mux": [
+      "sn_admin_observability_reader",
       "sn_api",
       "sn_artifact_reader",
       "sn_audit_reader",
@@ -22,6 +23,7 @@
       "sn_realtime_session",
       "sn_resource_pool_reader",
       "sn_speech_settlement",
+      "sn_telemetry_writer",
       "sn_voice_publisher",
       "sn_workspace_writer"
     ],
@@ -37,10 +39,149 @@
       "sn_realtime_cleanup",
       "sn_reconciler_lease",
       "sn_runtime_delivery",
+      "sn_telemetry_writer",
       "sn_voice_evidence"
     ]
   },
   "roles": {
+    "sn_admin_observability_reader": {
+      "speech.admission_leases": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.engine_instances": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.execution_stop_evidence": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.host_nodes": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.resource_pools": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.runtime_instance_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.slo_daily_windows": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_families": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_binding_revisions": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_jobs": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_heads": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publication_retirements": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_publications": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.speech_workspaces": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.submit_intents": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.telemetry_minute_rollups": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      },
+      "speech.workspace_quotas": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [],
+        "UPDATE": [],
+        "DELETE": false
+      }
+    },
     "sn_api": {
       "speech.admission_attempts": {
         "SELECT": [
@@ -7829,6 +7970,85 @@
           "held_attempts",
           "quarantined_attempts",
           "version"
+        ],
+        "DELETE": false
+      }
+    },
+    "sn_telemetry_writer": {
+      "speech.slo_daily_windows": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "breach_requests",
+          "day_key",
+          "good_requests",
+          "observed_minutes",
+          "total_requests",
+          "updated_at_us"
+        ],
+        "UPDATE": [
+          "breach_requests",
+          "good_requests",
+          "observed_minutes",
+          "total_requests",
+          "updated_at_us"
+        ],
+        "DELETE": false
+      },
+      "speech.telemetry_minute_rollups": {
+        "SELECT": [
+          "*"
+        ],
+        "INSERT": [
+          "audio_duration_ms",
+          "bucket_minute",
+          "failed_requests",
+          "lat_gt_10000_ms",
+          "lat_le_10000_ms",
+          "lat_le_1000_ms",
+          "lat_le_100_ms",
+          "lat_le_1500_ms",
+          "lat_le_200_ms",
+          "lat_le_2500_ms",
+          "lat_le_350_ms",
+          "lat_le_5000_ms",
+          "lat_le_500_ms",
+          "lat_le_50_ms",
+          "lat_le_750_ms",
+          "latency_sum_ms",
+          "pipeline_kind",
+          "retried_requests",
+          "rtf_count",
+          "rtf_ppm_sum",
+          "succeeded_requests",
+          "total_requests",
+          "ttft_count",
+          "ttft_sum_ms"
+        ],
+        "UPDATE": [
+          "audio_duration_ms",
+          "failed_requests",
+          "lat_gt_10000_ms",
+          "lat_le_10000_ms",
+          "lat_le_1000_ms",
+          "lat_le_100_ms",
+          "lat_le_1500_ms",
+          "lat_le_200_ms",
+          "lat_le_2500_ms",
+          "lat_le_350_ms",
+          "lat_le_5000_ms",
+          "lat_le_500_ms",
+          "lat_le_50_ms",
+          "lat_le_750_ms",
+          "latency_sum_ms",
+          "retried_requests",
+          "rtf_count",
+          "rtf_ppm_sum",
+          "succeeded_requests",
+          "total_requests",
+          "ttft_count",
+          "ttft_sum_ms"
         ],
         "DELETE": false
       }

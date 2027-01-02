@@ -134,6 +134,10 @@ from speechnexus_backend.speech.infrastructure.runtime_sql import managed_runtim
 from speechnexus_backend.speech.infrastructure.settlement_worker_verifier import (
     settlement_worker_grants,
 )
+from speechnexus_backend.speech.infrastructure.telemetry_rollup_schema import (
+    admin_observability_reader_grants,
+    telemetry_rollup_writer_grants,
+)
 from speechnexus_backend.speech.infrastructure.workspace_schema import workspace_writer_grants
 
 SCHEMA = "speech"
@@ -229,6 +233,8 @@ _CLUSTER_ROLE_PASSWORD_KEYS: dict[str, str] = {
     "sn_cancellation_debt_reader": "SPEECHNEXUS_CANCELLATION_DEBT_READER_ROLE_PASSWORD",
     "sn_qualification_reader": "SPEECHNEXUS_QUALIFICATION_READER_ROLE_PASSWORD",
     "sn_reconciler_lease": "SPEECHNEXUS_RECONCILER_LEASE_ROLE_PASSWORD",
+    "sn_admin_observability_reader": "SPEECHNEXUS_ADMIN_OBSERVABILITY_READER_ROLE_PASSWORD",
+    "sn_telemetry_writer": "SPEECHNEXUS_TELEMETRY_WRITER_ROLE_PASSWORD",
 }
 _CLUSTER_ROLE_NAMES: tuple[str, ...] = tuple(_CLUSTER_ROLE_PASSWORD_KEYS)
 
@@ -259,6 +265,8 @@ def _required_cluster_role_passwords() -> dict[str, str]:
         os.environ["SPEECHNEXUS_CANCELLATION_DEBT_READER_ROLE_PASSWORD"],
         os.environ["SPEECHNEXUS_QUALIFICATION_READER_ROLE_PASSWORD"],
         os.environ["SPEECHNEXUS_RECONCILER_LEASE_ROLE_PASSWORD"],
+        os.environ["SPEECHNEXUS_ADMIN_OBSERVABILITY_READER_ROLE_PASSWORD"],
+        os.environ["SPEECHNEXUS_TELEMETRY_WRITER_ROLE_PASSWORD"],
     )
     return dict(zip(_CLUSTER_ROLE_NAMES, values, strict=True))
 
@@ -321,6 +329,8 @@ def _apply_declared_cluster_grants(conn: psycopg.Connection[object], schema: str
         *quarantine_release_grants(schema, "sn_quarantine_release"),
         *cancellation_debt_reader_grants(schema, "sn_cancellation_debt_reader"),
         *reconciler_lease_grants(schema, "sn_reconciler_lease"),
+        *admin_observability_reader_grants(schema, "sn_admin_observability_reader"),
+        *telemetry_rollup_writer_grants(schema, "sn_telemetry_writer"),
     ):
         conn.execute(statement)
 

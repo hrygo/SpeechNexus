@@ -18,6 +18,12 @@ export type HttpOperation =
   | "getCapacityManifest"
   | "getQualificationReport"
   | "getDiagnostics"
+  | "getAdminTopology"
+  | "getObservabilitySummary"
+  | "getObservabilityTimeseries"
+  | "listModelTierCombos"
+  | "getWorkspaceUsageSummary"
+  | "getAdminJobsFunnel"
   | "releaseQuarantinedAdmissionLease";
 type HttpPaths = {
   "/v1/nexus/workspaces": Pick<paths["/v1/nexus/workspaces"], "parameters" | "get" | "post">;
@@ -51,6 +57,24 @@ type HttpPaths = {
     "parameters" | "get"
   >;
   "/v1/nexus/admin/diagnostics": Pick<paths["/v1/nexus/admin/diagnostics"], "parameters" | "get">;
+  "/v1/nexus/admin/topology": Pick<paths["/v1/nexus/admin/topology"], "parameters" | "get">;
+  "/v1/nexus/admin/observability/summary": Pick<
+    paths["/v1/nexus/admin/observability/summary"],
+    "parameters" | "get"
+  >;
+  "/v1/nexus/admin/observability/timeseries": Pick<
+    paths["/v1/nexus/admin/observability/timeseries"],
+    "parameters" | "get"
+  >;
+  "/v1/nexus/admin/model-tier-combos": Pick<
+    paths["/v1/nexus/admin/model-tier-combos"],
+    "parameters" | "get"
+  >;
+  "/v1/nexus/workspaces/{workspace_id}/usage-summary": Pick<
+    paths["/v1/nexus/workspaces/{workspace_id}/usage-summary"],
+    "parameters" | "get"
+  >;
+  "/v1/nexus/admin/jobs/funnel": Pick<paths["/v1/nexus/admin/jobs/funnel"], "parameters" | "get">;
   "/v1/nexus/admin/admission-leases/{lease_id}/quarantine-releases": Pick<
     paths["/v1/nexus/admin/admission-leases/{lease_id}/quarantine-releases"],
     "parameters" | "post"

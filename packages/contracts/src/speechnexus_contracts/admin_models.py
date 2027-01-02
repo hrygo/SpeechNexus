@@ -459,6 +459,116 @@ class ExternalModelInstanceSchemaJsonControllerFacts(TypedDict):
     template_id: NotRequired[str]
 
 
+class TopologyZoneSummary(TypedDict):
+    zone_id: Literal["edge_ingress", "control_plane", "compute_pool", "state_witness"]
+    label: str
+    status: Literal["healthy", "degraded", "unready", "unobserved"]
+    active_units: int
+    total_units: int
+    detail: str | None
+
+
+class StorageWitnessSummary(TypedDict):
+    database_status: Literal["ok", "failed"]
+    object_storage_status: Literal["ok", "failed"]
+    active_resource_pools: int
+    quarantined_leases: int
+
+
+class ActiveConcurrencySlots(TypedDict):
+    current: int
+    capacity: int
+
+
+class AsrRtf(TypedDict):
+    p50: float | None
+    p95: float | None
+
+
+class TtsTtftMs(TypedDict):
+    p50: int | None
+    p95: int | None
+
+
+class GoldenSignalsSummary(TypedDict):
+    active_concurrency_slots: ActiveConcurrencySlots
+    business_qpm: float | None
+    asr_rtf: AsrRtf
+    tts_ttft_ms: TtsTtftMs
+    business_success_rate: float | None
+    retried_or_healed_count: int
+
+
+class PipelineLatencyQuantiles(TypedDict):
+    pipeline_kind: Literal[
+        "sync_asr", "async_file_asr", "sync_tts", "voice_craft", "realtime_stream"
+    ]
+    total_requests: int
+    succeeded_requests: int
+    failed_requests: int
+    p50_ms: int | None
+    p95_ms: int | None
+    p99_ms: int | None
+
+
+class SloDailyWindow(TypedDict):
+    day: str
+    status: Literal["ok", "degraded", "breach", "missing"]
+    availability_ratio: float | None
+    total_requests: int
+
+
+class SloBudgetSummary(TypedDict):
+    target_ratio: float
+    observed_days: int
+    remaining_budget_ratio: float | None
+    daily_windows: list[SloDailyWindow]
+
+
+class ObservabilitySummary(TypedDict):
+    object: Literal["nexus.admin.observability_summary"]
+    window: Literal["1h", "24h", "7d", "30d"]
+    generated_at: str
+    golden_signals: GoldenSignalsSummary
+    pipeline_latencies: list[PipelineLatencyQuantiles]
+    slo_budget: SloBudgetSummary
+
+
+class ObservabilityTimeseriesPoint(TypedDict):
+    timestamp: str
+    total_requests: int
+    succeeded_requests: int
+    failed_requests: int
+    p50_ms: int | None
+    p95_ms: int | None
+
+
+class ObservabilityTimeseries(TypedDict):
+    object: Literal["nexus.admin.observability_timeseries"]
+    window: Literal["1h", "24h", "7d", "30d"]
+    step_seconds: int
+    generated_at: str
+    points: list[ObservabilityTimeseriesPoint]
+
+
+class WorkspaceQuotaSnapshot(TypedDict):
+    configured: bool
+    max_concurrent_attempts: int
+    held_slots: int
+    quarantined_slots: int
+    overflow_policy: Literal["reject_immediately", "queue_with_backoff"]
+    policy_revision: str | None
+
+
+class WorkspaceDailyUsageBucket(TypedDict):
+    day: str
+    asr_jobs: int
+    tts_jobs: int
+    voice_jobs: int
+    succeeded_jobs: int
+    failed_jobs: int
+
+
 type Identifier = ExternalSharedIdentifiersSchemaJsonIdentifier
 type Revision = ExternalSharedIdentifiersSchemaJsonRevision
 
@@ -667,6 +777,65 @@ class ExternalModelInstanceSchemaJsonObservedFacts(TypedDict):
     last_heartbeat_at: NotRequired[str]
     stopped_at: NotRequired[str | None]
     stop_evidence: NotRequired[ExternalModelInstanceSchemaJsonStopEvidence | None]
+
+
+class TopologyComputeNode(TypedDict):
+    node_id: Identifier
+    node_state: str
+    memory_architecture: str
+    allocatable_vram_mb: int
+    claimed_vram_mb: int
+    quarantined_vram_mb: int
+    observed_vram_mb: int | None
+    gpu_temp_celsius: float | None
+    telemetry_source: Literal["controller_observed", "declared_only"]
+    ready_instances: int
+    draining_instances: int
+    quarantined_instances: int
+    active_slots: int
+    max_active_slots: int
+
+
+class ClusterTopologySnapshot(TypedDict):
+    object: Literal["nexus.admin.topology"]
+    generated_at: str
+    zones: list[TopologyZoneSummary]
+    nodes: list[TopologyComputeNode]
+    storage_witness: StorageWitnessSummary
+
+
+class ModelTierCombo(TypedDict):
+    tier: Literal["fast", "quality", "reference"]
+    status: Literal["active", "standby", "unqualified"]
+    qualified: bool
+    binding_ids: list[Identifier]
+    active_instances: int
+    active_slots: int
+    max_active_slots: int
+    declared_vram_mb: int
+
+
+class ModelTierComboList(TypedDict):
+    object: Literal["nexus.list"]
+    data: list[ModelTierCombo]
+
+
+class WorkspaceUsageSummary(TypedDict):
+    object: Literal["nexus.workspace_usage_summary"]
+    workspace_id: Identifier
+    generated_at: str
+    quota: WorkspaceQuotaSnapshot
+    daily_usage_7d: list[WorkspaceDailyUsageBucket]
+
+
+class AdminJobsFunnel(TypedDict):
+    object: Literal["nexus.admin.jobs_funnel"]
+    workspace_id: Identifier | None
+    generated_at: str
+    queued: int
+    running: int
+    reconciling_unknown: int
+    terminal_24h: int
 
 
 class WorkspaceCreateRequest(TypedDict):
@@ -948,4 +1117,21 @@ type AdminContracts = (
     | AuditChangeSummary
     | ModelInstanceList
     | ModelRuntimeInstance
+    | TopologyZoneSummary
+    | TopologyComputeNode
+    | StorageWitnessSummary
+    | ClusterTopologySnapshot
+    | GoldenSignalsSummary
+    | PipelineLatencyQuantiles
+    | SloDailyWindow
+    | SloBudgetSummary
+    | ObservabilitySummary
+    | ObservabilityTimeseriesPoint
+    | ObservabilityTimeseries
+    | ModelTierCombo
+    | ModelTierComboList
+    | WorkspaceQuotaSnapshot
+    | WorkspaceDailyUsageBucket
+    | WorkspaceUsageSummary
+    | AdminJobsFunnel
 )

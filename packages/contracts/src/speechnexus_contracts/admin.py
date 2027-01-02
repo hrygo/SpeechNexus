@@ -108,5 +108,83 @@ def parse(name: Literal["ModelInstanceList"], value: Any) -> models.ModelInstanc
 def parse(name: Literal["ModelRuntimeInstance"], value: Any) -> models.ModelRuntimeInstance: ...
 
 
+@overload
+def parse(name: Literal["TopologyZoneSummary"], value: Any) -> models.TopologyZoneSummary: ...
+
+
+@overload
+def parse(name: Literal["TopologyComputeNode"], value: Any) -> models.TopologyComputeNode: ...
+
+
+@overload
+def parse(name: Literal["StorageWitnessSummary"], value: Any) -> models.StorageWitnessSummary: ...
+
+
+@overload
+def parse(
+    name: Literal["ClusterTopologySnapshot"], value: Any
+) -> models.ClusterTopologySnapshot: ...
+
+
+@overload
+def parse(name: Literal["GoldenSignalsSummary"], value: Any) -> models.GoldenSignalsSummary: ...
+
+
+@overload
+def parse(
+    name: Literal["PipelineLatencyQuantiles"], value: Any
+) -> models.PipelineLatencyQuantiles: ...
+
+
+@overload
+def parse(name: Literal["SloDailyWindow"], value: Any) -> models.SloDailyWindow: ...
+
+
+@overload
+def parse(name: Literal["SloBudgetSummary"], value: Any) -> models.SloBudgetSummary: ...
+
+
+@overload
+def parse(name: Literal["ObservabilitySummary"], value: Any) -> models.ObservabilitySummary: ...
+
+
+@overload
+def parse(
+    name: Literal["ObservabilityTimeseriesPoint"], value: Any
+) -> models.ObservabilityTimeseriesPoint: ...
+
+
+@overload
+def parse(
+    name: Literal["ObservabilityTimeseries"], value: Any
+) -> models.ObservabilityTimeseries: ...
+
+
+@overload
+def parse(name: Literal["ModelTierCombo"], value: Any) -> models.ModelTierCombo: ...
+
+
+@overload
+def parse(name: Literal["ModelTierComboList"], value: Any) -> models.ModelTierComboList: ...
+
+
+@overload
+def parse(name: Literal["WorkspaceQuotaSnapshot"], value: Any) -> models.WorkspaceQuotaSnapshot: ...
+
+
+@overload
+def parse(
+    name: Literal["WorkspaceDailyUsageBucket"], value: Any
+) -> models.WorkspaceDailyUsageBucket: ...
+
+
+@overload
+def parse(name: Literal["WorkspaceUsageSummary"], value: Any) -> models.WorkspaceUsageSummary: ...
+
+
+@overload
+def parse(name: Literal["AdminJobsFunnel"], value: Any) -> models.AdminJobsFunnel: ...
+
+
 def parse(name: str, value: Any) -> Any:
     return validate_profile("admin", name, value)

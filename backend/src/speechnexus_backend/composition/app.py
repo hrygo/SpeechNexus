@@ -23,6 +23,9 @@ from speechnexus_backend.composition.realtime_session_runtime import (
     realtime_sessions_enabled,
     require_realtime_api_role,
 )
+from speechnexus_backend.runtimes.admin_observability_runtime import (
+    AdminObservabilityRuntime,
+)
 from speechnexus_backend.runtimes.artifact_runtime import ArtifactRuntime
 from speechnexus_backend.runtimes.asset_runtime import AssetRuntime, _select_asset_inspector
 from speechnexus_backend.runtimes.audit_reader_runtime import AuditReaderRuntime
@@ -47,6 +50,10 @@ from speechnexus_backend.runtimes.quarantine_release_runtime import QuarantineRe
 from speechnexus_backend.runtimes.resource_pool_runtime import ResourcePoolRuntime
 from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.runtimes.workspace_writer_runtime import WorkspaceWriterRuntime
+from speechnexus_backend.speech.application.admin_observability import (
+    AdminObservabilityService,
+    TelemetryRollupSink,
+)
 from speechnexus_backend.speech.application.artifacts import ArtifactService
 from speechnexus_backend.speech.application.assets import AssetService
 from speechnexus_backend.speech.application.audit_events import AuditEventService
@@ -101,6 +108,10 @@ from speechnexus_backend.speech.domain.gateway_origin import (
 )
 from speechnexus_backend.speech.domain.job_dispatch import parse_dispatch_kinds
 from speechnexus_backend.speech.domain.job_prerequisites import WRITER_DSN
+from speechnexus_backend.speech.infrastructure.admin_observability_postgres import (
+    PostgresAdminObservabilityReads,
+    PostgresTelemetryRollupWriter,
+)
 from speechnexus_backend.speech.infrastructure.artifacts_minio import (
     MinioArtifactObjects,
     MinioArtifactRemoval,
@@ -181,6 +192,10 @@ from speechnexus_backend.speech.infrastructure.voice_retirements_postgres import
 from speechnexus_backend.speech.infrastructure.workspaces_postgres import (
     PostgresWorkspaceReads,
     PostgresWorkspaceWrites,
+)
+from speechnexus_backend.speech.interfaces.http.admin_observability import (
+    TelemetryObservationMiddleware,
+    create_admin_observability_router,
 )
 from speechnexus_backend.speech.interfaces.http.artifact_contract import artifact_http_contract
 from speechnexus_backend.speech.interfaces.http.artifact_errors import artifact_error
@@ -598,6 +613,8 @@ def create_app(
     realtime_sessions: RealtimeSessions | None = None,
     realtime_public_stream: RealtimePublicStream | None = None,
     quarantine_releases: QuarantineReleaseService | None = None,
+    admin_observability: AdminObservabilityService | None = None,
+    telemetry_sink: TelemetryRollupSink | None = None,
     diagnostics_checks: Callable[[], tuple[dict[str, object], ...]] | None = None,
     mux_pools: ApiMultiplexedPools | None = None,
 ) -> FastAPI:
@@ -807,6 +824,49 @@ def create_app(
         if is_mux:
             return mux_resource_pools
         return resource_pool_runtime.service if resource_pool_runtime is not None else None
+
+    mux_admin_observability: AdminObservabilityService | None = None
+    mux_telemetry_sink: TelemetryRollupSink | None = None
+    admin_observability_runtime: AdminObservabilityRuntime | None = None
+    if is_mux:
+        assert active_mux_pools is not None
+        if admin_observability is None:
+            mux_admin_observability = AdminObservabilityService(
+                PostgresAdminObservabilityReads(
+                    active_mux_pools.read_pool(
+                        "sn_admin_observability_reader",
+                        timeout_seconds=resolved_settings.admin_observability_read_timeout_seconds,
+                    ),
+                    timeout_seconds=resolved_settings.admin_observability_read_timeout_seconds,
+                )
+            )
+        if telemetry_sink is None:
+            mux_telemetry_sink = PostgresTelemetryRollupWriter(
+                active_mux_pools.write_pool("sn_telemetry_writer")
+            )
+    else:
+        admin_observability_runtime = (
+            AdminObservabilityRuntime(resolved_settings)
+            if admin_observability is None
+            and resolved_settings.admin_observability_reader_database_url is not None
+            else None
+        )
+
+    def get_admin_observability() -> AdminObservabilityService | None:
+        if admin_observability is not None:
+            return admin_observability
+        if is_mux:
+            return mux_admin_observability
+        return (
+            admin_observability_runtime.service if admin_observability_runtime is not None else None
+        )
+
+    def get_telemetry_sink() -> TelemetryRollupSink | None:
+        if telemetry_sink is not None:
+            return telemetry_sink
+        if is_mux:
+            return mux_telemetry_sink
+        return None
 
     mux_binding_summaries: BindingSummaryService | None = None
     binding_list_runtime: BindingListRuntime | None = None
@@ -1480,6 +1540,9 @@ def create_app(
             if resource_pool_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, resource_pool_runtime.close)
                 await run_in_threadpool(resource_pool_runtime.open)
+            if admin_observability_runtime is not None:
+                resources.push_async_callback(run_in_threadpool, admin_observability_runtime.close)
+                await run_in_threadpool(admin_observability_runtime.start)
             if binding_list_runtime is not None:
                 resources.push_async_callback(run_in_threadpool, binding_list_runtime.close)
                 await run_in_threadpool(binding_list_runtime.open)
@@ -1599,6 +1662,7 @@ def create_app(
         allowed_hosts=resolved_settings.asset_allowed_hosts,
         allowed_origins=resolved_settings.asset_allowed_origins,
     )
+    app.add_middleware(TelemetryObservationMiddleware, get_sink=get_telemetry_sink)
     app.add_middleware(RequestIdMiddleware)
     app.include_router(create_unimplemented_router())
     app.include_router(
@@ -1683,6 +1747,12 @@ def create_app(
     app.include_router(create_binding_evidence_router(get_binding_evidence))
     app.include_router(
         create_diagnostics_router(resolved_readiness, extra_checks=diagnostics_checks)
+    )
+    app.include_router(
+        create_admin_observability_router(
+            get_admin_observability,
+            readiness=resolved_readiness,
+        )
     )
     app.include_router(
         create_quarantine_release_router(

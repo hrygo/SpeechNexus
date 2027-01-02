@@ -248,5 +248,105 @@ def parse(
 def parse(name: Literal["ExportEvent"], value: Any) -> models.ExportEvent: ...
 
 
+@overload
+def parse(name: Literal["WorkbenchOverview"], value: Any) -> models.WorkbenchOverview: ...
+
+
+@overload
+def parse(name: Literal["DubbingScript"], value: Any) -> models.DubbingScript: ...
+
+
+@overload
+def parse(name: Literal["DubbingScriptList"], value: Any) -> models.DubbingScriptList: ...
+
+
+@overload
+def parse(
+    name: Literal["DubbingScriptCreateRequest"], value: Any
+) -> models.DubbingScriptCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["DubbingScriptDetail"], value: Any) -> models.DubbingScriptDetail: ...
+
+
+@overload
+def parse(name: Literal["DubbingSegment"], value: Any) -> models.DubbingSegment: ...
+
+
+@overload
+def parse(
+    name: Literal["DubbingSegmentCreateRequest"], value: Any
+) -> models.DubbingSegmentCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["DubbingSegmentPatch"], value: Any) -> models.DubbingSegmentPatch: ...
+
+
+@overload
+def parse(
+    name: Literal["DubbingTakeCreateRequest"], value: Any
+) -> models.DubbingTakeCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["DubbingTakeAccepted"], value: Any) -> models.DubbingTakeAccepted: ...
+
+
+@overload
+def parse(
+    name: Literal["DubbingExportCreateRequest"], value: Any
+) -> models.DubbingExportCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["DubbingSrtExport"], value: Any) -> models.DubbingSrtExport: ...
+
+
+@overload
+def parse(name: Literal["MeetingList"], value: Any) -> models.MeetingList: ...
+
+
+@overload
+def parse(name: Literal["MeetingBookmark"], value: Any) -> models.MeetingBookmark: ...
+
+
+@overload
+def parse(name: Literal["MeetingBookmarkList"], value: Any) -> models.MeetingBookmarkList: ...
+
+
+@overload
+def parse(
+    name: Literal["MeetingBookmarkCreateRequest"], value: Any
+) -> models.MeetingBookmarkCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["MeetingBookmarkPatch"], value: Any) -> models.MeetingBookmarkPatch: ...
+
+
+@overload
+def parse(
+    name: Literal["MeetingStructuredMinutes"], value: Any
+) -> models.MeetingStructuredMinutes: ...
+
+
+@overload
+def parse(
+    name: Literal["GroundedAssistantTurnCreateRequest"], value: Any
+) -> models.GroundedAssistantTurnCreateRequest: ...
+
+
+@overload
+def parse(name: Literal["GroundedAssistantTurn"], value: Any) -> models.GroundedAssistantTurn: ...
+
+
+@overload
+def parse(
+    name: Literal["AssistantDubbingHandoffRequest"], value: Any
+) -> models.AssistantDubbingHandoffRequest: ...
+
+
 def parse(name: str, value: Any) -> Any:
     return validate_profile("workbench", name, value)

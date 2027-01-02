@@ -19,6 +19,7 @@ export type HttpOperation =
   | "workbenchCreateDeletionPlan"
   | "workbenchCreateDeletion"
   | "workbenchGetDeletion"
+  | "listProjectMeetings"
   | "createMeeting"
   | "getMeeting"
   | "sealMeeting"
@@ -57,7 +58,23 @@ export type HttpOperation =
   | "generateRenderUnitV2"
   | "downloadSavedAsset"
   | "downloadBookExport"
-  | "streamExportEvents";
+  | "streamExportEvents"
+  | "getWorkbenchOverview"
+  | "listDubbingScripts"
+  | "createDubbingScript"
+  | "getDubbingScript"
+  | "createDubbingSegment"
+  | "updateDubbingSegment"
+  | "createDubbingSegmentTake"
+  | "createDubbingExport"
+  | "exportDubbingScriptSrt"
+  | "listMeetingBookmarks"
+  | "createMeetingBookmark"
+  | "updateMeetingBookmark"
+  | "getMeetingStructuredMinutes"
+  | "createGroundedAssistantTurn"
+  | "getGroundedAssistantTurn"
+  | "handoffAssistantTurnToDubbing";
 type HttpPaths = Pick<
   paths,
   | "/v1/workbench/status"
@@ -101,6 +118,20 @@ type HttpPaths = Pick<
   | "/v1/workbench/saved-assets/{asset_id}/content"
   | "/v1/workbench/exports/{export_id}/content"
   | "/v1/workbench/exports/{export_id}/events"
+  | "/v1/workbench/overview"
+  | "/v1/workbench/projects/{project_id}/dubbing-scripts"
+  | "/v1/workbench/dubbing-scripts/{script_id}"
+  | "/v1/workbench/dubbing-scripts/{script_id}/segments"
+  | "/v1/workbench/dubbing-segments/{segment_id}"
+  | "/v1/workbench/dubbing-segments/{segment_id}/takes"
+  | "/v1/workbench/dubbing-scripts/{script_id}/exports"
+  | "/v1/workbench/dubbing-scripts/{script_id}/srt"
+  | "/v1/workbench/meetings/{meeting_id}/bookmarks"
+  | "/v1/workbench/meetings/{meeting_id}/bookmarks/{bookmark_id}"
+  | "/v1/workbench/meetings/{meeting_id}/structured-minutes"
+  | "/v2/workbench/projects/{project_id}/assistant-turns"
+  | "/v2/workbench/assistant-turns/{turn_id}"
+  | "/v1/workbench/assistant-turns/{turn_id}/dubbing-handoff"
 >;
 const validator = createHttpValidator(bundle, validators);
 export function validateRequest<T>(operation: HttpOperation, value: T): T {

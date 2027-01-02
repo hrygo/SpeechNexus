@@ -46,6 +46,13 @@ from speechnexus_backend.workbench.infrastructure.saved_assets_schema import (
     saved_assets_migration_sql,
 )
 from speechnexus_backend.workbench.infrastructure.sealing_schema import sealing_migration_sql
+from speechnexus_backend.workbench.infrastructure.studio_extensions_schema import (
+    STUDIO_TABLES,
+    grant_studio_extensions_cleanup_sql,
+    grant_studio_extensions_runtime_sql,
+    studio_extensions_migration_sql,
+    studio_extensions_upgrade_v13_sql,
+)
 from speechnexus_backend.workbench.infrastructure.teleprompter_schema import (
     grant_teleprompter_runtime_sql,
     teleprompter_migration_sql,
@@ -57,47 +64,51 @@ from speechnexus_backend.workbench.infrastructure.version_schema import (
 )
 from speechnexus_portable_sql.vendor import sql
 
-PREVIOUS_SCHEMA_REVISION = 12
-SCHEMA_REVISION = 13
-TABLES = frozenset(
-    {
-        "projects",
-        "project_versions",
-        "transcripts",
-        "transcript_revisions",
-        "mutation_receipts",
-        "keyed_locks",
-        "deletion_plans",
-        "deletion_records",
-        "resource_tombstones",
-        "deletion_outbox",
-        "deletion_receipts",
-        "erased_mutation_receipts",
-        "deletion_ledger",
-        "minutes_intents",
-        "minutes_tasks",
-        "minutes_attempts",
-        "minutes_request_keys",
-        "minutes_retry_keys",
-        "meetings",
-        "meeting_receipts",
-        "teleprompter_states",
-        "teleprompter_receipts",
-        "saved_assets",
-        "saved_asset_receipts",
-        "content_write_intents",
-        "books",
-        "chapters",
-        "book_receipts",
-        "render_units",
-        "render_unit_receipts",
-        "render_unit_generations",
-        "assistant_turns",
-        "assistant_turn_receipts",
-        "export_jobs",
-        "export_job_receipts",
-        "runtime_schema_revision",
-    }
+EXPORT_LEASE_UPGRADE_FROM_REVISION = 12
+PREVIOUS_SCHEMA_REVISION = 13
+SCHEMA_REVISION = 14
+TABLES = (
+    frozenset(
+        {
+            "projects",
+            "project_versions",
+            "transcripts",
+            "transcript_revisions",
+            "mutation_receipts",
+            "keyed_locks",
+            "deletion_plans",
+            "deletion_records",
+            "resource_tombstones",
+            "deletion_outbox",
+            "deletion_receipts",
+            "erased_mutation_receipts",
+            "deletion_ledger",
+            "minutes_intents",
+            "minutes_tasks",
+            "minutes_attempts",
+            "minutes_request_keys",
+            "minutes_retry_keys",
+            "meetings",
+            "meeting_receipts",
+            "teleprompter_states",
+            "teleprompter_receipts",
+            "saved_assets",
+            "saved_asset_receipts",
+            "content_write_intents",
+            "books",
+            "chapters",
+            "book_receipts",
+            "render_units",
+            "render_unit_receipts",
+            "render_unit_generations",
+            "assistant_turns",
+            "assistant_turn_receipts",
+            "export_jobs",
+            "export_job_receipts",
+            "runtime_schema_revision",
+        }
+    )
+    | STUDIO_TABLES
 )
 
 
@@ -130,6 +141,7 @@ def bootstrap_sql(schema: str) -> sql.Composed:
             render_units_migration_sql(schema),
             assistant_migration_sql(schema),
             exports_migration_sql(schema),
+            studio_extensions_migration_sql(schema),
             marker,
         )
     )
@@ -144,6 +156,7 @@ def cleanup_grants_sql(schema: str, role: str) -> sql.Composed:
             grant_meetings_cleanup_sql(schema, role),
             grant_minutes_cleanup_sql(schema, role),
             grant_content_writes_cleanup_sql(schema, role),
+            grant_studio_extensions_cleanup_sql(schema, role),
             sql.SQL(
                 "GRANT SELECT ON {s}.books, {s}.chapters, {s}.render_units, "
                 "{s}.render_unit_generations, {s}.export_jobs TO {r}"
@@ -166,6 +179,7 @@ def runtime_grants_sql(schema: str, role: str) -> sql.Composed:
             grant_render_units_runtime_sql(schema, role),
             grant_assistant_runtime_sql(schema, role),
             grant_exports_runtime_sql(schema, role),
+            grant_studio_extensions_runtime_sql(schema, role),
             sql.SQL("GRANT SELECT ON {}.runtime_schema_revision TO {}").format(
                 _namespace(schema), sql.Identifier(role)
             ),
@@ -184,5 +198,14 @@ def upgrade_v12_finalize_sql(schema: str) -> sql.Composed:
     target = _namespace(schema)
     stamp = sql.SQL(
         "UPDATE {s}.runtime_schema_revision SET revision = {revision} WHERE singleton"
-    ).format(s=target, revision=sql.Literal(SCHEMA_REVISION))
+    ).format(s=target, revision=sql.Literal(PREVIOUS_SCHEMA_REVISION))
     return sql.SQL(";\n").join((exports_upgrade_v12_finalize_sql(schema), stamp))
+
+
+def upgrade_v13_to_v14_sql(schema: str) -> sql.Composed:
+    """Owner-only controlled expansion adding studio extension tables (revision 13 -> 14)."""
+    target = _namespace(schema)
+    stamp = sql.SQL(
+        "UPDATE {s}.runtime_schema_revision SET revision = {revision} WHERE singleton"
+    ).format(s=target, revision=sql.Literal(SCHEMA_REVISION))
+    return sql.SQL(";\n").join((studio_extensions_upgrade_v13_sql(schema), stamp))

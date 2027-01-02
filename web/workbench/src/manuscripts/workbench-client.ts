@@ -777,4 +777,274 @@ export class WorkbenchClient {
     identity(value.id === minutesId && value.meeting_id === meetingId);
     return value;
   }
+
+  async overview(workspaceId?: string, signal?: AbortSignal) {
+    return result(
+      "WorkbenchOverview",
+      await this.#api.GET("/v1/workbench/overview", {
+        params: { query: workspaceId === undefined ? {} : { workspace_id: workspaceId } },
+        signal: signal ?? null,
+      }),
+    );
+  }
+
+  async dubbingScripts(projectId: string, cursor?: string, signal?: AbortSignal) {
+    const value = result(
+      "DubbingScriptList",
+      await this.#api.GET("/v1/workbench/projects/{project_id}/dubbing-scripts", {
+        params: {
+          path: { project_id: projectId },
+          query: cursor === undefined ? {} : { cursor },
+        },
+        signal: signal ?? null,
+      }),
+    );
+    page(value);
+    identity(value.data.every((item) => item.project_id === projectId));
+    return value;
+  }
+
+  async createDubbingScript(
+    projectId: string,
+    body: Contracts["DubbingScriptCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "DubbingScriptDetail",
+      await this.#api.POST("/v1/workbench/projects/{project_id}/dubbing-scripts", {
+        params: { path: { project_id: projectId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.script.project_id === projectId);
+    return value;
+  }
+
+  async dubbingScript(scriptId: string, signal?: AbortSignal) {
+    const value = result(
+      "DubbingScriptDetail",
+      await this.#api.GET("/v1/workbench/dubbing-scripts/{script_id}", {
+        params: { path: { script_id: scriptId } },
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.script.id === scriptId);
+    return value;
+  }
+
+  async createDubbingSegment(
+    scriptId: string,
+    body: Contracts["DubbingSegmentCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "DubbingSegment",
+      await this.#api.POST("/v1/workbench/dubbing-scripts/{script_id}/segments", {
+        params: { path: { script_id: scriptId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.script_id === scriptId);
+    return value;
+  }
+
+  async updateDubbingSegment(
+    segmentId: string,
+    body: Contracts["DubbingSegmentPatch"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "DubbingSegment",
+      await this.#api.PATCH("/v1/workbench/dubbing-segments/{segment_id}", {
+        params: { path: { segment_id: segmentId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.id === segmentId);
+    return value;
+  }
+
+  async createDubbingSegmentTake(
+    segmentId: string,
+    body: Contracts["DubbingTakeCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "DubbingTakeAccepted",
+      await this.#api.POST("/v1/workbench/dubbing-segments/{segment_id}/takes", {
+        params: { path: { segment_id: segmentId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.segment_id === segmentId);
+    return value;
+  }
+
+  async createDubbingExport(
+    scriptId: string,
+    body: Contracts["DubbingExportCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "ExportJob",
+      await this.#api.POST("/v1/workbench/dubbing-scripts/{script_id}/exports", {
+        params: { path: { script_id: scriptId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.book_id === scriptId);
+    return value;
+  }
+
+  async exportDubbingScriptSrt(scriptId: string, signal?: AbortSignal) {
+    const value = result(
+      "DubbingSrtExport",
+      await this.#api.GET("/v1/workbench/dubbing-scripts/{script_id}/srt", {
+        params: { path: { script_id: scriptId } },
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.script_id === scriptId);
+    return value;
+  }
+
+  async projectMeetings(projectId: string, cursor?: string, signal?: AbortSignal) {
+    const value = result(
+      "MeetingList",
+      await this.#api.GET("/v1/workbench/projects/{project_id}/meetings", {
+        params: {
+          path: { project_id: projectId },
+          query: cursor === undefined ? {} : { cursor },
+        },
+        signal: signal ?? null,
+      }),
+    );
+    page(value);
+    identity(value.data.every((item) => item.project_id === projectId));
+    return value;
+  }
+
+  async meetingBookmarks(meetingId: string, signal?: AbortSignal) {
+    const value = result(
+      "MeetingBookmarkList",
+      await this.#api.GET("/v1/workbench/meetings/{meeting_id}/bookmarks", {
+        params: { path: { meeting_id: meetingId } },
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.data.every((item) => item.meeting_id === meetingId));
+    return value;
+  }
+
+  async createMeetingBookmark(
+    meetingId: string,
+    body: Contracts["MeetingBookmarkCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "MeetingBookmark",
+      await this.#api.POST("/v1/workbench/meetings/{meeting_id}/bookmarks", {
+        params: { path: { meeting_id: meetingId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.meeting_id === meetingId);
+    return value;
+  }
+
+  async updateMeetingBookmark(
+    meetingId: string,
+    bookmarkId: string,
+    body: Contracts["MeetingBookmarkPatch"],
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "MeetingBookmark",
+      await this.#api.PATCH("/v1/workbench/meetings/{meeting_id}/bookmarks/{bookmark_id}", {
+        params: { path: { meeting_id: meetingId, bookmark_id: bookmarkId } },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.meeting_id === meetingId && value.id === bookmarkId);
+    return value;
+  }
+
+  async structuredMinutes(meetingId: string, signal?: AbortSignal) {
+    const value = result(
+      "MeetingStructuredMinutes",
+      await this.#api.GET("/v1/workbench/meetings/{meeting_id}/structured-minutes", {
+        params: { path: { meeting_id: meetingId } },
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.meeting_id === meetingId);
+    return value;
+  }
+
+  async createGroundedAssistantTurn(
+    projectId: string,
+    body: Contracts["GroundedAssistantTurnCreateRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    const value = result(
+      "GroundedAssistantTurn",
+      await this.#api.POST("/v2/workbench/projects/{project_id}/assistant-turns", {
+        params: { path: { project_id: projectId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.turn.project_id === projectId);
+    return value;
+  }
+
+  async groundedAssistantTurn(turnId: string, signal?: AbortSignal) {
+    const value = result(
+      "GroundedAssistantTurn",
+      await this.#api.GET("/v2/workbench/assistant-turns/{turn_id}", {
+        params: { path: { turn_id: turnId } },
+        signal: signal ?? null,
+      }),
+    );
+    identity(value.turn.id === turnId);
+    return value;
+  }
+
+  async handoffAssistantTurnToDubbing(
+    turnId: string,
+    body: Contracts["AssistantDubbingHandoffRequest"],
+    key: string,
+    signal?: AbortSignal,
+  ) {
+    return result(
+      "DubbingScriptDetail",
+      await this.#api.POST("/v1/workbench/assistant-turns/{turn_id}/dubbing-handoff", {
+        params: { path: { turn_id: turnId } },
+        headers: { "Idempotency-Key": key },
+        body,
+        signal: signal ?? null,
+      }),
+    );
+  }
 }

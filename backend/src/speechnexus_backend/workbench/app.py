@@ -13,6 +13,7 @@ from speechnexus_backend.workbench.application.exports import WorkbenchExports
 from speechnexus_backend.workbench.application.meetings import WorkbenchMeetings
 from speechnexus_backend.workbench.application.render_units import WorkbenchRenderUnits
 from speechnexus_backend.workbench.application.saved_assets import WorkbenchSavedAssets
+from speechnexus_backend.workbench.application.studio import WorkbenchStudio
 from speechnexus_backend.workbench.application.teleprompter import WorkbenchTeleprompter
 from speechnexus_backend.workbench.application.versions import WorkbenchVersions
 from speechnexus_backend.workbench.application.voices import WorkbenchVoices
@@ -41,6 +42,7 @@ from speechnexus_backend.workbench.interfaces.http_render_units import (
 from speechnexus_backend.workbench.interfaces.http_saved_assets import (
     create_saved_asset_router,
 )
+from speechnexus_backend.workbench.interfaces.http_studio import create_studio_router
 from speechnexus_backend.workbench.interfaces.http_teleprompter import (
     create_teleprompter_router,
 )
@@ -67,6 +69,7 @@ def create_app(
     downloads: WorkbenchDownloads | None = None,
     download_timeout_seconds: float = 120,
     voices: WorkbenchVoices | None = None,
+    studio: WorkbenchStudio | None = None,
     capabilities: Mapping[str, str] | None = None,
     lifespan: Lifespan[FastAPI] | None = None,
 ) -> FastAPI:
@@ -175,4 +178,14 @@ def create_app(
             body_timeout_seconds=body_timeout_seconds,
         )
     )
+    if studio is not None:
+        app.include_router(
+            create_studio_router(
+                studio,
+                default_workspace_id=default_workspace_id,
+                cursor=cursor_codec,
+                max_json_bytes=max_json_bytes,
+                body_timeout_seconds=body_timeout_seconds,
+            )
+        )
     return app

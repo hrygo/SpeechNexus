@@ -125,6 +125,7 @@ from speechnexus_backend.workbench.interfaces import (
     http_meetings,
     http_render_units,
     http_saved_assets,
+    http_studio,
     http_teleprompter,
     http_versions,
     http_voices,
@@ -457,6 +458,7 @@ INTERFACE_MODULES = (
     http_meetings,
     http_render_units,
     http_saved_assets,
+    http_studio,
     http_teleprompter,
     http_versions,
     http_voices,
@@ -534,6 +536,7 @@ def _app(failure: BaseException) -> Any:
         teleprompter=service,  # type: ignore[arg-type]
         saved_assets=service,  # type: ignore[arg-type]
         voices=service,  # type: ignore[arg-type]
+        studio=service,  # type: ignore[arg-type]
         default_workspace_id=PRIVATE,
         deployment_id=PRIVATE,
         cursor_key=b"synthetic-32-byte-cursor-key-00000",

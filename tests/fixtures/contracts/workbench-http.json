@@ -13576,6 +13576,1660 @@
         }
       },
       "valid": false
+    },
+    {
+      "id": "getWorkbenchOverview-response-200",
+      "kind": "response",
+      "operation": "getWorkbenchOverview",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.workbench_overview",
+          "workspace_id": "workspace-default",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "counts": {
+            "active_projects": 2,
+            "transcripts": 3,
+            "dubbing_scripts": 1,
+            "sealed_meetings": 1
+          },
+          "recent_items": [
+            {
+              "id": "script-demo-01",
+              "kind": "dubbing_script",
+              "project_id": "project-demo-01",
+              "project_name": "季度汇报",
+              "title": "主旨配音稿",
+              "status": "draft",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "weekly_trend": [
+            {
+              "date": "2026-12-27",
+              "transcripts_count": 0,
+              "dubbing_segments_count": 0,
+              "meetings_count": 0
+            },
+            {
+              "date": "2026-12-28",
+              "transcripts_count": 1,
+              "dubbing_segments_count": 1,
+              "meetings_count": 0
+            },
+            {
+              "date": "2026-12-29",
+              "transcripts_count": 0,
+              "dubbing_segments_count": 2,
+              "meetings_count": 0
+            },
+            {
+              "date": "2026-12-30",
+              "transcripts_count": 1,
+              "dubbing_segments_count": 3,
+              "meetings_count": 0
+            },
+            {
+              "date": "2026-12-31",
+              "transcripts_count": 0,
+              "dubbing_segments_count": 4,
+              "meetings_count": 0
+            },
+            {
+              "date": "2027-01-01",
+              "transcripts_count": 1,
+              "dubbing_segments_count": 5,
+              "meetings_count": 0
+            },
+            {
+              "date": "2027-01-02",
+              "transcripts_count": 0,
+              "dubbing_segments_count": 6,
+              "meetings_count": 1
+            }
+          ],
+          "voice_catalogue_status": "ready",
+          "featured_voices": [
+            {
+              "voice_id": "voice-anchor-01",
+              "revision": "1",
+              "display_name": "标准播报女声",
+              "source_type": "builtin",
+              "status": "published",
+              "languages": [
+                "zh-CN"
+              ],
+              "audio_formats": [
+                "wav"
+              ]
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getWorkbenchOverview-response-invalid",
+      "kind": "response",
+      "operation": "getWorkbenchOverview",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.workbench_overview",
+          "workspace_id": "workspace-default",
+          "generated_at": "2027-01-02T08:00:00Z",
+          "counts": {
+            "active_projects": 2,
+            "transcripts": 3,
+            "dubbing_scripts": 1,
+            "sealed_meetings": 1
+          },
+          "recent_items": [
+            {
+              "id": "script-demo-01",
+              "kind": "dubbing_script",
+              "project_id": "project-demo-01",
+              "project_name": "季度汇报",
+              "title": "主旨配音稿",
+              "status": "draft",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "weekly_trend": [],
+          "voice_catalogue_status": "ready",
+          "featured_voices": [
+            {
+              "voice_id": "voice-anchor-01",
+              "revision": "1",
+              "display_name": "标准播报女声",
+              "source_type": "builtin",
+              "status": "published",
+              "languages": [
+                "zh-CN"
+              ],
+              "audio_formats": [
+                "wav"
+              ]
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "listDubbingScripts-response-200",
+      "kind": "response",
+      "operation": "listDubbingScripts",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "object": "nexus.dubbing_script",
+              "id": "script-demo-01",
+              "project_id": "project-demo-01",
+              "title": "季度汇报配音稿",
+              "status": "draft",
+              "revision": "1",
+              "segment_count": 1,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "has_more": false,
+          "next_cursor": null
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listDubbingScripts-request-bad-limit",
+      "kind": "request",
+      "operation": "listDubbingScripts",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {
+          "limit": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingScript-request-valid",
+      "kind": "request",
+      "operation": "createDubbingScript",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "title": "季度汇报配音稿",
+          "default_voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "default_model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "initial_segments": [
+            {
+              "text": "欢迎收听本季度业务总结。",
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingScript-request-empty-title",
+      "kind": "request",
+      "operation": "createDubbingScript",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "title": "",
+          "default_voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "default_model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "initial_segments": [
+            {
+              "text": "欢迎收听本季度业务总结。",
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingScript-response-201",
+      "kind": "response",
+      "operation": "createDubbingScript",
+      "status": 201,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_script_detail",
+          "script": {
+            "object": "nexus.dubbing_script",
+            "id": "script-demo-01",
+            "project_id": "project-demo-01",
+            "title": "季度汇报配音稿",
+            "status": "draft",
+            "revision": "1",
+            "segment_count": 1,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "segments": [
+            {
+              "object": "nexus.dubbing_segment",
+              "id": "seg-demo-01",
+              "script_id": "script-demo-01",
+              "ordinal": 0,
+              "revision": "1",
+              "status": "pending",
+              "text": "欢迎收听本季度业务总结。",
+              "voice": {
+                "id": "voice-anchor-01",
+                "revision": "1"
+              },
+              "model": "tts-quality-v1",
+              "model_binding": {
+                "id": "binding-tts-01",
+                "revision": "1"
+              },
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ],
+              "take_count": 0,
+              "latest_speech_job_id": null,
+              "saved_asset_id": null,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getDubbingScript-response-200",
+      "kind": "response",
+      "operation": "getDubbingScript",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_script_detail",
+          "script": {
+            "object": "nexus.dubbing_script",
+            "id": "script-demo-01",
+            "project_id": "project-demo-01",
+            "title": "季度汇报配音稿",
+            "status": "draft",
+            "revision": "1",
+            "segment_count": 1,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "segments": [
+            {
+              "object": "nexus.dubbing_segment",
+              "id": "seg-demo-01",
+              "script_id": "script-demo-01",
+              "ordinal": 0,
+              "revision": "1",
+              "status": "pending",
+              "text": "欢迎收听本季度业务总结。",
+              "voice": {
+                "id": "voice-anchor-01",
+                "revision": "1"
+              },
+              "model": "tts-quality-v1",
+              "model_binding": {
+                "id": "binding-tts-01",
+                "revision": "1"
+              },
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ],
+              "take_count": 0,
+              "latest_speech_job_id": null,
+              "saved_asset_id": null,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getDubbingScript-response-extra",
+      "kind": "response",
+      "operation": "getDubbingScript",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_script_detail",
+          "script": {
+            "object": "nexus.dubbing_script",
+            "id": "script-demo-01",
+            "project_id": "project-demo-01",
+            "title": "季度汇报配音稿",
+            "status": "draft",
+            "revision": "1",
+            "segment_count": 1,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "segments": [
+            {
+              "object": "nexus.dubbing_segment",
+              "id": "seg-demo-01",
+              "script_id": "script-demo-01",
+              "ordinal": 0,
+              "revision": "1",
+              "status": "pending",
+              "text": "欢迎收听本季度业务总结。",
+              "voice": {
+                "id": "voice-anchor-01",
+                "revision": "1"
+              },
+              "model": "tts-quality-v1",
+              "model_binding": {
+                "id": "binding-tts-01",
+                "revision": "1"
+              },
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ],
+              "take_count": 0,
+              "latest_speech_job_id": null,
+              "saved_asset_id": null,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "extra": 1
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingSegment-request-valid",
+      "kind": "request",
+      "operation": "createDubbingSegment",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "ordinal": 1,
+          "text": "接下来回顾关键指标。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "speaking_rate": 1.05,
+          "prosody_stability": 0.8,
+          "pause_after_ms": 400
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingSegment-request-bad-rate",
+      "kind": "request",
+      "operation": "createDubbingSegment",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "ordinal": 1,
+          "text": "接下来回顾关键指标。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "speaking_rate": 5.0,
+          "prosody_stability": 0.8,
+          "pause_after_ms": 400
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingSegment-response-201",
+      "kind": "response",
+      "operation": "createDubbingSegment",
+      "status": 201,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_segment",
+          "id": "seg-demo-01",
+          "script_id": "script-demo-01",
+          "ordinal": 0,
+          "revision": "1",
+          "status": "pending",
+          "text": "欢迎收听本季度业务总结。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "speaking_rate": 1.0,
+          "prosody_stability": 0.75,
+          "pause_after_ms": 300,
+          "phoneme_overrides": [
+            {
+              "span": "行",
+              "pinyin": "hang2"
+            }
+          ],
+          "emphasis_spans": [
+            {
+              "start": 0,
+              "end": 4,
+              "level": "moderate"
+            }
+          ],
+          "take_count": 0,
+          "latest_speech_job_id": null,
+          "saved_asset_id": null,
+          "created_at": "2027-01-02T08:00:00Z",
+          "updated_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "updateDubbingSegment-request-valid",
+      "kind": "request",
+      "operation": "updateDubbingSegment",
+      "value": {
+        "path": {
+          "segment_id": "seg-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "expected_revision": "1",
+          "text": "接下来回顾核心指标。",
+          "pause_after_ms": 500
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "updateDubbingSegment-request-missing-rev",
+      "kind": "request",
+      "operation": "updateDubbingSegment",
+      "value": {
+        "path": {
+          "segment_id": "seg-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "text": "missing rev"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "updateDubbingSegment-response-200",
+      "kind": "response",
+      "operation": "updateDubbingSegment",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_segment",
+          "id": "seg-demo-01",
+          "script_id": "script-demo-01",
+          "ordinal": 0,
+          "revision": "1",
+          "status": "pending",
+          "text": "欢迎收听本季度业务总结。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          },
+          "speaking_rate": 1.0,
+          "prosody_stability": 0.75,
+          "pause_after_ms": 300,
+          "phoneme_overrides": [
+            {
+              "span": "行",
+              "pinyin": "hang2"
+            }
+          ],
+          "emphasis_spans": [
+            {
+              "start": 0,
+              "end": 4,
+              "level": "moderate"
+            }
+          ],
+          "take_count": 0,
+          "latest_speech_job_id": null,
+          "saved_asset_id": null,
+          "created_at": "2027-01-02T08:00:00Z",
+          "updated_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingSegmentTake-request-valid",
+      "kind": "request",
+      "operation": "createDubbingSegmentTake",
+      "value": {
+        "path": {
+          "segment_id": "seg-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "expected_revision": "1"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingSegmentTake-request-invalid",
+      "kind": "request",
+      "operation": "createDubbingSegmentTake",
+      "value": {
+        "path": {
+          "segment_id": "seg-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "expected_revision": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingSegmentTake-response-202",
+      "kind": "response",
+      "operation": "createDubbingSegmentTake",
+      "status": 202,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_take",
+          "take_id": "take-demo-01",
+          "segment_id": "seg-demo-01",
+          "segment_revision": "1",
+          "speech_job_id": "job-demo-01",
+          "status": "generating",
+          "created_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingExport-request-valid",
+      "kind": "request",
+      "operation": "createDubbingExport",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "format": "wav",
+          "expected_revision": "1",
+          "segment_ids": [
+            "seg-demo-01"
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createDubbingExport-request-bad-format",
+      "kind": "request",
+      "operation": "createDubbingExport",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "format": "ogg",
+          "expected_revision": "1",
+          "segment_ids": [
+            "seg-demo-01"
+          ]
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createDubbingExport-response-202",
+      "kind": "response",
+      "operation": "createDubbingExport",
+      "status": 202,
+      "value": {
+        "body": {
+          "object": "nexus.export_job",
+          "id": "export-demo-01",
+          "book_id": "script-demo-01",
+          "status": "queued",
+          "format": "wav",
+          "manifest_revision": "1",
+          "progress_completed": 0,
+          "progress_total": 1,
+          "artifact": null,
+          "error": null,
+          "created_at": "2027-01-02T08:00:00Z",
+          "updated_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "exportDubbingScriptSrt-response-200",
+      "kind": "response",
+      "operation": "exportDubbingScriptSrt",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_srt",
+          "script_id": "script-demo-01",
+          "title": "季度汇报配音稿",
+          "revision": "1",
+          "total_duration_ms": 3300,
+          "srt_text": "1\n00:00:00,000 --> 00:00:03,000\n欢迎收听本季度业务总结。\n",
+          "cues": [
+            {
+              "index": 1,
+              "segment_id": "seg-demo-01",
+              "start_ms": 0,
+              "end_ms": 3000,
+              "text": "欢迎收听本季度业务总结。"
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "exportDubbingScriptSrt-response-negative-dur",
+      "kind": "response",
+      "operation": "exportDubbingScriptSrt",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_srt",
+          "script_id": "script-demo-01",
+          "title": "季度汇报配音稿",
+          "revision": "1",
+          "total_duration_ms": -1,
+          "srt_text": "1\n00:00:00,000 --> 00:00:03,000\n欢迎收听本季度业务总结。\n",
+          "cues": [
+            {
+              "index": 1,
+              "segment_id": "seg-demo-01",
+              "start_ms": 0,
+              "end_ms": 3000,
+              "text": "欢迎收听本季度业务总结。"
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "listProjectMeetings-response-200",
+      "kind": "response",
+      "operation": "listProjectMeetings",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "id": "meeting-demo-01",
+              "object": "nexus.meeting",
+              "project_id": "project-demo-01",
+              "display_name": "周例会",
+              "status": "sealed",
+              "transcript_id": "transcript-demo-01",
+              "save_audio": false,
+              "sealed_revision": "1",
+              "minutes_id": null,
+              "started_at": "2027-01-02T08:00:00Z",
+              "ended_at": "2027-01-02T08:00:00Z",
+              "error": null
+            }
+          ],
+          "has_more": false,
+          "next_cursor": null
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listProjectMeetings-request-bad-limit",
+      "kind": "request",
+      "operation": "listProjectMeetings",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {
+          "limit": "0"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "listMeetingBookmarks-response-200",
+      "kind": "response",
+      "operation": "listMeetingBookmarks",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "object": "nexus.meeting_bookmark",
+              "id": "bmk-demo-01",
+              "meeting_id": "meeting-demo-01",
+              "kind": "action_item",
+              "timestamp_ms": 12000,
+              "utterance_id": "utt-01",
+              "speaker_label": "张工",
+              "assignee_label": "李工",
+              "note": "周五前完成集群验收清单",
+              "checked": false,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "has_more": false,
+          "next_cursor": null
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listMeetingBookmarks-response-extra",
+      "kind": "response",
+      "operation": "listMeetingBookmarks",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "object": "nexus.meeting_bookmark",
+              "id": "bmk-demo-01",
+              "meeting_id": "meeting-demo-01",
+              "kind": "action_item",
+              "timestamp_ms": 12000,
+              "utterance_id": "utt-01",
+              "speaker_label": "张工",
+              "assignee_label": "李工",
+              "note": "周五前完成集群验收清单",
+              "checked": false,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ],
+          "has_more": false,
+          "next_cursor": null,
+          "extra": true
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createMeetingBookmark-request-valid",
+      "kind": "request",
+      "operation": "createMeetingBookmark",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "kind": "action_item",
+          "timestamp_ms": 12000,
+          "note": "周五前完成集群验收清单",
+          "utterance_id": "utt-01",
+          "speaker_label": "张工",
+          "assignee_label": "李工"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createMeetingBookmark-request-bad-kind",
+      "kind": "request",
+      "operation": "createMeetingBookmark",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "kind": "unknown",
+          "timestamp_ms": 12000,
+          "note": "周五前完成集群验收清单",
+          "utterance_id": "utt-01",
+          "speaker_label": "张工",
+          "assignee_label": "李工"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createMeetingBookmark-response-201",
+      "kind": "response",
+      "operation": "createMeetingBookmark",
+      "status": 201,
+      "value": {
+        "body": {
+          "object": "nexus.meeting_bookmark",
+          "id": "bmk-demo-01",
+          "meeting_id": "meeting-demo-01",
+          "kind": "action_item",
+          "timestamp_ms": 12000,
+          "utterance_id": "utt-01",
+          "speaker_label": "张工",
+          "assignee_label": "李工",
+          "note": "周五前完成集群验收清单",
+          "checked": false,
+          "created_at": "2027-01-02T08:00:00Z",
+          "updated_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "updateMeetingBookmark-request-valid",
+      "kind": "request",
+      "operation": "updateMeetingBookmark",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01",
+          "bookmark_id": "bmk-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        },
+        "body": {
+          "checked": true,
+          "assignee_label": "王工"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "updateMeetingBookmark-request-empty",
+      "kind": "request",
+      "operation": "updateMeetingBookmark",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01",
+          "bookmark_id": "bmk-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        },
+        "body": {}
+      },
+      "valid": false
+    },
+    {
+      "id": "updateMeetingBookmark-response-200",
+      "kind": "response",
+      "operation": "updateMeetingBookmark",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.meeting_bookmark",
+          "id": "bmk-demo-01",
+          "meeting_id": "meeting-demo-01",
+          "kind": "action_item",
+          "timestamp_ms": 12000,
+          "utterance_id": "utt-01",
+          "speaker_label": "张工",
+          "assignee_label": "李工",
+          "note": "周五前完成集群验收清单",
+          "checked": true,
+          "created_at": "2027-01-02T08:00:00Z",
+          "updated_at": "2027-01-02T08:00:00Z"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getMeetingStructuredMinutes-response-200",
+      "kind": "response",
+      "operation": "getMeetingStructuredMinutes",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.meeting_structured_minutes",
+          "meeting_id": "meeting-demo-01",
+          "transcript_id": "transcript-demo-01",
+          "source_revision": "1",
+          "llm_summary_status": "disabled",
+          "minutes_text": null,
+          "speaker_shares": [
+            {
+              "speaker": "张工",
+              "duration_ms": 30000,
+              "share_ratio": 1.0,
+              "turn_count": 2
+            }
+          ],
+          "chapters": [
+            {
+              "index": 1,
+              "title": "开场与议程",
+              "start_ms": 0,
+              "end_ms": 30000
+            }
+          ],
+          "decisions": [
+            {
+              "id": "dec-1",
+              "summary": "确认下周上线窗口",
+              "timestamp_ms": 15000
+            }
+          ],
+          "action_items": [
+            {
+              "id": "act-1",
+              "bookmark_id": "bmk-demo-01",
+              "text": "周五前完成集群验收清单",
+              "assignee_label": "李工",
+              "checked": false,
+              "timestamp_ms": 12000
+            }
+          ],
+          "risks": [],
+          "verbatim_quotes": [
+            {
+              "id": "q-1",
+              "speaker": "张工",
+              "text": "确认下周上线窗口。",
+              "start_ms": 15000,
+              "end_ms": 19000
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getMeetingStructuredMinutes-response-bad-status",
+      "kind": "response",
+      "operation": "getMeetingStructuredMinutes",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.meeting_structured_minutes",
+          "meeting_id": "meeting-demo-01",
+          "transcript_id": "transcript-demo-01",
+          "source_revision": "1",
+          "llm_summary_status": "bogus",
+          "minutes_text": null,
+          "speaker_shares": [
+            {
+              "speaker": "张工",
+              "duration_ms": 30000,
+              "share_ratio": 1.0,
+              "turn_count": 2
+            }
+          ],
+          "chapters": [
+            {
+              "index": 1,
+              "title": "开场与议程",
+              "start_ms": 0,
+              "end_ms": 30000
+            }
+          ],
+          "decisions": [
+            {
+              "id": "dec-1",
+              "summary": "确认下周上线窗口",
+              "timestamp_ms": 15000
+            }
+          ],
+          "action_items": [
+            {
+              "id": "act-1",
+              "bookmark_id": "bmk-demo-01",
+              "text": "周五前完成集群验收清单",
+              "assignee_label": "李工",
+              "checked": false,
+              "timestamp_ms": 12000
+            }
+          ],
+          "risks": [],
+          "verbatim_quotes": [
+            {
+              "id": "q-1",
+              "speaker": "张工",
+              "text": "确认下周上线窗口。",
+              "start_ms": 15000,
+              "end_ms": 19000
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createGroundedAssistantTurn-request-valid",
+      "kind": "request",
+      "operation": "createGroundedAssistantTurn",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "input_text": "总结上周周会待办。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "knowledge_scopes": [
+            "project_transcripts",
+            "sealed_meetings"
+          ]
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "createGroundedAssistantTurn-request-bad-scope",
+      "kind": "request",
+      "operation": "createGroundedAssistantTurn",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "input_text": "总结上周周会待办。",
+          "voice": {
+            "id": "voice-anchor-01",
+            "revision": "1"
+          },
+          "knowledge_scopes": [
+            "public_web"
+          ]
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "createGroundedAssistantTurn-response-202",
+      "kind": "response",
+      "operation": "createGroundedAssistantTurn",
+      "status": 202,
+      "value": {
+        "body": {
+          "object": "nexus.grounded_assistant_turn",
+          "turn": {
+            "object": "nexus.assistant_turn",
+            "id": "turn-demo-01",
+            "project_id": "project-demo-01",
+            "status": "queued",
+            "input_text": "总结上周周会待办。",
+            "output_text": null,
+            "voice": {
+              "id": "voice-anchor-01",
+              "revision": "1"
+            },
+            "speech_job_id": null,
+            "playback_generation": 1,
+            "error": null,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "knowledge_scopes": [
+            "project_transcripts",
+            "sealed_meetings"
+          ],
+          "citations": [
+            {
+              "source_kind": "meeting",
+              "resource_id": "meeting-demo-01",
+              "title": "周例会",
+              "snippet": "周五前完成集群验收清单",
+              "timestamp_ms": 12000
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getGroundedAssistantTurn-response-200",
+      "kind": "response",
+      "operation": "getGroundedAssistantTurn",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.grounded_assistant_turn",
+          "turn": {
+            "object": "nexus.assistant_turn",
+            "id": "turn-demo-01",
+            "project_id": "project-demo-01",
+            "status": "queued",
+            "input_text": "总结上周周会待办。",
+            "output_text": null,
+            "voice": {
+              "id": "voice-anchor-01",
+              "revision": "1"
+            },
+            "speech_job_id": null,
+            "playback_generation": 1,
+            "error": null,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "knowledge_scopes": [
+            "project_transcripts",
+            "sealed_meetings"
+          ],
+          "citations": [
+            {
+              "source_kind": "meeting",
+              "resource_id": "meeting-demo-01",
+              "title": "周例会",
+              "snippet": "周五前完成集群验收清单",
+              "timestamp_ms": 12000
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getGroundedAssistantTurn-response-extra",
+      "kind": "response",
+      "operation": "getGroundedAssistantTurn",
+      "status": 200,
+      "value": {
+        "body": {
+          "object": "nexus.grounded_assistant_turn",
+          "turn": {
+            "object": "nexus.assistant_turn",
+            "id": "turn-demo-01",
+            "project_id": "project-demo-01",
+            "status": "queued",
+            "input_text": "总结上周周会待办。",
+            "output_text": null,
+            "voice": {
+              "id": "voice-anchor-01",
+              "revision": "1"
+            },
+            "speech_job_id": null,
+            "playback_generation": 1,
+            "error": null,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "knowledge_scopes": [
+            "project_transcripts",
+            "sealed_meetings"
+          ],
+          "citations": [
+            {
+              "source_kind": "meeting",
+              "resource_id": "meeting-demo-01",
+              "title": "周例会",
+              "snippet": "周五前完成集群验收清单",
+              "timestamp_ms": 12000
+            }
+          ],
+          "extra": 1
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "handoffAssistantTurnToDubbing-request-valid",
+      "kind": "request",
+      "operation": "handoffAssistantTurnToDubbing",
+      "value": {
+        "path": {
+          "turn_id": "turn-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "title": "问答播报脚本",
+          "default_model": "tts-quality-v1",
+          "model_binding": {
+            "id": "binding-tts-01",
+            "revision": "1"
+          }
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "handoffAssistantTurnToDubbing-request-missing-binding",
+      "kind": "request",
+      "operation": "handoffAssistantTurnToDubbing",
+      "value": {
+        "path": {
+          "turn_id": "turn-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01",
+          "Idempotency-Key": "idem-studio-01"
+        },
+        "body": {
+          "default_model": "tts-quality-v1"
+        }
+      },
+      "valid": false
+    },
+    {
+      "id": "handoffAssistantTurnToDubbing-response-201",
+      "kind": "response",
+      "operation": "handoffAssistantTurnToDubbing",
+      "status": 201,
+      "value": {
+        "body": {
+          "object": "nexus.dubbing_script_detail",
+          "script": {
+            "object": "nexus.dubbing_script",
+            "id": "script-demo-01",
+            "project_id": "project-demo-01",
+            "title": "季度汇报配音稿",
+            "status": "draft",
+            "revision": "1",
+            "segment_count": 1,
+            "created_at": "2027-01-02T08:00:00Z",
+            "updated_at": "2027-01-02T08:00:00Z"
+          },
+          "segments": [
+            {
+              "object": "nexus.dubbing_segment",
+              "id": "seg-demo-01",
+              "script_id": "script-demo-01",
+              "ordinal": 0,
+              "revision": "1",
+              "status": "pending",
+              "text": "欢迎收听本季度业务总结。",
+              "voice": {
+                "id": "voice-anchor-01",
+                "revision": "1"
+              },
+              "model": "tts-quality-v1",
+              "model_binding": {
+                "id": "binding-tts-01",
+                "revision": "1"
+              },
+              "speaking_rate": 1.0,
+              "prosody_stability": 0.75,
+              "pause_after_ms": 300,
+              "phoneme_overrides": [
+                {
+                  "span": "行",
+                  "pinyin": "hang2"
+                }
+              ],
+              "emphasis_spans": [
+                {
+                  "start": 0,
+                  "end": 4,
+                  "level": "moderate"
+                }
+              ],
+              "take_count": 0,
+              "latest_speech_job_id": null,
+              "saved_asset_id": null,
+              "created_at": "2027-01-02T08:00:00Z",
+              "updated_at": "2027-01-02T08:00:00Z"
+            }
+          ]
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getWorkbenchOverview-request-valid",
+      "kind": "request",
+      "operation": "getWorkbenchOverview",
+      "value": {
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listDubbingScripts-request-valid",
+      "kind": "request",
+      "operation": "listDubbingScripts",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getDubbingScript-request-valid",
+      "kind": "request",
+      "operation": "getDubbingScript",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "exportDubbingScriptSrt-request-valid",
+      "kind": "request",
+      "operation": "exportDubbingScriptSrt",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listProjectMeetings-request-valid",
+      "kind": "request",
+      "operation": "listProjectMeetings",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listMeetingBookmarks-request-valid",
+      "kind": "request",
+      "operation": "listMeetingBookmarks",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getMeetingStructuredMinutes-request-valid",
+      "kind": "request",
+      "operation": "getMeetingStructuredMinutes",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getGroundedAssistantTurn-request-valid",
+      "kind": "request",
+      "operation": "getGroundedAssistantTurn",
+      "value": {
+        "path": {
+          "turn_id": "turn-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
     }
   ]
 }

@@ -38,6 +38,7 @@ from speechnexus_backend.speech.infrastructure.binding_publication_evidence_sql 
 from speechnexus_backend.speech.infrastructure.catalog_keyed_lock import lock_catalog
 from speechnexus_backend.speech.infrastructure.postgres_pool import SpeechPool
 from speechnexus_backend.speech.infrastructure.publications_sql import (
+    activate_publication_head,
     append_publication,
     find_publication,
     find_retirement,
@@ -186,6 +187,44 @@ class PostgresPublications:
                 cursor, publication, retired_at_us, mode=mode, reason=reason
             ),
             preserve=(ValueError,),
+        )
+
+    def activate(
+        self,
+        kind: PublicationKind,
+        object_id: str,
+        target_revision: int,
+        *,
+        expected_current_revision: str | None,
+        activated_at_us: int,
+    ) -> dict[str, Any]:
+        """Atomically move speech_publication_heads to a published non-retired revision."""
+        from speechnexus_backend.speech.domain.voice_lifecycle import (
+            VoiceActivationConflictError,
+            VoiceRevisionNotFoundError,
+        )
+
+        def operation(cursor: _Cursor) -> dict[str, Any]:
+            try:
+                return activate_publication_head(
+                    cursor,
+                    kind,
+                    object_id,
+                    target_revision,
+                    expected_current_revision=expected_current_revision,
+                    activated_at_us=activated_at_us,
+                )
+            except LookupError:
+                raise VoiceRevisionNotFoundError from None
+            except ValueError as error:
+                code = str(error)
+                if code in ("voice_revision_retired", "voice_active_revision_conflict"):
+                    raise VoiceActivationConflictError(code) from None
+                raise
+
+        return self._run(
+            operation,
+            preserve=(VoiceRevisionNotFoundError, VoiceActivationConflictError),
         )
 
     def publish_binding_revision(

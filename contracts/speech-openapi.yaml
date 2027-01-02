@@ -453,6 +453,90 @@ paths:
           $ref: "#/components/responses/ProfileReadMethodNotAllowed"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
+  /v1/nexus/profiles/pause-split-preview:
+    post:
+      tags: [profiles]
+      operationId: previewPauseSplit
+      summary: Preview non-destructive silence pause-threshold sentence splits
+      description: |
+        Runs the deterministic pure-stdlib pause-threshold splitter over a ready
+        PCM WAV or raw PCM asset and returns speech islands, trailing pauses, and
+        split markers without modifying any published profile.
+      parameters:
+        - $ref: "#/components/parameters/XRequestId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PauseSplitPreviewRequest"
+      responses:
+        "200":
+          description: Deterministic pause-split preview result.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PauseSplitPreview"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v2/nexus/voices:
+    get:
+      tags: [voices]
+      operationId: listVoiceFamiliesV2
+      summary: List published voice families with active pointer and immutable revision timeline
+      description: |
+        v2 public voice family projection. Groups published revisions from the
+        authoritative voice catalogue by `voice_id`, exposing the currently
+        selected active revision pointer and the ordered immutable revision
+        history for rollback and governance UIs.
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - $ref: "#/components/parameters/WorkspaceIdQuery"
+        - name: language
+          in: query
+          required: false
+          schema:
+            type: string
+            maxLength: 35
+        - name: source_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [builtin, designed, cloned]
+        - $ref: "#/components/parameters/XRequestId"
+      responses:
+        "200":
+          description: Published voice families with revision timelines.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceFamilyListV2"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/nexus/voices:
     get:
       tags: [voices]
@@ -617,6 +701,55 @@ paths:
                           retryable:
                             enum: [true, false]
                           nexus: false
+  /v1/nexus/voices/{voice_id}/revisions/{revision}/activations:
+    post:
+      tags: [voices]
+      operationId: activateVoiceRevision
+      summary: Atomically switch or roll back the active revision pointer of a voice family
+      description: |
+        Atomically moves `speech_publication_heads` for a published, non-retired
+        voice revision (for example rolling back `v2 -> v1`) guarded by
+        `expected_active_revision` CAS and a required `Idempotency-Key`.
+      parameters:
+        - $ref: "#/components/parameters/VoiceIdPath"
+        - $ref: "#/components/parameters/RevisionPath"
+        - $ref: "#/components/parameters/XRequestId"
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 8
+            maxLength: 128
+          description: Required idempotency key for atomic voice revision activation/rollback.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VoiceRevisionActivationRequest"
+      responses:
+        "200":
+          description: Confirmed voice head activation or idempotent replay receipt.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VoiceRevisionActivationReceipt"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
   /v1/nexus/pronunciation-sets:
     get:
       tags: [voices]
@@ -1817,6 +1950,48 @@ paths:
           $ref: "#/components/responses/Gone"
         "416":
           $ref: "#/components/responses/AssetRangeNotSatisfiable"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /v1/nexus/assets/{asset_id}/acoustic-preflight:
+    post:
+      tags: [assets]
+      operationId: runAssetAcousticPreflight
+      summary: Run deterministic 4-grid acoustic health preflight and 3D profile on a ready asset
+      description: |
+        Evaluates SNR, 4x oversampled True Peak dBTP, RT60 decay, speech activity
+        ratio, leading/trailing silence trim bounds, 3D acoustic persona profile,
+        and 128-bucket waveform peaks for a ready bounded WAV or PCM16LE asset.
+      parameters:
+        - $ref: "#/components/parameters/AssetIdPath"
+        - $ref: "#/components/parameters/XRequestId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AcousticPreflightRequest"
+      responses:
+        "200":
+          description: Deterministic acoustic health and 3D profile report.
+          headers:
+            X-Request-ID:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcousticPreflightReport"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "405":
+          $ref: "#/components/responses/MethodNotAllowed"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
   /v1/nexus/artifacts/{artifact_id}:
@@ -7291,3 +7466,341 @@ components:
           minimum: 0
     VoiceRetirementRequest:
       $ref: "shared/lifecycle.schema.json#/$defs/RetirementRequest"
+    AcousticPreflightRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        min_snr_db:
+          type: number
+          minimum: 0
+          maximum: 60
+        max_peak_dbtp:
+          type: number
+          minimum: -20
+          maximum: 0
+        max_rt60_s:
+          type: number
+          minimum: 0.05
+          maximum: 2.0
+        min_speech_ratio:
+          type: number
+          minimum: 0.1
+          maximum: 0.98
+    AcousticHealthMetrics:
+      type: object
+      additionalProperties: false
+      required:
+        - snr_db
+        - peak_dbtp
+        - rt60_s
+        - rt60_status
+        - speech_ratio
+        - clipping_detected
+      properties:
+        snr_db:
+          type: number
+          minimum: 0
+          maximum: 80
+        peak_dbtp:
+          type: number
+          minimum: -96
+          maximum: 6
+        rt60_s:
+          type: [number, "null"]
+          minimum: 0
+          maximum: 3
+        rt60_status:
+          type: string
+          enum: [measured, insufficient_decay_tail]
+        speech_ratio:
+          type: number
+          minimum: 0
+          maximum: 1
+        clipping_detected:
+          type: boolean
+    AcousticHealthChecks:
+      type: object
+      additionalProperties: false
+      required: [snr_passed, peak_passed, rt60_passed, speech_ratio_passed]
+      properties:
+        snr_passed:
+          type: boolean
+        peak_passed:
+          type: boolean
+        rt60_passed:
+          type: boolean
+        speech_ratio_passed:
+          type: boolean
+    AcousticTrimRangeMs:
+      type: object
+      additionalProperties: false
+      required: [start_ms, end_ms]
+      properties:
+        start_ms:
+          type: integer
+          minimum: 0
+        end_ms:
+          type: integer
+          minimum: 0
+    AcousticProfile3D:
+      type: object
+      additionalProperties: false
+      required: [warmth, brightness, pace]
+      properties:
+        warmth:
+          type: number
+          minimum: 0
+          maximum: 1
+        brightness:
+          type: number
+          minimum: 0
+          maximum: 1
+        pace:
+          type: number
+          minimum: 0
+          maximum: 1
+    AcousticPreflightReport:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - asset_id
+        - duration_ms
+        - sample_rate_hz
+        - channels
+        - overall_status
+        - metrics
+        - checks
+        - suggested_trim_ms
+        - acoustic_profile
+        - waveform_peaks
+      properties:
+        object:
+          type: string
+          const: nexus.acoustic_preflight
+        asset_id:
+          $ref: "#/components/schemas/Identifier"
+        duration_ms:
+          type: integer
+          minimum: 1
+        sample_rate_hz:
+          type: integer
+          minimum: 8000
+          maximum: 192000
+        channels:
+          type: integer
+          minimum: 1
+          maximum: 8
+        overall_status:
+          type: string
+          enum: [pass, warn, reject]
+        metrics:
+          $ref: "#/components/schemas/AcousticHealthMetrics"
+        checks:
+          $ref: "#/components/schemas/AcousticHealthChecks"
+        suggested_trim_ms:
+          $ref: "#/components/schemas/AcousticTrimRangeMs"
+        acoustic_profile:
+          $ref: "#/components/schemas/AcousticProfile3D"
+        waveform_peaks:
+          type: array
+          maxItems: 128
+          items:
+            type: number
+            minimum: 0
+            maximum: 1
+    PauseSplitPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [asset_id, vad_pause_threshold_ms]
+      properties:
+        asset_id:
+          $ref: "#/components/schemas/Identifier"
+        vad_pause_threshold_ms:
+          type: integer
+          minimum: 100
+          maximum: 3000
+    PauseSplitPreviewSegment:
+      type: object
+      additionalProperties: false
+      required: [id, index, start_ms, end_ms, pause_after_ms, split_after]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 32
+        index:
+          type: integer
+          minimum: 0
+        start_ms:
+          type: integer
+          minimum: 0
+        end_ms:
+          type: integer
+          minimum: 0
+        pause_after_ms:
+          type: integer
+          minimum: 0
+        split_after:
+          type: boolean
+    PauseSplitPreview:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - asset_id
+        - duration_ms
+        - vad_pause_threshold_ms
+        - split_count
+        - segments
+      properties:
+        object:
+          type: string
+          const: nexus.pause_split_preview
+        asset_id:
+          $ref: "#/components/schemas/Identifier"
+        duration_ms:
+          type: integer
+          minimum: 1
+        vad_pause_threshold_ms:
+          type: integer
+          minimum: 100
+          maximum: 3000
+        split_count:
+          type: integer
+          minimum: 0
+        segments:
+          type: array
+          items:
+            $ref: "#/components/schemas/PauseSplitPreviewSegment"
+    VoiceRevisionTimelineItem:
+      type: object
+      additionalProperties: false
+      required: [revision, revision_id, selected, status, published_at, retired_at]
+      properties:
+        revision:
+          $ref: "#/components/schemas/Revision"
+        revision_id:
+          $ref: "#/components/schemas/Identifier"
+        selected:
+          type: boolean
+        status:
+          type: string
+          enum: [published, retired, disabled]
+        published_at:
+          type: string
+          format: date-time
+        retired_at:
+          oneOf:
+            - type: string
+              format: date-time
+            - type: "null"
+    VoiceFamilyV2:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - voice_id
+        - display_name
+        - source_type
+        - active_revision
+        - languages
+        - audio_formats
+        - revisions
+      properties:
+        object:
+          type: string
+          const: nexus.voice_family
+        voice_id:
+          $ref: "#/components/schemas/Identifier"
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 256
+        source_type:
+          type: string
+          enum: [builtin, designed, cloned]
+        active_revision:
+          oneOf:
+            - $ref: "#/components/schemas/Revision"
+            - type: "null"
+        languages:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 35
+        audio_formats:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
+        revisions:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/VoiceRevisionTimelineItem"
+    VoiceFamilyListV2:
+      type: object
+      additionalProperties: false
+      required: [object, data, has_more, next_cursor]
+      properties:
+        object:
+          type: string
+          const: nexus.list
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/VoiceFamilyV2"
+        has_more:
+          type: boolean
+        next_cursor:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 256
+            - type: "null"
+    VoiceRevisionActivationRequest:
+      type: object
+      additionalProperties: false
+      required: [expected_active_revision]
+      properties:
+        expected_active_revision:
+          oneOf:
+            - $ref: "#/components/schemas/Revision"
+            - type: "null"
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 500
+    VoiceRevisionActivationReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - object
+        - voice_id
+        - active_revision
+        - previous_active_revision
+        - revision_id
+        - updated_at
+        - replayed
+      properties:
+        object:
+          type: string
+          const: nexus.voice_activation
+        voice_id:
+          $ref: "#/components/schemas/Identifier"
+        active_revision:
+          $ref: "#/components/schemas/Revision"
+        previous_active_revision:
+          oneOf:
+            - $ref: "#/components/schemas/Revision"
+            - type: "null"
+        revision_id:
+          $ref: "#/components/schemas/Identifier"
+        updated_at:
+          type: string
+          format: date-time
+        replayed:
+          type: boolean

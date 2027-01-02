@@ -10,6 +10,7 @@
     "./admin-http": "./src/admin-http.ts",
     "./voice-catalogue-http": "./src/voice_catalogue-http.ts",
     "./voice-drafts-http": "./src/voice_drafts-http.ts",
+    "./acoustic-voice-http": "./src/acoustic_voice-http.ts",
     "./pronunciation-read-http": "./src/pronunciation_read-http.ts",
     "./pronunciation-sets-http": "./src/pronunciation_sets-http.ts",
     "./workbench": "./src/workbench.ts",

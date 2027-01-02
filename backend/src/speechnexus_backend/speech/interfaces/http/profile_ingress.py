@@ -6,12 +6,13 @@ import re
 from typing import Any
 
 from speechnexus_contracts.profile_http import contract
-from starlette.types import ASGIApp
+from starlette.types import ASGIApp, Receive, Scope, Send
 
 from speechnexus_backend.speech.interfaces.http.draft_ingress import DraftIngress
 from speechnexus_backend.speech.interfaces.http.profile_errors import CREATE, READ, ingress_error
 
 PREFIX = "/v1/nexus/admin/profiles"
+PAUSE_SPLIT_PREVIEW_PATH = "/v1/nexus/profiles/pause-split-preview"
 CREATE_PATH = next(path for path, item in contract()["paths"].items() if "post" in item)
 READ_PATH = next(path for path, item in contract()["paths"].items() if "get" in item)
 READ_PATTERN = re.compile(
@@ -65,17 +66,35 @@ def target(path: str, method: str) -> tuple[str, str] | None:
     )
 
 
+class _BypassPauseSplitPreview:
+    def __init__(self, guarded: ASGIApp, passthrough: ASGIApp) -> None:
+        self._guarded = guarded
+        self._passthrough = passthrough
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if (
+            scope["type"] == "http"
+            and scope["path"].removeprefix(scope.get("root_path", "")) == PAUSE_SPLIT_PREVIEW_PATH
+        ):
+            await self._passthrough(scope, receive, send)
+            return
+        await self._guarded(scope, receive, send)
+
+
 class ProfileIngress(DraftIngress):
     def __init__(self, app: ASGIApp, /, **kwargs: Any) -> None:
-        public = DraftIngress(
+        public = _BypassPauseSplitPreview(
+            DraftIngress(
+                app,
+                prefix="/v1/nexus/profiles",
+                target=public_target,
+                error=ingress_error,
+                create_operation=CREATE,
+                read_operation="getProfileRevision",
+                read_operations=("listProfiles",),
+                **kwargs,
+            ),
             app,
-            prefix="/v1/nexus/profiles",
-            target=public_target,
-            error=ingress_error,
-            create_operation=CREATE,
-            read_operation="getProfileRevision",
-            read_operations=("listProfiles",),
-            **kwargs,
         )
         public_v2 = DraftIngress(
             public,

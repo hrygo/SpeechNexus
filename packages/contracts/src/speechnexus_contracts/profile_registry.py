@@ -29,6 +29,7 @@ HTTP_PROFILES = frozenset(
         "voice_catalogue",
         "voice_drafts",
         "voice_retirement",
+        "acoustic_voice",
         "admin",
         "runtime",
         "workbench",

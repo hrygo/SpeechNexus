@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { BRAND_IDENTITY, BrandMark, NEXUS_TOKENS } from "@speechnexus/shared";
+import { BRAND_IDENTITY, BrandMark, NEXUS_TOKENS, TONE_CONFIG } from "@speechnexus/shared";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -45,8 +45,13 @@ describe("AdminUI shell", () => {
     expect(new Set(ids).size).toBe(ids.length);
 
     expect(BRAND_IDENTITY.cnName).toBe("声枢");
+    expect(NEXUS_TOKENS.design.primary).toBe("var(--nexus-primary)");
+    expect(NEXUS_TOKENS.design.voice).toBe("var(--nexus-voice)");
+    expect(NEXUS_TOKENS.design.canvas).toBe("var(--nexus-canvas)");
     expect(NEXUS_TOKENS.semantics.page).toBe("var(--bg-page)");
     expect(NEXUS_TOKENS.space.s4).toBe("var(--nexus-space-4)");
+    expect(TONE_CONFIG.admin.accentVar).toBe("var(--nexus-color-structural-primary)");
+    expect(TONE_CONFIG.workbench.accentVar).toBe("var(--nexus-color-voice-primary)");
   });
 
   it("enforces all 6 design token and architectural guardrail rules", () => {

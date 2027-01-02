@@ -113,3 +113,92 @@ class PostgresVoiceCatalogue:
             return _document(rows[0]) if rows else None
 
         return self._driver._run(read, read_only=True, repeatable_read=True)
+
+    def list_voice_families_v2(
+        self,
+        *,
+        language: str | None,
+        source_type: str | None,
+        limit: int,
+        cursor: str | None,
+    ) -> dict[str, Any]:
+        """Group immutable published voice revisions by family with active pointer."""
+
+        def read(db: PublicationCursor) -> dict[str, Any]:
+            _require_publications(db)
+            if cursor is not None:
+                db.execute(
+                    "SELECT * FROM speech_published_voice_revisions "
+                    "WHERE voice_id > ? ORDER BY voice_id, published_at_us",
+                    (cursor,),
+                )
+            else:
+                db.execute(
+                    "SELECT * FROM speech_published_voice_revisions "
+                    "ORDER BY voice_id, published_at_us"
+                )
+            rows = db.fetchall()
+            grouped: dict[str, list[tuple[dict[str, Any], dict[str, Any]]]] = {}
+            for row in rows:
+                doc = _document(row)
+                grouped.setdefault(str(row["voice_id"]), []).append((row, doc))
+
+            families: list[dict[str, Any]] = []
+            for voice_id in sorted(grouped):
+                entries = sorted(
+                    grouped[voice_id],
+                    key=lambda pair: int(str(pair[0]["revision"])),
+                )
+                active_entry = next(
+                    (
+                        pair
+                        for pair in entries
+                        if bool(pair[0]["selected"]) and pair[0]["retirement_mode"] is None
+                    ),
+                    None,
+                )
+                representative_doc = active_entry[1] if active_entry is not None else entries[-1][1]
+                family_source_type = str(representative_doc["source"]["type"])
+                family_languages = list(representative_doc["capabilities"]["languages"])
+                if source_type is not None and family_source_type != source_type:
+                    continue
+                if language is not None and language not in family_languages:
+                    continue
+                revisions = [
+                    {
+                        "revision": str(doc["revision"]),
+                        "revision_id": str(row["revision_id"]),
+                        "selected": bool(row["selected"]) and row["retirement_mode"] is None,
+                        "status": str(doc["status"]),
+                        "published_at": str(doc["published_at"]),
+                        "retired_at": doc.get("retired_at"),
+                    }
+                    for row, doc in entries
+                ]
+                families.append(
+                    {
+                        "object": "nexus.voice_family",
+                        "voice_id": voice_id,
+                        "display_name": str(representative_doc["display_name"]),
+                        "source_type": family_source_type,
+                        "active_revision": (
+                            str(active_entry[1]["revision"]) if active_entry is not None else None
+                        ),
+                        "languages": family_languages,
+                        "audio_formats": list(representative_doc["capabilities"]["audio_formats"]),
+                        "revisions": revisions,
+                    }
+                )
+                if len(families) > limit:
+                    break
+
+            more = len(families) > limit
+            page = families[:limit]
+            return {
+                "object": "nexus.list",
+                "data": page,
+                "has_more": more,
+                "next_cursor": page[-1]["voice_id"] if more and page else None,
+            }
+
+        return self._driver._run(read, read_only=True, repeatable_read=True)

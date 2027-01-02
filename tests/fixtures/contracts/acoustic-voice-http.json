@@ -1,0 +1,315 @@
+{
+  "examples": [
+    {
+      "id": "acoustic-preflight-request-valid",
+      "operation": "runAssetAcousticPreflight",
+      "kind": "request",
+      "valid": true,
+      "value": {
+        "path": { "asset_id": "asset-demo-01" },
+        "query": {},
+        "headers": { "x-request-id": "req-acoustic-01" },
+        "body": {
+          "min_snr_db": 25.0,
+          "max_peak_dbtp": -1.0,
+          "max_rt60_s": 0.4,
+          "min_speech_ratio": 0.75
+        }
+      }
+    },
+    {
+      "id": "acoustic-preflight-request-invalid-threshold",
+      "operation": "runAssetAcousticPreflight",
+      "kind": "request",
+      "valid": false,
+      "value": {
+        "path": { "asset_id": "asset-demo-01" },
+        "query": {},
+        "headers": {},
+        "body": {
+          "min_snr_db": 99.0
+        }
+      }
+    },
+    {
+      "id": "acoustic-preflight-response-valid",
+      "operation": "runAssetAcousticPreflight",
+      "kind": "response",
+      "status": 200,
+      "valid": true,
+      "value": {
+        "headers": { "X-Request-ID": "req-acoustic-01" },
+        "body": {
+          "object": "nexus.acoustic_preflight",
+          "asset_id": "asset-demo-01",
+          "duration_ms": 1860,
+          "sample_rate_hz": 16000,
+          "channels": 1,
+          "overall_status": "pass",
+          "metrics": {
+            "snr_db": 38.4,
+            "peak_dbtp": -6.8,
+            "rt60_s": 0.06,
+            "rt60_status": "measured",
+            "speech_ratio": 0.86,
+            "clipping_detected": false
+          },
+          "checks": {
+            "snr_passed": true,
+            "peak_passed": true,
+            "rt60_passed": true,
+            "speech_ratio_passed": true
+          },
+          "suggested_trim_ms": {
+            "start_ms": 100,
+            "end_ms": 1700
+          },
+          "acoustic_profile": {
+            "warmth": 0.72,
+            "brightness": 0.24,
+            "pace": 0.41
+          },
+          "waveform_peaks": [0.02, 0.45, 0.44, 0.01]
+        }
+      }
+    },
+    {
+      "id": "acoustic-preflight-response-invalid-status",
+      "operation": "runAssetAcousticPreflight",
+      "kind": "response",
+      "status": 200,
+      "valid": false,
+      "value": {
+        "headers": { "X-Request-ID": "req-acoustic-01" },
+        "body": {
+          "object": "nexus.acoustic_preflight",
+          "asset_id": "asset-demo-01",
+          "duration_ms": 1860,
+          "sample_rate_hz": 16000,
+          "channels": 1,
+          "overall_status": "excellent",
+          "metrics": {
+            "snr_db": 38.4,
+            "peak_dbtp": -6.8,
+            "rt60_s": 0.06,
+            "rt60_status": "measured",
+            "speech_ratio": 0.86,
+            "clipping_detected": false
+          },
+          "checks": {
+            "snr_passed": true,
+            "peak_passed": true,
+            "rt60_passed": true,
+            "speech_ratio_passed": true
+          },
+          "suggested_trim_ms": { "start_ms": 100, "end_ms": 1700 },
+          "acoustic_profile": { "warmth": 0.72, "brightness": 0.24, "pace": 0.41 },
+          "waveform_peaks": [0.02, 0.45]
+        }
+      }
+    },
+    {
+      "id": "pause-split-request-valid",
+      "operation": "previewPauseSplit",
+      "kind": "request",
+      "valid": true,
+      "value": {
+        "path": {},
+        "query": {},
+        "headers": {},
+        "body": {
+          "asset_id": "asset-demo-01",
+          "vad_pause_threshold_ms": 500
+        }
+      }
+    },
+    {
+      "id": "pause-split-request-invalid-threshold",
+      "operation": "previewPauseSplit",
+      "kind": "request",
+      "valid": false,
+      "value": {
+        "path": {},
+        "query": {},
+        "headers": {},
+        "body": {
+          "asset_id": "asset-demo-01",
+          "vad_pause_threshold_ms": 20
+        }
+      }
+    },
+    {
+      "id": "pause-split-response-valid",
+      "operation": "previewPauseSplit",
+      "kind": "response",
+      "status": 200,
+      "valid": true,
+      "value": {
+        "headers": { "X-Request-ID": "req-pause-01" },
+        "body": {
+          "object": "nexus.pause_split_preview",
+          "asset_id": "asset-demo-01",
+          "duration_ms": 2480,
+          "vad_pause_threshold_ms": 500,
+          "split_count": 1,
+          "segments": [
+            {
+              "id": "seg-1",
+              "index": 0,
+              "start_ms": 0,
+              "end_ms": 500,
+              "pause_after_ms": 340,
+              "split_after": false
+            },
+            {
+              "id": "seg-2",
+              "index": 1,
+              "start_ms": 840,
+              "end_ms": 1340,
+              "pause_after_ms": 640,
+              "split_after": true
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "voice-families-v2-request-valid",
+      "operation": "listVoiceFamiliesV2",
+      "kind": "request",
+      "valid": true,
+      "value": {
+        "path": {},
+        "query": {
+          "language": "zh-CN",
+          "source_type": "cloned",
+          "limit": 20
+        },
+        "headers": {}
+      }
+    },
+    {
+      "id": "voice-families-v2-request-invalid-source-type",
+      "operation": "listVoiceFamiliesV2",
+      "kind": "request",
+      "valid": false,
+      "value": {
+        "path": {},
+        "query": {
+          "source_type": "external_cloud"
+        },
+        "headers": {}
+      }
+    },
+    {
+      "id": "voice-families-v2-response-valid",
+      "operation": "listVoiceFamiliesV2",
+      "kind": "response",
+      "status": 200,
+      "valid": true,
+      "value": {
+        "headers": { "X-Request-ID": "req-voices-v2" },
+        "body": {
+          "object": "nexus.list",
+          "data": [
+            {
+              "object": "nexus.voice_family",
+              "voice_id": "voice-anchor-01",
+              "display_name": "企业播报女声",
+              "source_type": "cloned",
+              "active_revision": "2",
+              "languages": ["zh-CN"],
+              "audio_formats": ["wav", "pcm"],
+              "revisions": [
+                {
+                  "revision": "1",
+                  "revision_id": "vrev-01",
+                  "selected": false,
+                  "status": "published",
+                  "published_at": "2027-01-01T08:00:00Z",
+                  "retired_at": null
+                },
+                {
+                  "revision": "2",
+                  "revision_id": "vrev-02",
+                  "selected": true,
+                  "status": "published",
+                  "published_at": "2027-01-02T08:00:00Z",
+                  "retired_at": null
+                }
+              ]
+            }
+          ],
+          "has_more": false,
+          "next_cursor": null
+        }
+      }
+    },
+    {
+      "id": "voice-activation-request-valid",
+      "operation": "activateVoiceRevision",
+      "kind": "request",
+      "valid": true,
+      "value": {
+        "path": { "voice_id": "voice-anchor-01", "revision": "1" },
+        "query": {},
+        "headers": { "idempotency-key": "idem-rollback-v2-to-v1" },
+        "body": {
+          "expected_active_revision": "2",
+          "reason": "Roll back to v1 after studio audition"
+        }
+      }
+    },
+    {
+      "id": "voice-activation-request-missing-idempotency",
+      "operation": "activateVoiceRevision",
+      "kind": "request",
+      "valid": false,
+      "value": {
+        "path": { "voice_id": "voice-anchor-01", "revision": "1" },
+        "query": {},
+        "headers": {},
+        "body": {
+          "expected_active_revision": "2"
+        }
+      }
+    },
+    {
+      "id": "voice-activation-response-valid",
+      "operation": "activateVoiceRevision",
+      "kind": "response",
+      "status": 200,
+      "valid": true,
+      "value": {
+        "headers": { "X-Request-ID": "req-activate-01" },
+        "body": {
+          "object": "nexus.voice_activation",
+          "voice_id": "voice-anchor-01",
+          "active_revision": "1",
+          "previous_active_revision": "2",
+          "revision_id": "vrev-01",
+          "updated_at": "2027-01-02T09:00:00Z",
+          "replayed": false
+        }
+      }
+    },
+    {
+      "id": "voice-activation-response-invalid-missing-replayed",
+      "operation": "activateVoiceRevision",
+      "kind": "response",
+      "status": 200,
+      "valid": false,
+      "value": {
+        "headers": { "X-Request-ID": "req-activate-01" },
+        "body": {
+          "object": "nexus.voice_activation",
+          "voice_id": "voice-anchor-01",
+          "active_revision": "1",
+          "previous_active_revision": "2",
+          "revision_id": "vrev-01",
+          "updated_at": "2027-01-02T09:00:00Z"
+        }
+      }
+    }
+  ]
+}

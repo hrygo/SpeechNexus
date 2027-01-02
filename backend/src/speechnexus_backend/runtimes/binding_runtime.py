@@ -52,6 +52,9 @@ from speechnexus_backend.speech.infrastructure.publication_lifecycle_schema impo
     HEAD_TABLE,
 )
 from speechnexus_backend.speech.infrastructure.publications_postgres import PostgresPublications
+from speechnexus_backend.speech.infrastructure.voice_activations_postgres import (
+    PostgresVoiceActivations,
+)
 from speechnexus_backend.speech.infrastructure.voice_retirements_postgres import (
     PostgresVoiceRetirements,
 )
@@ -460,6 +463,7 @@ class BindingLifecycleRuntime:
         self._pool: SpeechPool | None = None
         self.provider: PostgresBindingLifecycle | None = None
         self.voice_retirements: PostgresVoiceRetirements | None = None
+        self.voice_activations: PostgresVoiceActivations | None = None
         self._lifetime = threading.Lock()
         self._diagnostics: _PoolDiagnostics | None = None
 
@@ -486,6 +490,11 @@ class BindingLifecycleRuntime:
                     pool, timeout_seconds=self._settings.binding_transaction_timeout_seconds
                 )
                 self.voice_retirements = PostgresVoiceRetirements(
+                    PostgresPublications(
+                        pool, timeout_seconds=self._settings.binding_transaction_timeout_seconds
+                    )
+                )
+                self.voice_activations = PostgresVoiceActivations(
                     PostgresPublications(
                         pool, timeout_seconds=self._settings.binding_transaction_timeout_seconds
                     )
@@ -615,6 +624,7 @@ class BindingLifecycleRuntime:
         with self._lifetime:
             self.provider = None
             self.voice_retirements = None
+            self.voice_activations = None
             try:
                 if self._pool is not None:
                     self._pool.close()

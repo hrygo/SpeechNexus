@@ -305,3 +305,63 @@ def list_publications(cursor: PublicationCursor, kind: PublicationKind) -> list[
         (kind,),
     )
     return [_publication(row) for row in cursor.fetchall()]
+
+
+def activate_publication_head(
+    cursor: PublicationCursor,
+    kind: PublicationKind,
+    object_id: str,
+    target_revision: int,
+    *,
+    expected_current_revision: str | None,
+    activated_at_us: int,
+) -> dict[str, Any]:
+    """Atomically switch or roll back speech_publication_heads under catalog keyed lock.
+
+    Returns a dictionary describing the new head and whether this call was an
+    idempotent replay. Raises LookupError when the target revision was never
+    published, or ValueError with a stable error code on retirement/CAS conflict.
+    """
+    lock_catalog(cursor, kind, object_id)
+    target = find_publication(cursor, kind, object_id, target_revision)
+    if target is None:
+        raise LookupError("voice_not_found")
+    retired = find_retirement(cursor, kind, object_id, target_revision)
+    if retired is not None:
+        raise ValueError("voice_revision_retired")
+    current = find_current_publication(cursor, kind, object_id)
+    current_rev = str(current.revision) if current is not None else None
+    target_rev_str = str(target.revision)
+    if current_rev == target_rev_str:
+        if expected_current_revision == target_rev_str:
+            return {
+                "active_revision": target_rev_str,
+                "previous_active_revision": current_rev,
+                "revision_id": target.revision_id,
+                "updated_at_us": activated_at_us,
+                "replayed": True,
+            }
+        raise ValueError("voice_active_revision_conflict")
+    if current_rev != expected_current_revision:
+        raise ValueError("voice_active_revision_conflict")
+
+    updated = Publication(
+        kind=target.kind,
+        object_id=target.object_id,
+        revision=target.revision,
+        revision_id=target.revision_id,
+        published_at_us=activated_at_us,
+    )
+    advance_publication_head(cursor, updated)
+    cursor.execute(
+        "UPDATE speech_catalog_state SET revision = revision + 1, generated_at_us = ? "
+        "WHERE singleton IS TRUE",
+        (activated_at_us,),
+    )
+    return {
+        "active_revision": target_rev_str,
+        "previous_active_revision": current_rev,
+        "revision_id": target.revision_id,
+        "updated_at_us": activated_at_us,
+        "replayed": False,
+    }

@@ -448,6 +448,23 @@
         "retireVoiceRevision"
       ]
     },
+    "acoustic_voice": {
+      "source": "speech-openapi.yaml",
+      "validate": true,
+      "typescript_source": "speech",
+      "paths": [
+        "/v1/nexus/assets/{asset_id}/acoustic-preflight",
+        "/v1/nexus/profiles/pause-split-preview",
+        "/v2/nexus/voices",
+        "/v1/nexus/voices/{voice_id}/revisions/{revision}/activations"
+      ],
+      "operations": [
+        "runAssetAcousticPreflight",
+        "previewPauseSplit",
+        "listVoiceFamiliesV2",
+        "activateVoiceRevision"
+      ]
+    },
     "admin": {
       "source": "admin-openapi.yaml",
       "validate": true,

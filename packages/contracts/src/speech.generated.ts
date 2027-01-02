@@ -218,6 +218,51 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/v1/nexus/profiles/pause-split-preview": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Preview non-destructive silence pause-threshold sentence splits
+     * @description Runs the deterministic pure-stdlib pause-threshold splitter over a ready
+     *     PCM WAV or raw PCM asset and returns speech islands, trailing pauses, and
+     *     split markers without modifying any published profile.
+     */
+    post: operations["previewPauseSplit"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v2/nexus/voices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List published voice families with active pointer and immutable revision timeline
+     * @description v2 public voice family projection. Groups published revisions from the
+     *     authoritative voice catalogue by `voice_id`, exposing the currently
+     *     selected active revision pointer and the ordered immutable revision
+     *     history for rollback and governance UIs.
+     */
+    get: operations["listVoiceFamiliesV2"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/v1/nexus/voices": {
     parameters: {
       query?: never;
@@ -279,6 +324,28 @@ export interface paths {
      *     cancels confirmed in-flight use; unknown cleanup remains quarantined.
      */
     post: operations["retireVoiceRevision"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/voices/{voice_id}/revisions/{revision}/activations": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Atomically switch or roll back the active revision pointer of a voice family
+     * @description Atomically moves `speech_publication_heads` for a published, non-retired
+     *     voice revision (for example rolling back `v2 -> v1`) guarded by
+     *     `expected_active_revision` CAS and a required `Idempotency-Key`.
+     */
+    post: operations["activateVoiceRevision"];
     delete?: never;
     options?: never;
     head?: never;
@@ -890,6 +957,28 @@ export interface paths {
     get: operations["downloadAssetContent"];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/v1/nexus/assets/{asset_id}/acoustic-preflight": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Run deterministic 4-grid acoustic health preflight and 3D profile on a ready asset
+     * @description Evaluates SNR, 4x oversampled True Peak dBTP, RT60 decay, speech activity
+     *     ratio, leading/trailing silence trim bounds, 3D acoustic persona profile,
+     *     and 128-bucket waveform peaks for a ready bounded WAV or PCM16LE asset.
+     */
+    post: operations["runAssetAcousticPreflight"];
     delete?: never;
     options?: never;
     head?: never;
@@ -2747,6 +2836,116 @@ export interface components {
       quarantined_attempts: number;
     };
     VoiceRetirementRequest: components["schemas"]["RetirementRequest"];
+    AcousticPreflightRequest: {
+      min_snr_db?: number;
+      max_peak_dbtp?: number;
+      max_rt60_s?: number;
+      min_speech_ratio?: number;
+    };
+    AcousticHealthMetrics: {
+      snr_db: number;
+      peak_dbtp: number;
+      rt60_s: number | null;
+      /** @enum {string} */
+      rt60_status: "measured" | "insufficient_decay_tail";
+      speech_ratio: number;
+      clipping_detected: boolean;
+    };
+    AcousticHealthChecks: {
+      snr_passed: boolean;
+      peak_passed: boolean;
+      rt60_passed: boolean;
+      speech_ratio_passed: boolean;
+    };
+    AcousticTrimRangeMs: {
+      start_ms: number;
+      end_ms: number;
+    };
+    AcousticProfile3D: {
+      warmth: number;
+      brightness: number;
+      pace: number;
+    };
+    AcousticPreflightReport: {
+      /** @constant */
+      object: "nexus.acoustic_preflight";
+      asset_id: components["schemas"]["Identifier"];
+      duration_ms: number;
+      sample_rate_hz: number;
+      channels: number;
+      /** @enum {string} */
+      overall_status: "pass" | "warn" | "reject";
+      metrics: components["schemas"]["AcousticHealthMetrics"];
+      checks: components["schemas"]["AcousticHealthChecks"];
+      suggested_trim_ms: components["schemas"]["AcousticTrimRangeMs"];
+      acoustic_profile: components["schemas"]["AcousticProfile3D"];
+      waveform_peaks: number[];
+    };
+    PauseSplitPreviewRequest: {
+      asset_id: components["schemas"]["Identifier"];
+      vad_pause_threshold_ms: number;
+    };
+    PauseSplitPreviewSegment: {
+      id: string;
+      index: number;
+      start_ms: number;
+      end_ms: number;
+      pause_after_ms: number;
+      split_after: boolean;
+    };
+    PauseSplitPreview: {
+      /** @constant */
+      object: "nexus.pause_split_preview";
+      asset_id: components["schemas"]["Identifier"];
+      duration_ms: number;
+      vad_pause_threshold_ms: number;
+      split_count: number;
+      segments: components["schemas"]["PauseSplitPreviewSegment"][];
+    };
+    VoiceRevisionTimelineItem: {
+      revision: components["schemas"]["Revision"];
+      revision_id: components["schemas"]["Identifier"];
+      selected: boolean;
+      /** @enum {string} */
+      status: "published" | "retired" | "disabled";
+      /** Format: date-time */
+      published_at: string;
+      retired_at: string | null;
+    };
+    VoiceFamilyV2: {
+      /** @constant */
+      object: "nexus.voice_family";
+      voice_id: components["schemas"]["Identifier"];
+      display_name: string;
+      /** @enum {string} */
+      source_type: "builtin" | "designed" | "cloned";
+      active_revision: components["schemas"]["Revision"] | null;
+      languages: string[];
+      audio_formats: string[];
+      revisions: components["schemas"]["VoiceRevisionTimelineItem"][];
+    };
+    VoiceFamilyListV2: {
+      /** @constant */
+      object: "nexus.list";
+      data: components["schemas"]["VoiceFamilyV2"][];
+      has_more: boolean;
+      next_cursor: string | null;
+    };
+    VoiceRevisionActivationRequest: {
+      expected_active_revision: components["schemas"]["Revision"] | null;
+      reason?: string;
+    };
+    VoiceRevisionActivationReceipt: {
+      /** @constant */
+      object: "nexus.voice_activation";
+      voice_id: components["schemas"]["Identifier"];
+      active_revision: components["schemas"]["Revision"];
+      previous_active_revision: components["schemas"]["Revision"] | null;
+      revision_id: components["schemas"]["Identifier"];
+      /** Format: date-time */
+      updated_at: string;
+      replayed: boolean;
+    };
     /** @enum {string} */
     ErrorType:
       | "invalid_request_error"
@@ -4904,6 +5103,72 @@ export interface operations {
       503: components["responses"]["ServiceUnavailable"];
     };
   };
+  previewPauseSplit: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["PauseSplitPreviewRequest"];
+      };
+    };
+    responses: {
+      /** @description Deterministic pause-split preview result. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PauseSplitPreview"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      405: components["responses"]["MethodNotAllowed"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  listVoiceFamiliesV2: {
+    parameters: {
+      query?: {
+        cursor?: components["parameters"]["Cursor"];
+        limit?: components["parameters"]["Limit"];
+        workspace_id?: components["parameters"]["WorkspaceIdQuery"];
+        language?: string;
+        source_type?: "builtin" | "designed" | "cloned";
+      };
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Published voice families with revision timelines. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceFamilyListV2"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      405: components["responses"]["MethodNotAllowed"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
   listVoices: {
     parameters: {
       query?: {
@@ -5037,6 +5302,44 @@ export interface operations {
           });
         };
       };
+    };
+  };
+  activateVoiceRevision: {
+    parameters: {
+      query?: never;
+      header: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+        /** @description Required idempotency key for atomic voice revision activation/rollback. */
+        "Idempotency-Key": string;
+      };
+      path: {
+        voice_id: components["parameters"]["VoiceIdPath"];
+        revision: components["parameters"]["RevisionPath"];
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["VoiceRevisionActivationRequest"];
+      };
+    };
+    responses: {
+      /** @description Confirmed voice head activation or idempotent replay receipt. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["VoiceRevisionActivationReceipt"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      405: components["responses"]["MethodNotAllowed"];
+      409: components["responses"]["Conflict"];
+      503: components["responses"]["ServiceUnavailable"];
     };
   };
   listPronunciationSets: {
@@ -5802,6 +6105,42 @@ export interface operations {
       405: components["responses"]["MethodNotAllowed"];
       410: components["responses"]["Gone"];
       416: components["responses"]["AssetRangeNotSatisfiable"];
+      503: components["responses"]["ServiceUnavailable"];
+    };
+  };
+  runAssetAcousticPreflight: {
+    parameters: {
+      query?: never;
+      header?: {
+        "X-Request-ID"?: components["parameters"]["XRequestId"];
+      };
+      path: {
+        asset_id: components["parameters"]["AssetIdPath"];
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["AcousticPreflightRequest"];
+      };
+    };
+    responses: {
+      /** @description Deterministic acoustic health and 3D profile report. */
+      200: {
+        headers: {
+          "X-Request-ID"?: components["headers"]["XRequestId"];
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["AcousticPreflightReport"];
+        };
+      };
+      400: components["responses"]["BadRequest"];
+      403: components["responses"]["Forbidden"];
+      404: components["responses"]["NotFound"];
+      405: components["responses"]["MethodNotAllowed"];
+      409: components["responses"]["Conflict"];
+      422: components["responses"]["UnprocessableEntity"];
       503: components["responses"]["ServiceUnavailable"];
     };
   };

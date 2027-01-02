@@ -47,6 +47,7 @@ from speechnexus_backend.runtimes.quarantine_release_runtime import QuarantineRe
 from speechnexus_backend.runtimes.resource_pool_runtime import ResourcePoolRuntime
 from speechnexus_backend.runtimes.settings import Settings
 from speechnexus_backend.runtimes.workspace_writer_runtime import WorkspaceWriterRuntime
+from speechnexus_backend.speech.application.acoustic_preflight import AcousticInspectionService
 from speechnexus_backend.speech.application.admin_observability import (
     AdminObservabilityService,
     TelemetryRollupSink,
@@ -93,7 +94,11 @@ from speechnexus_backend.speech.application.realtime_sessions import RealtimeSes
 from speechnexus_backend.speech.application.resource_pools import ResourcePoolService
 from speechnexus_backend.speech.application.speech_synthesis import SpeechSynthesis
 from speechnexus_backend.speech.application.transcription import Transcription
-from speechnexus_backend.speech.application.voice_catalogue import VoiceCatalogue
+from speechnexus_backend.speech.application.voice_activations import VoiceActivations
+from speechnexus_backend.speech.application.voice_catalogue import (
+    VoiceCatalogue,
+    VoiceFamilyCatalogue,
+)
 from speechnexus_backend.speech.application.voice_drafts import VoiceDrafts
 from speechnexus_backend.speech.application.voice_publications import VoicePublications
 from speechnexus_backend.speech.application.voice_retirements import VoiceRetirements
@@ -176,6 +181,9 @@ from speechnexus_backend.speech.infrastructure.realtime_sessions_postgres import
 from speechnexus_backend.speech.infrastructure.resource_pools_postgres import (
     PostgresResourcePoolReads,
 )
+from speechnexus_backend.speech.infrastructure.voice_activations_postgres import (
+    PostgresVoiceActivations,
+)
 from speechnexus_backend.speech.infrastructure.voice_catalogue_postgres import (
     PostgresVoiceCatalogue,
 )
@@ -189,6 +197,9 @@ from speechnexus_backend.speech.infrastructure.voice_retirements_postgres import
 from speechnexus_backend.speech.infrastructure.workspaces_postgres import (
     PostgresWorkspaceReads,
     PostgresWorkspaceWrites,
+)
+from speechnexus_backend.speech.interfaces.http.acoustic_voice import (
+    create_acoustic_voice_router,
 )
 from speechnexus_backend.speech.interfaces.http.admin_observability import (
     TelemetryObservationMiddleware,
@@ -602,6 +613,8 @@ def create_app(
     voice_drafts: VoiceDrafts | None = None,
     voice_publications: VoicePublications | None = None,
     voice_retirements: VoiceRetirements | None = None,
+    voice_activations: VoiceActivations | None = None,
+    acoustic_inspection: AcousticInspectionService | None = None,
     jobs: PublicJobs | None = None,
     deletions: DeletionPlanner | None = None,
     job_confirmation: JobCancellationService | None = None,
@@ -1413,6 +1426,7 @@ def create_app(
 
     mux_binding_lifecycle: PostgresBindingLifecycle | None = None
     mux_voice_retirements: PostgresVoiceRetirements | None = None
+    mux_voice_activations: PostgresVoiceActivations | None = None
     binding_lifecycle_runtime: BindingLifecycleRuntime | None = None
     if is_mux:
         assert active_mux_pools is not None
@@ -1426,6 +1440,12 @@ def create_app(
             )
         if voice_retirements is None:
             mux_voice_retirements = PostgresVoiceRetirements(
+                PostgresPublications(
+                    lc_pool, timeout_seconds=resolved_settings.binding_transaction_timeout_seconds
+                )
+            )
+        if voice_activations is None:
+            mux_voice_activations = PostgresVoiceActivations(
                 PostgresPublications(
                     lc_pool, timeout_seconds=resolved_settings.binding_transaction_timeout_seconds
                 )
@@ -1455,6 +1475,26 @@ def create_app(
             if binding_lifecycle_runtime is not None
             else None
         )
+
+    def get_voice_activations() -> VoiceActivations | None:
+        if voice_activations is not None:
+            return voice_activations
+        if is_mux:
+            return mux_voice_activations
+        return (
+            binding_lifecycle_runtime.voice_activations
+            if binding_lifecycle_runtime is not None
+            else None
+        )
+
+    resolved_acoustic = (
+        acoustic_inspection
+        if acoustic_inspection is not None
+        else (AcousticInspectionService(asset_service) if asset_service is not None else None)
+    )
+
+    def get_acoustic_inspection() -> AcousticInspectionService | None:
+        return resolved_acoustic
 
     def _close_mux_resources() -> None:
         for closer in reversed(mux_closers):
@@ -1736,6 +1776,20 @@ def create_app(
         create_admin_observability_router(
             get_admin_observability,
             readiness=resolved_readiness,
+        )
+    )
+
+    def get_voice_families() -> VoiceFamilyCatalogue | None:
+        catalogue = get_voices()
+        return catalogue if isinstance(catalogue, VoiceFamilyCatalogue) else None
+
+    app.include_router(
+        create_acoustic_voice_router(
+            get_acoustic_inspection,
+            get_voice_families,
+            get_voice_activations,
+            allowed_hosts=resolved_settings.asset_allowed_hosts,
+            allowed_origins=resolved_settings.asset_allowed_origins,
         )
     )
     app.include_router(

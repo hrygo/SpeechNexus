@@ -2,8 +2,8 @@
   "version": "1.0.0",
   "scope": "workbench HTTP surface only; other surfaces and behaviour review are separate units",
   "contract": "contracts/workbench-openapi.yaml",
-  "contract_sha256": "64fc6c8406c8e163ced6a4edb62a50e66792828c024a55c548423b9200317d57",
-  "audited_head": "d98e8b9168d259c52ad37723154cad0b7b1563ea",
+  "contract_sha256": "67c39610380597aff07699538fb27f36cc9ed8c01f7390ea1fd69a48d7d352cd",
+  "audited_head": "da316ab4d83fd0ea2d187c603e6b22bd0a2ed4b6",
   "operations": [
     {
       "id": "cancelAssistantTurn",

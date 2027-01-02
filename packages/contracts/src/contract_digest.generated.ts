@@ -1,3 +1,3 @@
 // Generated from contracts/bindings.json; do not edit.
 export const CONTRACT_DIGEST =
-  "sha256:f9142a878cba01049e9a63bedc35bb9ae083fc222325db7eb32c40adc2db988f";
+  "sha256:c976de0f168f1e6a3ef03f5a17c4e796ec40d0b479d7cd970e834c01800c096a";

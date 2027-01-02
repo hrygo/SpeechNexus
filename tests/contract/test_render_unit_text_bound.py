@@ -44,7 +44,14 @@ _RENDER_UNIT_TEXT_SITES = (
 # reviewed addition, never an unnoticed seventh copy of a render-unit bound.
 _OTHER_TEXT_CAPACITIES = {
     "ChapterCreateRequest": 5_000_000,
+    "DubbingSegment": 20_000,
+    "DubbingSegmentCreateRequest": 20_000,
+    "DubbingSegmentPatch": 20_000,
+    "DubbingSegmentSeed": 20_000,
+    "DubbingSrtCue": 20_000,
+    "MeetingActionItem": 2_000,
     "MeetingSealRequest": 1_000_000,
+    "MeetingVerbatimQuote": 2_000,
     "TranscriptRevision": 1_000_000,
     "TranscriptRevisionCreateRequest": 1_000_000,
 }

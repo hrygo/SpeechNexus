@@ -15118,6 +15118,118 @@
         }
       },
       "valid": true
+    },
+    {
+      "id": "getWorkbenchOverview-request-valid",
+      "kind": "request",
+      "operation": "getWorkbenchOverview",
+      "value": {
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listDubbingScripts-request-valid",
+      "kind": "request",
+      "operation": "listDubbingScripts",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getDubbingScript-request-valid",
+      "kind": "request",
+      "operation": "getDubbingScript",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "exportDubbingScriptSrt-request-valid",
+      "kind": "request",
+      "operation": "exportDubbingScriptSrt",
+      "value": {
+        "path": {
+          "script_id": "script-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listProjectMeetings-request-valid",
+      "kind": "request",
+      "operation": "listProjectMeetings",
+      "value": {
+        "path": {
+          "project_id": "project-demo-01"
+        },
+        "query": {},
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "listMeetingBookmarks-request-valid",
+      "kind": "request",
+      "operation": "listMeetingBookmarks",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getMeetingStructuredMinutes-request-valid",
+      "kind": "request",
+      "operation": "getMeetingStructuredMinutes",
+      "value": {
+        "path": {
+          "meeting_id": "meeting-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
+    },
+    {
+      "id": "getGroundedAssistantTurn-request-valid",
+      "kind": "request",
+      "operation": "getGroundedAssistantTurn",
+      "value": {
+        "path": {
+          "turn_id": "turn-demo-01"
+        },
+        "headers": {
+          "X-Request-ID": "req-studio-01"
+        }
+      },
+      "valid": true
     }
   ]
 }

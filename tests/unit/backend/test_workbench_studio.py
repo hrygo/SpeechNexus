@@ -41,6 +41,8 @@ from speechnexus_backend.workbench.domain.studio import (
 )
 from speechnexus_backend.workbench.domain.versions import RevisionConflictError
 from speechnexus_backend.workbench.domain.voices import VoiceCataloguePage, VoiceSummary
+from speechnexus_backend.workbench.interfaces.cursors import CursorCodec
+from speechnexus_backend.workbench.interfaces.http_studio import create_studio_router
 
 _NOW = datetime(2027, 1, 2, 8, 0, 0, tzinfo=UTC)
 
@@ -813,14 +815,24 @@ def test_grounded_assistant_disabled_red_test_and_dubbing_handoff() -> None:
 
 
 def test_unconfigured_studio_routes_return_503() -> None:
+    cursor_key = b"0123456789abcdef0123456789abcdef"
     app = create_app(
         versions=None,
         studio=None,
         default_workspace_id="workspace-default",
         deployment_id="dep-test",
-        cursor_key=b"0123456789abcdef0123456789abcdef",
+        cursor_key=cursor_key,
         max_json_bytes=262_144,
         body_timeout_seconds=5.0,
+    )
+    app.include_router(
+        create_studio_router(
+            None,
+            default_workspace_id="workspace-default",
+            cursor=CursorCodec("dep-test", cursor_key),
+            max_json_bytes=262_144,
+            body_timeout_seconds=5.0,
+        )
     )
     client = TestClient(app)
     assert client.get("/v1/workbench/overview").status_code == 503

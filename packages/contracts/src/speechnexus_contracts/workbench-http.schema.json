@@ -907,8 +907,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_listProjectMeetings_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_listProjectMeetings_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_listProjectMeetings_422",
           "headers": {},
           "json": true
         },
@@ -3420,13 +3430,28 @@
           "headers": {},
           "json": true
         },
+        "404": {
+          "schema": "HttpResponse_getWorkbenchOverview_404",
+          "headers": {},
+          "json": true
+        },
         "408": {
           "schema": "HttpResponse_getWorkbenchOverview_408",
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_getWorkbenchOverview_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_getWorkbenchOverview_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_getWorkbenchOverview_422",
           "headers": {},
           "json": true
         },
@@ -3488,8 +3513,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_listDubbingScripts_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_listDubbingScripts_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_listDubbingScripts_422",
           "headers": {},
           "json": true
         },
@@ -3624,8 +3659,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_getDubbingScript_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_getDubbingScript_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_getDubbingScript_422",
           "headers": {},
           "json": true
         },
@@ -3988,8 +4033,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_exportDubbingScriptSrt_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_exportDubbingScriptSrt_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_exportDubbingScriptSrt_422",
           "headers": {},
           "json": true
         },
@@ -4048,8 +4103,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_listMeetingBookmarks_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_listMeetingBookmarks_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_listMeetingBookmarks_422",
           "headers": {},
           "json": true
         },
@@ -4185,6 +4250,11 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_updateMeetingBookmark_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_updateMeetingBookmark_413",
           "headers": {},
@@ -4255,8 +4325,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_getMeetingStructuredMinutes_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_getMeetingStructuredMinutes_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_getMeetingStructuredMinutes_422",
           "headers": {},
           "json": true
         },
@@ -4391,8 +4471,18 @@
           "headers": {},
           "json": true
         },
+        "409": {
+          "schema": "HttpResponse_getGroundedAssistantTurn_409",
+          "headers": {},
+          "json": true
+        },
         "413": {
           "schema": "HttpResponse_getGroundedAssistantTurn_413",
+          "headers": {},
+          "json": true
+        },
+        "422": {
+          "schema": "HttpResponse_getGroundedAssistantTurn_422",
           "headers": {},
           "json": true
         },
@@ -4627,7 +4717,9 @@
     "HttpResponse_listProjectMeetings_401",
     "HttpResponse_listProjectMeetings_404",
     "HttpResponse_listProjectMeetings_408",
+    "HttpResponse_listProjectMeetings_409",
     "HttpResponse_listProjectMeetings_413",
+    "HttpResponse_listProjectMeetings_422",
     "HttpResponse_listProjectMeetings_500",
     "HttpResponse_listProjectMeetings_503",
     "HttpRequest_createMeeting",
@@ -5001,8 +5093,11 @@
     "HttpResponse_getWorkbenchOverview_200",
     "HttpResponse_getWorkbenchOverview_400",
     "HttpResponse_getWorkbenchOverview_401",
+    "HttpResponse_getWorkbenchOverview_404",
     "HttpResponse_getWorkbenchOverview_408",
+    "HttpResponse_getWorkbenchOverview_409",
     "HttpResponse_getWorkbenchOverview_413",
+    "HttpResponse_getWorkbenchOverview_422",
     "HttpResponse_getWorkbenchOverview_500",
     "HttpResponse_getWorkbenchOverview_503",
     "HttpRequest_listDubbingScripts",
@@ -5011,7 +5106,9 @@
     "HttpResponse_listDubbingScripts_401",
     "HttpResponse_listDubbingScripts_404",
     "HttpResponse_listDubbingScripts_408",
+    "HttpResponse_listDubbingScripts_409",
     "HttpResponse_listDubbingScripts_413",
+    "HttpResponse_listDubbingScripts_422",
     "HttpResponse_listDubbingScripts_500",
     "HttpResponse_listDubbingScripts_503",
     "HttpRequest_createDubbingScript",
@@ -5032,7 +5129,9 @@
     "HttpResponse_getDubbingScript_401",
     "HttpResponse_getDubbingScript_404",
     "HttpResponse_getDubbingScript_408",
+    "HttpResponse_getDubbingScript_409",
     "HttpResponse_getDubbingScript_413",
+    "HttpResponse_getDubbingScript_422",
     "HttpResponse_getDubbingScript_500",
     "HttpResponse_getDubbingScript_503",
     "HttpRequest_createDubbingSegment",
@@ -5089,7 +5188,9 @@
     "HttpResponse_exportDubbingScriptSrt_401",
     "HttpResponse_exportDubbingScriptSrt_404",
     "HttpResponse_exportDubbingScriptSrt_408",
+    "HttpResponse_exportDubbingScriptSrt_409",
     "HttpResponse_exportDubbingScriptSrt_413",
+    "HttpResponse_exportDubbingScriptSrt_422",
     "HttpResponse_exportDubbingScriptSrt_500",
     "HttpResponse_exportDubbingScriptSrt_503",
     "HttpRequest_listMeetingBookmarks",
@@ -5098,7 +5199,9 @@
     "HttpResponse_listMeetingBookmarks_401",
     "HttpResponse_listMeetingBookmarks_404",
     "HttpResponse_listMeetingBookmarks_408",
+    "HttpResponse_listMeetingBookmarks_409",
     "HttpResponse_listMeetingBookmarks_413",
+    "HttpResponse_listMeetingBookmarks_422",
     "HttpResponse_listMeetingBookmarks_500",
     "HttpResponse_listMeetingBookmarks_503",
     "HttpRequest_createMeetingBookmark",
@@ -5119,6 +5222,7 @@
     "HttpResponse_updateMeetingBookmark_401",
     "HttpResponse_updateMeetingBookmark_404",
     "HttpResponse_updateMeetingBookmark_408",
+    "HttpResponse_updateMeetingBookmark_409",
     "HttpResponse_updateMeetingBookmark_413",
     "HttpResponse_updateMeetingBookmark_415",
     "HttpResponse_updateMeetingBookmark_422",
@@ -5130,7 +5234,9 @@
     "HttpResponse_getMeetingStructuredMinutes_401",
     "HttpResponse_getMeetingStructuredMinutes_404",
     "HttpResponse_getMeetingStructuredMinutes_408",
+    "HttpResponse_getMeetingStructuredMinutes_409",
     "HttpResponse_getMeetingStructuredMinutes_413",
+    "HttpResponse_getMeetingStructuredMinutes_422",
     "HttpResponse_getMeetingStructuredMinutes_500",
     "HttpResponse_getMeetingStructuredMinutes_503",
     "HttpRequest_createGroundedAssistantTurn",
@@ -5151,7 +5257,9 @@
     "HttpResponse_getGroundedAssistantTurn_401",
     "HttpResponse_getGroundedAssistantTurn_404",
     "HttpResponse_getGroundedAssistantTurn_408",
+    "HttpResponse_getGroundedAssistantTurn_409",
     "HttpResponse_getGroundedAssistantTurn_413",
+    "HttpResponse_getGroundedAssistantTurn_422",
     "HttpResponse_getGroundedAssistantTurn_500",
     "HttpResponse_getGroundedAssistantTurn_503",
     "HttpRequest_handoffAssistantTurnToDubbing",
@@ -9737,7 +9845,8 @@
         },
         "text": {
           "type": "string",
-          "minLength": 1
+          "minLength": 1,
+          "maxLength": 20000
         }
       }
     },
@@ -12890,7 +12999,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_listProjectMeetings_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_listProjectMeetings_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listProjectMeetings_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -20221,6 +20362,22 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_getWorkbenchOverview_404": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_getWorkbenchOverview_408": {
       "type": "object",
       "additionalProperties": false,
@@ -20237,7 +20394,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_getWorkbenchOverview_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_getWorkbenchOverview_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getWorkbenchOverview_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -20421,7 +20610,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_listDubbingScripts_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_listDubbingScripts_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listDubbingScripts_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -20821,7 +21042,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_getDubbingScript_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_getDubbingScript_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getDubbingScript_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -21905,7 +22158,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_exportDubbingScriptSrt_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_exportDubbingScriptSrt_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_exportDubbingScriptSrt_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -22077,7 +22362,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_listMeetingBookmarks_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_listMeetingBookmarks_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_listMeetingBookmarks_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -22483,6 +22800,22 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_updateMeetingBookmark_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_updateMeetingBookmark_413": {
       "type": "object",
       "additionalProperties": false,
@@ -22687,7 +23020,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_getMeetingStructuredMinutes_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_getMeetingStructuredMinutes_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getMeetingStructuredMinutes_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -23087,7 +23452,39 @@
       },
       "required": ["body"]
     },
+    "HttpResponse_getGroundedAssistantTurn_409": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
     "HttpResponse_getGroundedAssistantTurn_413": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "headers": {
+          "type": "object",
+          "properties": {},
+          "required": [],
+          "additionalProperties": true
+        },
+        "body": {
+          "$ref": "#/$defs/ErrorResponse"
+        }
+      },
+      "required": ["body"]
+    },
+    "HttpResponse_getGroundedAssistantTurn_422": {
       "type": "object",
       "additionalProperties": false,
       "properties": {

@@ -178,13 +178,14 @@ def create_app(
             body_timeout_seconds=body_timeout_seconds,
         )
     )
-    app.include_router(
-        create_studio_router(
-            studio,
-            default_workspace_id=default_workspace_id,
-            cursor=cursor_codec,
-            max_json_bytes=max_json_bytes,
-            body_timeout_seconds=body_timeout_seconds,
+    if studio is not None:
+        app.include_router(
+            create_studio_router(
+                studio,
+                default_workspace_id=default_workspace_id,
+                cursor=cursor_codec,
+                max_json_bytes=max_json_bytes,
+                body_timeout_seconds=body_timeout_seconds,
+            )
         )
-    )
     return app

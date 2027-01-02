@@ -44,6 +44,7 @@ try {
       });
   });
   await page.goto(origin);
+  await page.getByRole("button", { name: "工作区与预算池", exact: true }).click();
   const scope = page.getByRole("region", { name: "当前部署工作空间" });
   await expect(scope.getByRole("heading", { name: "共享工作空间" })).toBeVisible();
   assert.equal(requests.length, 0);

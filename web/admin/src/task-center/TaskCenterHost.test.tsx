@@ -38,6 +38,7 @@ describe("Admin production task host", () => {
   it("mounts the real task controls without automatically accessing any service", () => {
     const fetch = vi.spyOn(globalThis, "fetch");
     render(<App />);
+    fireEvent.click(screen.getByRole("button", { name: "任务队列与恢复" }));
     expect(screen.getByRole("button", { name: "读取任务列表" })).toBeInTheDocument();
     expect(screen.getByText(/任务中心使用当前部署的公开 API/)).toBeInTheDocument();
     // A fresh page performs exactly one request, the same-version identity check

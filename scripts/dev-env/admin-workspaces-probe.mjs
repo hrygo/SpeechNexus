@@ -143,6 +143,7 @@ try {
   const page = await context.newPage();
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(origin);
+  await page.getByRole("button", { name: "工作区与预算池", exact: true }).click();
   await expect(page.getByRole("heading", { name: "共享工作空间" })).toBeVisible();
   assert.equal(requests.length, 0);
   const scope = page.getByRole("region", { name: "当前部署工作空间" });

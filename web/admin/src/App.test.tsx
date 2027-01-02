@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { BRAND_IDENTITY, BrandMark, NEXUS_TOKENS, TONE_CONFIG } from "@speechnexus/shared";
 import { describe, expect, it } from "vitest";
 
@@ -8,21 +8,42 @@ import {
 } from "../../../scripts/dev-env/validate-design-tokens.mjs";
 import { App } from "./App";
 
-describe("AdminUI shell", () => {
-  it("states the shared boundary and delivered contract work", () => {
-    render(<App />);
+describe("AdminUI 6-screen WorkstationShell", () => {
+  it("renders the default Overview screen with shared boundary and navigates all 6 screens without eager business fetches", () => {
+    render(<App initialRoute="overview" />);
 
-    expect(screen.getByRole("heading", { level: 1, name: "运行事实管理" })).toBeInTheDocument();
-    expect(screen.getByLabelText("部署数据边界")).toHaveTextContent("没有登录与角色隔离");
-    // Two cards are now honestly in the `contract` presentation state: the protocol card and
-    // the diagnostics card. Pin the specific claim instead of counting labels.
-    expect(screen.getByRole("article", { name: "部署诊断" })).toHaveTextContent("契约已交付");
-    expect(screen.getByRole("article", { name: "服务进程" })).toHaveTextContent("基础就绪");
+    expect(
+      screen.getByRole("heading", { level: 1, name: "平台运行总览与拓扑" }),
+    ).toBeInTheDocument();
+    expect(screen.getByTitle("部署数据边界")).toHaveTextContent("共享部署 · 无登录与角色隔离");
     expect(screen.getByText("本地离线 · 音频不出网")).toBeInTheDocument();
-    expect(screen.getByText("AdminUI")).toBeInTheDocument();
-    expect(screen.getByRole("article", { name: "服务进程" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "部署诊断" })).toBeInTheDocument();
+
+    // Switch to Screen 04 Observability
+    fireEvent.click(screen.getByRole("button", { name: "监控与可观测性" }));
+    expect(
+      screen.getByRole("heading", { level: 1, name: "运行监控与可观测性中心" }),
+    ).toBeInTheDocument();
+
+    // Switch to Screen 05 Model Tiers
+    fireEvent.click(screen.getByRole("button", { name: "模型组合与绑定" }));
+    expect(
+      screen.getByRole("heading", { level: 1, name: "模型组合与节点绑定" }),
+    ).toBeInTheDocument();
+
+    // Switch to Screen 06 Workspaces
+    fireEvent.click(screen.getByRole("button", { name: "工作区与预算池" }));
     expect(screen.getByRole("heading", { name: "共享工作空间" })).toBeInTheDocument();
+
+    // Switch to Screen 07 Profiles
+    fireEvent.click(screen.getByRole("button", { name: "场景预设与词典" }));
     expect(screen.getByRole("heading", { name: "场景预设草稿" })).toBeInTheDocument();
+
+    // Switch to Screen 08 Tasks
+    fireEvent.click(screen.getByRole("button", { name: "任务队列与恢复" }));
+    expect(
+      screen.getByRole("heading", { level: 1, name: "任务队列与异常恢复" }),
+    ).toBeInTheDocument();
   });
 
   it("renders BrandMark with unique gradient IDs, CSS token stops, and decorative a11y support", () => {

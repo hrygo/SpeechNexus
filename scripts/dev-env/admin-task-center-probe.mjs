@@ -156,7 +156,7 @@ try {
   const productionOrigin = `http://127.0.0.1:${productionAddress.port}`;
   allowedOrigins.add(productionOrigin);
   await page.goto(`${productionOrigin}/?dev-scenario=task-center`);
-  await expect(page.getByRole("heading", { name: "运行事实管理", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "平台运行总览与拓扑", exact: true })).toBeVisible();
   await expect(page.getByLabel("演练场景")).toHaveCount(0);
   const assets = resolve(admin, "dist/assets");
   for (const file of await readdir(assets)) {
